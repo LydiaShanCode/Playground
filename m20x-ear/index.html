@@ -39,10 +39,9 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .note{color:var(--muted);font-size:12px;margin:6px 0}
 #toggle{position:fixed;top:12px;left:324px;z-index:2;transition:left .25s}
 #panel.hide+#toggle{left:12px}
-#hint{position:fixed;right:12px;bottom:12px;color:var(--muted);font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:320px}
 #drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(226,85,47,.18);border:3px dashed var(--acc);font-size:20px;font-weight:700;pointer-events:none}
 #status{position:fixed;top:12px;right:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:none;max-width:340px}
-@media (max-width:700px){#panel{top:auto;left:8px;right:8px;width:auto;height:52vh}#panel.hide{transform:translateY(calc(100% + 24px))}#toggle{left:auto;right:8px;top:8px}#panel.hide+#toggle{left:auto}#hint{display:none}}
+@media (max-width:700px){#panel{top:auto;left:8px;right:8px;width:auto;height:52vh}#panel.hide{transform:translateY(calc(100% + 24px))}#toggle{left:auto;right:8px;top:8px}#panel.hide+#toggle{left:auto}}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
@@ -108,7 +107,6 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
   </details>
 </aside>
 <button id="toggle">Panel</button>
-<div id="hint">Drag to orbit · right-drag or two fingers to pan · scroll to zoom · Ctrl+V hides dimensions. Units are mm.</div>
 <div id="drop">Drop STL / OBJ / GLB / STEP</div>
 <div id="status"></div>
 
