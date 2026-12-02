@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>M20x Ear · Wing Fitting Lab</title>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#eceae6,#141413);--panel:light-dark(rgba(255,255,255,.9),rgba(28,27,25,.92));--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#dcd9d3,#34322e);--acc:#e2552f}
+:root{color-scheme:light dark;--bg:light-dark(#d9c4a0,#141413);--panel:light-dark(rgba(255,255,255,.9),rgba(28,27,25,.92));--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#dcd9d3,#34322e);--acc:#e2552f}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif}
 #stage{position:fixed;inset:0}
@@ -85,7 +85,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
   <details open><summary>Wing</summary>
     <div id="wingCtl"></div>
     <div class="colors" style="margin:6px 0"><label><input type="color" id="wingColor"> Wing</label></div>
-    <p class="note">Drag the gizmo to place the wing. Keys: W move, E rotate, R scale.</p>
+    <p class="note">The wing sits on a cap over the 60 mm pivot post. The cap's skirt clips round the lower half of the post, clear of the fork pins. Feathers sweep toward the back of the head and flip for the right cup.</p><p class="note">Drag the gizmo to adjust. Keys: W move, E rotate, R scale.</p>
     <div class="btns"><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="resetWing">Reset place</button></div>
     <div class="btns"><button data-target="wing" class="on">Gizmo: wing</button><button data-target="ref">Gizmo: imported</button><button data-target="none">Hide gizmo</button></div>
   </details>
@@ -96,7 +96,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
     <label class="chk"><input type="checkbox" id="refGhost" checked> Show imported as ghost</label>
     <label class="chk"><input type="checkbox" id="showCup" checked> Show mockup</label>
     <div class="row"><label>Import scale</label><input type="range" id="refScale" min="0.1" max="10" step="0.01" value="1"><output id="refScaleo">1</output></div>
-    <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + plate STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
+    <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + cap STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
   </details>
 </aside>
 <button id="toggle">Panel</button>
@@ -119,14 +119,16 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
 const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60, forkAngle: 0 };
-const WING_DEFAULTS = { show: true, span: 95, feathers: 7, spread: 55, sweep: 70, curl: 0.35, layers: 3, thick: 1.6, plate: false, mirror: false };
+const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 9, mirror: false };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
   white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
   black: { shell: '#1c1c1d', pad: '#202021', yoke: '#2a2a2b', band: '#1d1d1e', accent: '#444446', cable: '#151515', baffle: '#2b2b2b', logo: '#8a8a8a' },
   clay:  { shell: '#d9d4cc', pad: '#cfc9bf', yoke: '#d3cec6', band: '#d6d1c9', accent: '#bdb7ad', cable: '#d9d4cc', baffle: '#bdb7ad', logo: '#d9d4cc' },
 };
-const store = JSON.parse(localStorage.getItem('m20x-ear-v2') || '{}');
+const ls = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+let store = ls.get('m20x-ear-v3');
+if (!store) { store = ls.get('m20x-ear-v2') || {}; delete store.wing; delete store.wingXform; } // wing redesigned for the measured cup
 if (store.cup && store.cup.pivotD === 34) store.cup.pivotD = 60; // old estimates → measured
 if (store.cup && store.cup.width === 80) store.cup.width = 85;
 if (store.cup && store.cup.height === 98) store.cup.height = 100;
@@ -138,7 +140,7 @@ const parts = { ...PART_DEFAULTS, ...store.parts };
 const colors = { ...PRESETS.white, ...store.colors };
 let wingColor = store.wingColor || '#f7f4ee';
 let side = store.side || 'L';
-const save = () => localStorage.setItem('m20x-ear-v2', JSON.stringify({ cup, wing, parts, colors, wingColor, side, wingXform: wingXform() }));
+const save = () => ls.set('m20x-ear-v3', { cup, wing, parts, colors, wingColor, side, wingXform: wingXform() });
 
 // ---------- renderer / scene ----------
 const stage = document.getElementById('stage');
@@ -439,18 +441,29 @@ function makeTextPlane(txt, mm, color) {
   return m;
 }
 
-// ---------- wing mount plate (conforms to the face dome) ----------
+// ---------- wing cap: sits on the flat top of the pivot post ----------
+// The post's top face is the one clear, solid surface: the fork wraps the upper
+// half of the post's side, and the post covers most of the face. A skirt clips
+// round the lower half of the post, stopping short of the two fork pins.
 let plateMesh = null;
+function postInfo() {
+  const d = dims(), r = Math.min(cup.pivotD / 2, d.aF), top = d.faceZ(0) + cup.pivotH;
+  return { r, top, rear: side === 'L' ? 1 : -1 };
+}
 function buildPlate() {
-  if (plateMesh) { plateMesh.geometry.dispose(); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
-  if (!(wing.show && wing.plate)) return;
-  const d = dims(), ps = 0.9, th = 2.4, rows = [];
-  const at = (s, off) => ring(Math.max(d.aP * ps * s, 0.01), Math.max(d.bP * ps * s, 0.01), d.faceZ(s * ps) + off, 128);
-  for (let k = 0; k <= 10; k++) rows.push(at(k / 10, 0.15));          // underside, centre → edge
-  rows.push(at(1, 0.15 + th * 0.65), at(0.97, 0.15 + th));             // rounded rim
-  for (let k = 9; k >= 0; k--) rows.push(at((k / 10) * 0.97, 0.15 + th)); // top, edge → centre
-  plateMesh = mesh(gridGeo(rows, { flip: true }), mats.plate, 'mountPlate');
-  plateMesh.material.wireframe = wireOn;
+  if (plateMesh) { plateMesh.traverse((o) => o.geometry?.dispose()); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
+  if (!(wing.show && wing.cap && parts.yoke && !parts.fork)) return;
+  const { r, top } = postInfo(), clr = 0.3, wall = 1.8, capT = 2.5, R = r + clr + wall;
+  plateMesh = new THREE.Group(); plateMesh.name = 'wingCap';
+  const disc = mesh(new THREE.CylinderGeometry(R - 0.6, R, capT, 120), mats.plate, 'capDisc');
+  disc.rotation.x = Math.PI / 2; disc.position.z = top + capT / 2; plateMesh.add(disc);
+  if (wing.skirt > 0) {
+    const del = Math.asin(Math.min(0.9, 6 / r)), a0 = Math.PI + del, a1 = 2 * Math.PI - del, sh = new THREE.Shape();
+    sh.absarc(0, 0, R, a0, a1, false); sh.absarc(0, 0, r + clr, a1, a0, true);
+    const sk = mesh(new THREE.ExtrudeGeometry(sh, { depth: wing.skirt + 0.2, bevelEnabled: false, curveSegments: 64 }), mats.plate, 'capSkirt');
+    sk.position.z = top - wing.skirt; sk.rotation.z = (cup.forkAngle * Math.PI) / 180; plateMesh.add(sk);
+  }
+  plateMesh.traverse((o) => { if (o.isMesh) o.material.wireframe = wireOn; });
   cupGroup.add(plateMesh);
 }
 
@@ -494,15 +507,18 @@ function buildWing() {
     const t = i / (M - 1);
     add(S * (0.13 + 0.06 * t), S * 0.11, arm(0.05 + 0.85 * t), al + 0.1 - sp * (1 - t) * 0.8, wing.thick * 2.6 + 4 + i * 0.2);
   } }
-  // root knuckle that would key into the mount plate
-  const knuckle = mesh(new THREE.SphereGeometry(S * 0.06, 32, 16), mats.wing, 'root');
-  knuckle.scale.z = 0.5; wingMesh.add(knuckle);
-  wingMesh.scale.x = wing.mirror ? -1 : 1;
+  // root: a tapered spar along the arm, flat underneath so it beds onto the cap
+  const spar = mesh(new THREE.CapsuleGeometry(S * 0.032, armLen * 0.55, 8, 24), mats.wing, 'root');
+  spar.scale.z = 0.55; spar.rotation.z = al - Math.PI / 2; spar.position.copy(arm(0.32)).setZ(S * 0.012); wingMesh.add(spar);
+  // feathers sweep toward the back of the head: +x on the left cup, -x on the right
+  wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
   buildPlate();
 }
 function defaultWingPlace() {
   const d = dims();
-  wingGroup.position.set(0, 0, d.faceZ(0) + (parts.yoke && !parts.fork ? cup.pivotH + 2 : wing.plate ? 2.6 : 0.5));
+  const p = postInfo(), onPost = parts.yoke && !parts.fork;
+  // root just forward of and below the post centre, so the fan spreads up and back over it
+  wingGroup.position.set(-p.rear * p.r * 0.35, -p.r * 0.25, onPost ? p.top + (wing.cap ? 2.5 : 0) : d.faceZ(0) + 0.5);
   wingGroup.rotation.set(0, 0, 0); wingGroup.scale.set(1, 1, 1);
 }
 function wingXform() { return { p: wingGroup.position.toArray(), r: wingGroup.rotation.toArray().slice(0, 3), s: wingGroup.scale.toArray() }; }
@@ -566,10 +582,10 @@ sliders($('cupCtl'), cup, [
   ['pivotH', 'Pivot height', 0, 35, 0.5], ['pivotD', 'Pivot diameter', 15, 80, 0.5], ['forkAngle', 'Fork angle', -90, 90, 1],
 ], () => { buildCup(); buildWing(); drawLogo(); });
 checks($('partCtl'), parts, [['pad', 'Cushion'], ['yoke', 'Yoke fork on pivot post'], ['fork', 'Fork around whole cup instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
-checks($('wingCtl'), wing, [['show', 'Show wing'], ['plate', 'Mount plate on face'], ['mirror', 'Mirror wing']], () => { buildWing(); syncGizmo(); });
+checks($('wingCtl'), wing, [['show', 'Show wing'], ['cap', 'Cap on pivot post'], ['mirror', 'Flip direction']], () => { buildWing(); syncGizmo(); });
 sliders($('wingCtl'), wing, [
   ['span', 'Span', 40, 240, 1], ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
-  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['thick', 'Thickness', 0.6, 5, 0.1],
+  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Clip skirt', 0, 14, 0.5],
 ], buildWing);
 
 const colorHost = $('colorCtl'), colorInputs = {};
@@ -597,9 +613,9 @@ let wireOn = false;
 $('dims').addEventListener('change', (e) => (dimGroup.visible = e.target.checked));
 $('grid').addEventListener('change', (e) => (grid.visible = e.target.checked));
 $('wire').addEventListener('change', (e) => { wireOn = e.target.checked; scene.traverse((o) => { if (o.isMesh && o.material !== logoMat && o.material.wireframe !== undefined && !o.userData.ref) o.material.wireframe = wireOn; }); });
-const setDark = (on) => { scene.background = new THREE.Color(on ? 0x161615 : 0xeceae6); grid.material.color.set(on ? 0xffffff : 0x000000); ground.material.opacity = on ? 0.35 : 0.16; };
+const setDark = (on) => { scene.background = new THREE.Color(on ? 0x161615 : 0xd9c4a0); grid.material.color.set(on ? 0xffffff : 0x4a3418); ground.material.opacity = on ? 0.35 : 0.22; };
 $('dark').addEventListener('change', (e) => setDark(e.target.checked));
-setDark(matchMedia('(prefers-color-scheme: dark)').matches); $('dark').checked = matchMedia('(prefers-color-scheme: dark)').matches;
+setDark(false);
 const applySection = () => { renderer.clippingPlanes = $('section').checked ? [section] : []; section.constant = +$('cutx').value; $('cutxo').textContent = $('cutx').value; };
 $('section').addEventListener('change', applySection); $('cutx').addEventListener('input', applySection);
 $('toggle').addEventListener('click', () => $('panel').classList.toggle('hide'));
