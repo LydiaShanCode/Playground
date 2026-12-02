@@ -85,7 +85,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
   <details open><summary>Wing</summary>
     <div id="wingCtl"></div>
     <div class="colors" style="margin:6px 0"><label><input type="color" id="wingColor"> Wing</label></div>
-    <p class="note">The wing sits on a cap over the 60 mm pivot post. The cap's skirt clips round the lower half of the post, clear of the fork pins. Feathers sweep toward the back of the head and flip for the right cup.</p><p class="note">Drag the gizmo to adjust. Keys: W move, E rotate, R scale.</p>
+    <p class="note">The wing sits on a cap over the 60 mm pivot post. A snap ring drops into the gap between the post and the fork, wraps the whole post and clicks over both pivot pins. No magnets or glue, and the cup can still tilt. Feathers sweep toward the back of the head and flip for the right cup.</p><p class="note">Drag the gizmo to adjust. Keys: W move, E rotate, R scale.</p>
     <div class="btns"><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="resetWing">Reset place</button></div>
     <div class="btns"><button data-target="wing" class="on">Gizmo: wing</button><button data-target="ref">Gizmo: imported</button><button data-target="none">Hide gizmo</button></div>
   </details>
@@ -118,8 +118,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
-const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60, forkAngle: 0 };
-const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 9, mirror: false };
+const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60, forkAngle: 0, forkGap: 2.5, pinD: 9 };
+const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
   white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
@@ -133,6 +133,7 @@ if (store.cup && store.cup.pivotD === 34) store.cup.pivotD = 60; // old estimate
 if (store.cup && store.cup.width === 80) store.cup.width = 85;
 if (store.cup && store.cup.height === 98) store.cup.height = 100;
 if (store.cup && store.cup.pivotH === 20) store.cup.pivotH = 15;
+if (store.wing && store.wing.skirt === 9) store.wing.skirt = 14; // half skirt → full snap ring
 if (store.cup && store.cup.depth === 10) Object.assign(store.cup, { depth: 3, taper: 0.3, edge: 1.2, dome: 0 });
 const cup = { ...CUP_DEFAULTS, ...store.cup };
 const wing = { ...WING_DEFAULTS, ...store.wing };
@@ -381,7 +382,7 @@ function buildCup() {
   let apex = b, bandX = 0, bandZ = zc;
   if (parts.yoke && !parts.fork) {
     const fork = new THREE.Group(); fork.rotation.z = (cup.forkAngle * Math.PI) / 180;
-    const gap = 2.5, ty = 5, wy = Math.min(10, hubH * 0.8), zM = hubZ + hubH / 2, rF = hubR + gap + ty / 2;
+    const gap = cup.forkGap, ty = 5, wy = Math.min(10, hubH * 0.8), zM = hubZ + hubH / 2, rF = hubR + gap + ty / 2;
     const path = [], frames = [], N = 90;
     for (let i = 0; i <= N; i++) {
       const t = (i / N) * Math.PI;
@@ -389,9 +390,9 @@ function buildCup() {
     }
     fork.add(mesh(sweep(path, frames, roundRect(ty, wy, 1.8)), mats.yoke, 'yoke'));
     for (const sx of [1, -1]) { // pins into the sides of the post
-      const pin = mesh(new THREE.CylinderGeometry(4.5, 4.5, gap + ty + 0.5, 32), mats.yoke, 'forkPin');
+      const pin = mesh(new THREE.CylinderGeometry(cup.pinD / 2, cup.pinD / 2, gap + ty + 0.5, 32), mats.yoke, 'forkPin');
       pin.rotation.z = Math.PI / 2; pin.position.set(sx * (hubR + (gap + ty) / 2 - 0.3), 0, zM); fork.add(pin);
-      const cap = mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.8, 24), mats.accent, 'pivot');
+      const cap = mesh(new THREE.CylinderGeometry(cup.pinD * 0.29, cup.pinD * 0.29, 0.8, 24), mats.accent, 'pivot');
       cap.rotation.z = Math.PI / 2; cap.position.set(sx * (hubR + gap + ty + 0.2), 0, zM); fork.add(cap);
     }
     const topY = rF + ty / 2, stemTop = Math.max(b + 8, topY + 10);
@@ -471,18 +472,44 @@ function postInfo() {
   const d = dims(), r = Math.min(cup.pivotD / 2, d.aF), top = d.faceZ(0) + cup.pivotH;
   return { r, top, rear: side === 'L' ? 1 : -1 };
 }
+// solid band between two radii, swept over angles `ths`, with per-angle z range.
+// Closed loop when `loop`, otherwise both ends are capped so the piece is solid.
+function bandGeo(ths, zLo, zHi, rIn, rOut, loop) {
+  const sec = (t) => { const c = Math.cos(t), s = Math.sin(t), a = zLo(t), b = zHi(t);
+    return [V(rIn * c, rIn * s, a), V(rOut * c, rOut * s, a), V(rOut * c, rOut * s, b), V(rIn * c, rIn * s, b)]; };
+  const rows = ths.map(sec);
+  if (!loop) { const mid = (r) => { const m = r.reduce((acc, p) => acc.add(p), V(0, 0, 0)).multiplyScalar(0.25); return [m, m.clone(), m.clone(), m.clone()]; };
+    rows.unshift(mid(rows[0])); rows.push(mid(rows[rows.length - 1])); }
+  return gridGeo(rows, { closeV: loop });
+}
+// The cap: a disc on the post's flat top plus a full snap ring that drops into
+// the gap between the post and the fork arms, wrapping all 360°. Where the ring
+// crosses the two pivot pins it has keyhole slots narrower than the pins, so it
+// snaps over them. Those anchors sit on the tilt axis, so the cup still tilts.
 function buildPlate() {
   if (plateMesh) { plateMesh.traverse((o) => o.geometry?.dispose()); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
   if (!(wing.show && wing.cap && parts.yoke && !parts.fork)) return;
-  const { r, top } = postInfo(), clr = 0.3, wall = 1.8, capT = 2.5, R = r + clr + wall;
+  const { r, top } = postInfo(), d = dims(), clr = 0.35, capT = 2.5;
+  const rIn = r + clr, rOut = r + Math.max(cup.forkGap - clr, clr + 0.6);
   plateMesh = new THREE.Group(); plateMesh.name = 'wingCap';
-  const disc = mesh(new THREE.CylinderGeometry(R - 0.6, R, capT, 120), mats.plate, 'capDisc');
+  const disc = mesh(new THREE.CylinderGeometry(rOut - 0.6, rOut, capT, 120), mats.plate, 'capDisc');
   disc.rotation.x = Math.PI / 2; disc.position.z = top + capT / 2; plateMesh.add(disc);
-  if (wing.skirt > 0) {
-    const del = Math.asin(Math.min(0.9, 6 / r)), a0 = Math.PI + del, a1 = 2 * Math.PI - del, sh = new THREE.Shape();
-    sh.absarc(0, 0, R, a0, a1, false); sh.absarc(0, 0, r + clr, a1, a0, true);
-    const sk = mesh(new THREE.ExtrudeGeometry(sh, { depth: wing.skirt + 0.2, bevelEnabled: false, curveSegments: 64 }), mats.plate, 'capSkirt');
-    sk.position.z = top - wing.skirt; sk.rotation.z = (cup.forkAngle * Math.PI) / 180; plateMesh.add(sk);
+  const depth = Math.min(wing.skirt, top - d.faceZ(0) - 1);
+  if (depth > 0) {
+    const bot = top - depth, pinZ = d.faceZ(0) + cup.pivotH / 2, hole = cup.pinD / 2 + 0.2, slot = cup.pinD * 0.4;
+    const fa = (cup.forkAngle * Math.PI) / 180, pins = [fa, fa + Math.PI];
+    // arc distance from the nearest pin centre line, signed
+    const sOff = (t) => { let best = 1e9; for (const p of pins) { let a = Math.atan2(Math.sin(t - p), Math.cos(t - p)); if (Math.abs(a * r) < Math.abs(best)) best = a * r; } return best; };
+    const holeTop = (t) => { const sv = sOff(t); return Math.abs(sv) < hole ? pinZ + Math.sqrt(hole * hole - sv * sv) : -1e9; };
+    const N = 1080, ths = Array.from({ length: N }, (_, i) => (i / N) * Math.PI * 2);
+    // upper ring: full circle; above each keyhole its lower edge follows the hole
+    plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + 0.2, Math.max(bot, holeTop(t))), () => top + 0.2, rIn, rOut, true), mats.plate, 'capRing'));
+    // snap fingers: material under each hole, either side of the entry slot
+    if (bot < pinZ - Math.sqrt(hole * hole - slot * slot)) for (const p of pins) for (const sg of [-1, 1]) {
+      const a0 = p + (sg * slot) / r, a1 = p + (sg * hole) / r, M = 24, fth = [];
+      for (let k = 0; k <= M; k++) fth.push(a0 + ((a1 - a0) * k) / M);
+      plateMesh.add(mesh(bandGeo(fth, () => bot, (t) => { const sv = sOff(t); return Math.max(bot + 0.2, pinZ - Math.sqrt(Math.max(0, hole * hole - sv * sv))); }, rIn, rOut, false), mats.plate, 'snapFinger'));
+    }
   }
   plateMesh.traverse((o) => { if (o.isMesh) o.material.wireframe = wireOn; });
   cupGroup.add(plateMesh);
@@ -600,13 +627,13 @@ sliders($('cupCtl'), cup, [
   ['width', 'Width', 60, 100, 0.5], ['height', 'Height', 75, 120, 0.5], ['square', 'Squareness', 2, 4, 0.05], ['egg', 'Top taper', -0.15, 0.15, 0.01],
   ['depth', 'Base thickness', 1.5, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 0.25, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
   ['padT', 'Cushion thick', 10, 34, 0.5], ['padW', 'Cushion width', 10, 26, 0.5],
-  ['pivotH', 'Pivot height', 0, 35, 0.5], ['pivotD', 'Pivot diameter', 15, 80, 0.5], ['forkAngle', 'Fork angle', -90, 90, 1],
+  ['pivotH', 'Pivot height', 0, 35, 0.5], ['pivotD', 'Pivot diameter', 15, 80, 0.5], ['forkAngle', 'Fork angle', -90, 90, 1], ['forkGap', 'Fork–post gap', 1, 6, 0.1], ['pinD', 'Pivot pin dia', 4, 14, 0.5],
 ], () => { buildCup(); buildWing(); drawLogo(); });
 checks($('partCtl'), parts, [['pad', 'Cushion'], ['yoke', 'Yoke fork on pivot post'], ['fork', 'Fork around whole cup instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
 checks($('wingCtl'), wing, [['show', 'Show wing'], ['cap', 'Cap on pivot post'], ['mirror', 'Flip direction']], () => { buildWing(); syncGizmo(); });
 sliders($('wingCtl'), wing, [
   ['span', 'Span', 40, 240, 1], ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
-  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Clip skirt', 0, 14, 0.5],
+  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Snap ring depth', 0, 20, 0.5],
 ], buildWing);
 
 const colorHost = $('colorCtl'), colorInputs = {};
