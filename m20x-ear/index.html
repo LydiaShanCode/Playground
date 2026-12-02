@@ -69,7 +69,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 
   <details open><summary>Earcup shape</summary><div id="cupCtl"></div>
     <div class="btns"><button id="resetCup">Reset to M20x</button></div>
-    <p class="note">Defaults are approximations of the M20x. Check width, height and face size against your pair with calipers and adjust.</p>
+    <p class="note">Measured from your pair: base 85 × 100 × 3 mm, pivot post 60 mm across and 20 mm proud. Cushion and edge shape are still estimates.</p>
   </details>
 
   <details><summary>Parts</summary>
@@ -118,7 +118,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
-const CUP_DEFAULTS = { width: 80, height: 98, square: 2.35, egg: -0.04, depth: 10, taper: 1, edge: 3.5, dome: 0.6, padT: 24, padW: 18, pivotH: 20, pivotD: 60 };
+const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 20, pivotD: 60 };
 const WING_DEFAULTS = { show: true, span: 95, feathers: 7, spread: 55, sweep: 70, curl: 0.35, layers: 3, thick: 1.6, plate: false, mirror: false };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
@@ -127,7 +127,10 @@ const PRESETS = {
   clay:  { shell: '#d9d4cc', pad: '#cfc9bf', yoke: '#d3cec6', band: '#d6d1c9', accent: '#bdb7ad', cable: '#d9d4cc', baffle: '#bdb7ad', logo: '#d9d4cc' },
 };
 const store = JSON.parse(localStorage.getItem('m20x-ear-v2') || '{}');
-if (store.cup && store.cup.pivotD === 34) store.cup.pivotD = 60; // old estimate → measured
+if (store.cup && store.cup.pivotD === 34) store.cup.pivotD = 60; // old estimates → measured
+if (store.cup && store.cup.width === 80) store.cup.width = 85;
+if (store.cup && store.cup.height === 98) store.cup.height = 100;
+if (store.cup && store.cup.depth === 10) Object.assign(store.cup, { depth: 3, taper: 0.3, edge: 1.2, dome: 0 });
 const cup = { ...CUP_DEFAULTS, ...store.cup };
 const wing = { ...WING_DEFAULTS, ...store.wing };
 const parts = { ...PART_DEFAULTS, ...store.parts };
@@ -255,7 +258,7 @@ const mesh = (g, m, name) => { const o = new THREE.Mesh(g, m); o.castShadow = o.
 
 // derived dimensions shared by builders
 function dims() {
-  const a = cup.width / 2, b = cup.height / 2, D = cup.depth, T = cup.taper, R = Math.min(cup.edge, D - 2);
+  const a = cup.width / 2, b = cup.height / 2, D = cup.depth, T = cup.taper, R = Math.min(cup.edge, D * 0.6);
   const aF = a - T - R, bF = b - T - R;            // flat face outline after the edge fillet
   const aP = aF - 4.6, bP = bF - 4.6;              // logo plate inside the groove
   const zc = D * 0.42, wallAt = (z) => (T * Math.min(z, D - R)) / (D - R);
@@ -551,7 +554,7 @@ const $ = (id) => document.getElementById(id);
 const rebuildAll = () => { buildCup(); buildWing(); };
 sliders($('cupCtl'), cup, [
   ['width', 'Width', 60, 100, 0.5], ['height', 'Height', 75, 120, 0.5], ['square', 'Squareness', 2, 4, 0.05], ['egg', 'Top taper', -0.15, 0.15, 0.01],
-  ['depth', 'Base thickness', 5, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 1, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
+  ['depth', 'Base thickness', 1.5, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 0.25, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
   ['padT', 'Cushion thick', 10, 34, 0.5], ['padW', 'Cushion width', 10, 26, 0.5],
   ['pivotH', 'Pivot height', 0, 35, 0.5], ['pivotD', 'Pivot diameter', 15, 80, 0.5],
 ], () => { buildCup(); buildWing(); drawLogo(); });
