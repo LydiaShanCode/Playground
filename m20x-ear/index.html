@@ -118,7 +118,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
-const CUP_DEFAULTS = { width: 80, height: 98, square: 2.35, egg: -0.04, depth: 10, taper: 1, edge: 3.5, dome: 0.6, padT: 24, padW: 18 };
+const CUP_DEFAULTS = { width: 80, height: 98, square: 2.35, egg: -0.04, depth: 10, taper: 1, edge: 3.5, dome: 0.6, padT: 24, padW: 18, pivotH: 20, pivotD: 34 };
 const WING_DEFAULTS = { show: true, span: 95, feathers: 7, spread: 55, sweep: 70, curl: 0.35, layers: 3, thick: 1.6, plate: false, mirror: false };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
@@ -311,10 +311,14 @@ function buildCup() {
   }
 
   // round pivot disc in the middle of the outer face (the yoke arm lands on it)
-  const hubR = Math.min(19, aP * 0.8), hubH = 1.8, hubZ = d.faceZ(0);
+  const hubR = Math.min(cup.pivotD / 2, aP * 0.95), hubH = cup.pivotH, hubZ = d.faceZ(0);
   if (parts.yoke && !parts.fork) {
-    const disc = mesh(new THREE.CylinderGeometry(hubR, hubR + 0.6, hubH, 96), mats.shell, 'pivotDisc');
-    disc.rotation.x = Math.PI / 2; disc.position.set(0, 0, hubZ + hubH / 2 - 0.2); cupGroup.add(disc);
+    // boss standing proud of the base: slight draft, flared foot, rounded top edge
+    const fr = Math.min(2, hubH / 3), prof = [V(0, -0.2, 0), V(hubR + 1.6, -0.2, 0), V(hubR + 0.4, 1.2, 0)];
+    for (let k = 0; k <= 8; k++) { const t = (k / 8) * (Math.PI / 2); prof.push(V(hubR - fr + fr * Math.cos(t), hubH - fr + fr * Math.sin(t), 0)); }
+    prof.push(V(0, hubH, 0));
+    const disc = mesh(new THREE.LatheGeometry(prof.map((p) => new THREE.Vector2(p.x, p.y)), 96), mats.shell, 'pivotBoss');
+    disc.rotation.x = Math.PI / 2; disc.position.set(0, 0, hubZ); cupGroup.add(disc);
     const ringM = mesh(new THREE.TorusGeometry(hubR * 0.78, 0.5, 12, 96), mats.accent, 'pivotRing');
     ringM.position.set(0, 0, hubZ + hubH - 0.2); cupGroup.add(ringM);
   }
@@ -487,7 +491,7 @@ function buildWing() {
 }
 function defaultWingPlace() {
   const d = dims();
-  wingGroup.position.set((side === 'L' ? 1 : -1) * d.aP * 0.3, -d.bP * 0.2, d.faceZ(0) + (wing.plate ? 2.6 : 0.5));
+  wingGroup.position.set(0, 0, d.faceZ(0) + (parts.yoke && !parts.fork ? cup.pivotH + 6 : wing.plate ? 2.6 : 0.5));
   wingGroup.rotation.set(0, 0, 0); wingGroup.scale.set(1, 1, 1);
 }
 function wingXform() { return { p: wingGroup.position.toArray(), r: wingGroup.rotation.toArray().slice(0, 3), s: wingGroup.scale.toArray() }; }
@@ -508,7 +512,10 @@ function buildDims() {
   const d = dims(), f = (v) => `${v.toFixed(1)} mm`, z = d.D + cup.dome + 3;
   dimGroup.add(dimLine(V(-d.a, -d.b - 10, 0), V(d.a, -d.b - 10, 0), `W ${f(cup.width)}`, V(0, 3, 0)));
   dimGroup.add(dimLine(V(-d.a - 12, -d.b, 0), V(-d.a - 12, d.b, 0), `H ${f(cup.height)}`, V(3, 0, 0)));
-  dimGroup.add(dimLine(V(d.a + 10, -d.b + 8, -cup.padT), V(d.a + 10, -d.b + 8, d.D + cup.dome), `Depth ${f(cup.padT + d.D + cup.dome)}`, V(0, 3, 0)));
+  const dx = d.a + 10, dy = -d.b + 8;
+  dimGroup.add(dimLine(V(dx, dy, -cup.padT), V(dx, dy, 0), `Cushion ${f(cup.padT)}`, V(0, 3, 0)));
+  dimGroup.add(dimLine(V(dx, dy, 0), V(dx, dy, d.D), `Base ${f(d.D)}`, V(0, 3, 0)));
+  if (parts.yoke && !parts.fork) dimGroup.add(dimLine(V(dx, dy, d.faceZ(0)), V(dx, dy, d.faceZ(0) + cup.pivotH), `Pivot ${f(cup.pivotH)}`, V(0, 3, 0)));
   dimGroup.add(dimLine(V(-d.aP, 0, z), V(d.aP, 0, z), `Face ${f(d.aP * 2)}`, V(0, 2, 0)));
   dimGroup.add(dimLine(V(0, -d.bP, z), V(0, d.bP, z), f(d.bP * 2), V(2, 0, 0)));
   dimGroup.visible = document.getElementById('dims').checked;
@@ -542,10 +549,11 @@ const $ = (id) => document.getElementById(id);
 const rebuildAll = () => { buildCup(); buildWing(); };
 sliders($('cupCtl'), cup, [
   ['width', 'Width', 60, 100, 0.5], ['height', 'Height', 75, 120, 0.5], ['square', 'Squareness', 2, 4, 0.05], ['egg', 'Top taper', -0.15, 0.15, 0.01],
-  ['depth', 'Shell depth', 5, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 1, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
-  ['padT', 'Pad thickness', 10, 34, 0.5], ['padW', 'Pad width', 10, 26, 0.5],
+  ['depth', 'Base thickness', 5, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 1, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
+  ['padT', 'Cushion thick', 10, 34, 0.5], ['padW', 'Cushion width', 10, 26, 0.5],
+  ['pivotH', 'Pivot height', 0, 35, 0.5], ['pivotD', 'Pivot diameter', 15, 50, 0.5],
 ], () => { buildCup(); buildWing(); drawLogo(); });
-checks($('partCtl'), parts, [['pad', 'Ear pad'], ['yoke', 'Yoke + face pivot'], ['fork', 'Use side fork instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
+checks($('partCtl'), parts, [['pad', 'Cushion'], ['yoke', 'Yoke + face pivot'], ['fork', 'Use side fork instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
 checks($('wingCtl'), wing, [['show', 'Show wing'], ['plate', 'Mount plate on face'], ['mirror', 'Mirror wing']], () => { buildWing(); syncGizmo(); });
 sliders($('wingCtl'), wing, [
   ['span', 'Span', 40, 240, 1], ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
