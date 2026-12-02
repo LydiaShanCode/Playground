@@ -118,22 +118,22 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
-const CUP_DEFAULTS = { width: 80, height: 98, square: 2.35, egg: -0.04, depth: 26, taper: 3, edge: 6, dome: 2, padT: 22, padW: 18 };
+const CUP_DEFAULTS = { width: 80, height: 98, square: 2.35, egg: -0.04, depth: 10, taper: 1, edge: 3.5, dome: 0.6, padT: 24, padW: 18 };
 const WING_DEFAULTS = { show: true, span: 95, feathers: 7, spread: 55, sweep: 70, curl: 0.35, layers: 3, thick: 1.6, plate: false, mirror: false };
-const PART_DEFAULTS = { pad: true, yoke: true, band: true, cable: true, logo: true, baffle: true };
+const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
   white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
   black: { shell: '#1c1c1d', pad: '#202021', yoke: '#2a2a2b', band: '#1d1d1e', accent: '#444446', cable: '#151515', baffle: '#2b2b2b', logo: '#8a8a8a' },
   clay:  { shell: '#d9d4cc', pad: '#cfc9bf', yoke: '#d3cec6', band: '#d6d1c9', accent: '#bdb7ad', cable: '#d9d4cc', baffle: '#bdb7ad', logo: '#d9d4cc' },
 };
-const store = JSON.parse(localStorage.getItem('m20x-ear') || '{}');
+const store = JSON.parse(localStorage.getItem('m20x-ear-v2') || '{}');
 const cup = { ...CUP_DEFAULTS, ...store.cup };
 const wing = { ...WING_DEFAULTS, ...store.wing };
 const parts = { ...PART_DEFAULTS, ...store.parts };
 const colors = { ...PRESETS.white, ...store.colors };
 let wingColor = store.wingColor || '#f7f4ee';
 let side = store.side || 'L';
-const save = () => localStorage.setItem('m20x-ear', JSON.stringify({ cup, wing, parts, colors, wingColor, side, wingXform: wingXform() }));
+const save = () => localStorage.setItem('m20x-ear-v2', JSON.stringify({ cup, wing, parts, colors, wingColor, side, wingXform: wingXform() }));
 
 // ---------- renderer / scene ----------
 const stage = document.getElementById('stage');
@@ -310,6 +310,15 @@ function buildCup() {
     cupGroup.add(lg);
   }
 
+  // round pivot disc in the middle of the outer face (the yoke arm lands on it)
+  const hubR = Math.min(19, aP * 0.8), hubH = 1.8, hubZ = d.faceZ(0);
+  if (parts.yoke && !parts.fork) {
+    const disc = mesh(new THREE.CylinderGeometry(hubR, hubR + 0.6, hubH, 96), mats.shell, 'pivotDisc');
+    disc.rotation.x = Math.PI / 2; disc.position.set(0, 0, hubZ + hubH / 2 - 0.2); cupGroup.add(disc);
+    const ringM = mesh(new THREE.TorusGeometry(hubR * 0.78, 0.5, 12, 96), mats.accent, 'pivotRing');
+    ringM.position.set(0, 0, hubZ + hubH - 0.2); cupGroup.add(ringM);
+  }
+
   // inner baffle (fabric) seen through the pad
   if (parts.baffle) {
     const rows = []; const ia = a - cup.padW + 1, ib = b - cup.padW + 1;
@@ -335,9 +344,27 @@ function buildCup() {
     cupGroup.add(mesh(gridGeo(rows, { closeV: true }), mats.pad, 'pad'));
   }
 
-  // yoke: U-arm around the top, pivoting on both sides of the cup
-  let apex = b;
-  if (parts.yoke) {
+  // yoke, face-pivot style (as on the M20x): one flat arm comes down over the
+  // top-rear of the cup and lands on the pivot disc in the middle of the face
+  let apex = b, bandX = 0, bandZ = zc;
+  if (parts.yoke && !parts.fork) {
+    const sx = side === 'L' ? -1 : 1, armT = 4, armW = 11, zA = hubZ + hubH + armT / 2 - 0.2;
+    const topX = sx * a * 0.42, topY = b + 22;
+    const curve = new THREE.CatmullRomCurve3([V(0, 0, zA), V(sx * a * 0.2, b * 0.45, zA), V(sx * a * 0.38, b * 0.95, zA + 0.5), V(topX, b + 10, zA + 1), V(topX, topY, zA + 1)]);
+    const path = curve.getSpacedPoints(80), frames = path.map((p, i) => {
+      const tan = curve.getTangentAt(i / 80); return { n: V(0, 0, 1), b: new THREE.Vector3().crossVectors(tan, V(0, 0, 1)).normalize() };
+    });
+    cupGroup.add(mesh(sweep(path, frames, roundRect(armT, armW, 1.8)), mats.yoke, 'yoke'));
+    const end = mesh(new THREE.CylinderGeometry(armW / 2 + 1.5, armW / 2 + 1.5, armT, 48), mats.yoke, 'armEnd');
+    end.rotation.x = Math.PI / 2; end.position.set(0, 0, zA); cupGroup.add(end);
+    const cap = mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.8, 32), mats.accent, 'pivot');
+    cap.rotation.x = Math.PI / 2; cap.position.set(0, 0, zA + armT / 2 + 0.3); cupGroup.add(cap);
+    const stem = mesh(new THREE.BoxGeometry(16, 14, 9), mats.yoke, 'stem');
+    stem.position.set(topX, topY + 5, zA + 1); cupGroup.add(stem);
+    apex = topY + 12; bandX = topX; bandZ = zA + 1;
+  }
+  // yoke, side-fork style: U-arm around the top, pivoting on both sides of the cup
+  if (parts.yoke && parts.fork) {
     const gap = 3.5, ty = 5.5, wy = 11, wo = d.wallAt(zc), path = [], frames = [];
     const ya = a - wo + gap + ty / 2, yb = b - wo + gap + ty / 2;
     const N = 90;
@@ -364,10 +391,10 @@ function buildCup() {
   // headband stub, arcing over toward the head (-z)
   if (parts.band) {
     const slider = mesh(new THREE.BoxGeometry(9, 34, 2.2), mats.accent, 'slider');
-    slider.position.set(0, apex + 15, zc); cupGroup.add(slider);
+    slider.position.set(bandX, apex + 15, bandZ); cupGroup.add(slider);
     const R0 = 95, y0 = apex + 30, path = [], frames = [];
     for (let i = 0; i <= 40; i++) {
-      const th = (i / 40) * 1.05, p = V(0, y0 + R0 * Math.sin(th), zc - R0 + R0 * Math.cos(th));
+      const th = (i / 40) * 1.05, p = V(bandX, y0 + R0 * Math.sin(th), bandZ - R0 + R0 * Math.cos(th));
       const tan = V(0, Math.cos(th), -Math.sin(th));
       path.push(p); frames.push({ n: V(1, 0, 0), b: new THREE.Vector3().crossVectors(V(1, 0, 0), tan) });
     }
@@ -460,7 +487,7 @@ function buildWing() {
 }
 function defaultWingPlace() {
   const d = dims();
-  wingGroup.position.set(-d.aP * 0.25, d.bP * 0.15, d.faceZ(0) + (wing.plate ? 2.6 : 0.5));
+  wingGroup.position.set((side === 'L' ? 1 : -1) * d.aP * 0.3, -d.bP * 0.2, d.faceZ(0) + (wing.plate ? 2.6 : 0.5));
   wingGroup.rotation.set(0, 0, 0); wingGroup.scale.set(1, 1, 1);
 }
 function wingXform() { return { p: wingGroup.position.toArray(), r: wingGroup.rotation.toArray().slice(0, 3), s: wingGroup.scale.toArray() }; }
@@ -515,10 +542,10 @@ const $ = (id) => document.getElementById(id);
 const rebuildAll = () => { buildCup(); buildWing(); };
 sliders($('cupCtl'), cup, [
   ['width', 'Width', 60, 100, 0.5], ['height', 'Height', 75, 120, 0.5], ['square', 'Squareness', 2, 4, 0.05], ['egg', 'Top taper', -0.15, 0.15, 0.01],
-  ['depth', 'Shell depth', 14, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 1, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
+  ['depth', 'Shell depth', 5, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 1, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
   ['padT', 'Pad thickness', 10, 34, 0.5], ['padW', 'Pad width', 10, 26, 0.5],
 ], () => { buildCup(); buildWing(); drawLogo(); });
-checks($('partCtl'), parts, [['pad', 'Ear pad'], ['yoke', 'Yoke'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
+checks($('partCtl'), parts, [['pad', 'Ear pad'], ['yoke', 'Yoke + face pivot'], ['fork', 'Use side fork instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
 checks($('wingCtl'), wing, [['show', 'Show wing'], ['plate', 'Mount plate on face'], ['mirror', 'Mirror wing']], () => { buildWing(); syncGizmo(); });
 sliders($('wingCtl'), wing, [
   ['span', 'Span', 40, 240, 1], ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
@@ -526,7 +553,7 @@ sliders($('wingCtl'), wing, [
 ], buildWing);
 
 const colorHost = $('colorCtl'), colorInputs = {};
-for (const [k, lbl] of [['shell', 'Shell'], ['pad', 'Pad'], ['yoke', 'Yoke'], ['band', 'Headband'], ['accent', 'Accent'], ['cable', 'Cable'], ['baffle', 'Baffle'], ['logo', 'Logo']]) {
+for (const [k, lbl] of [['shell', 'Shell'], ['pad', 'Pad'], ['yoke', 'Yoke + face pivot'], ['fork', 'Use side fork instead'], ['band', 'Headband'], ['accent', 'Accent'], ['cable', 'Cable'], ['baffle', 'Baffle'], ['logo', 'Logo']]) {
   const l = document.createElement('label'); l.innerHTML = `<input type="color"> ${lbl}`;
   const c = l.querySelector('input'); c.value = colors[k]; colorInputs[k] = c;
   c.addEventListener('input', () => { colors[k] = c.value; applyColors(); save(); });
