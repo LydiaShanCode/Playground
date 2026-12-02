@@ -57,7 +57,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
     <div class="btns">
       <button data-view="iso">3/4</button><button data-view="front">Outer face</button><button data-view="side">Side</button><button data-view="top">Top</button><button data-view="back">Head side</button>
     </div>
-    <label class="chk"><input type="checkbox" id="dims" checked> Dimensions</label>
+    <label class="chk"><input type="checkbox" id="dims" checked> Dimensions <span style="color:var(--muted)">(Ctrl+V)</span></label>
     <label class="chk"><input type="checkbox" id="grid" checked> 10 mm grid</label>
     <label class="chk"><input type="checkbox" id="wire"> Wireframe</label>
     <label class="chk"><input type="checkbox" id="dark"> Dark backdrop</label>
@@ -100,7 +100,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
   </details>
 </aside>
 <button id="toggle">Panel</button>
-<div id="hint">Drag to orbit · right-drag or two fingers to pan · scroll to zoom. Units are mm.</div>
+<div id="hint">Drag to orbit · right-drag or two fingers to pan · scroll to zoom · Ctrl+V hides dimensions. Units are mm.</div>
 <div id="drop">Drop STL / OBJ / GLB / STEP</div>
 <div id="status"></div>
 
@@ -693,6 +693,8 @@ document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('clic
 document.querySelectorAll('[data-target]').forEach((b) => b.addEventListener('click', () => { gizmoTarget = b.dataset.target; document.querySelectorAll('[data-target]').forEach((x) => x.classList.toggle('on', x === b)); syncGizmo(); }));
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { e.preventDefault(); $('dims').click(); return; } // toggle dimension labels
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const m = { w: 'translate', e: 'rotate', r: 'scale' }[e.key.toLowerCase()];
   if (m) document.querySelector(`[data-mode="${m}"]`).click();
 });
