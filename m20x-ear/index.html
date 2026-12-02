@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>M20x Ear · Wing Fitting Lab</title>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#d9c4a0,#141413);--panel:light-dark(rgba(255,255,255,.9),rgba(28,27,25,.92));--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#dcd9d3,#34322e);--acc:#e2552f}
+:root{color-scheme:light dark;--bg:light-dark(#ebe9e4,#141413);--panel:light-dark(rgba(255,255,255,.9),rgba(28,27,25,.92));--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#dcd9d3,#34322e);--acc:#e2552f}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif}
 #stage{position:fixed;inset:0}
@@ -613,7 +613,7 @@ let wireOn = false;
 $('dims').addEventListener('change', (e) => (dimGroup.visible = e.target.checked));
 $('grid').addEventListener('change', (e) => (grid.visible = e.target.checked));
 $('wire').addEventListener('change', (e) => { wireOn = e.target.checked; scene.traverse((o) => { if (o.isMesh && o.material !== logoMat && o.material.wireframe !== undefined && !o.userData.ref) o.material.wireframe = wireOn; }); });
-const setDark = (on) => { scene.background = new THREE.Color(on ? 0x161615 : 0xd9c4a0); grid.material.color.set(on ? 0xffffff : 0x4a3418); ground.material.opacity = on ? 0.35 : 0.22; };
+const setDark = (on) => { scene.background = new THREE.Color(on ? 0x161615 : 0xebe9e4); grid.material.color.set(on ? 0xffffff : 0x5c574e); ground.material.opacity = on ? 0.35 : 0.18; };
 $('dark').addEventListener('change', (e) => setDark(e.target.checked));
 setDark(false);
 const applySection = () => { renderer.clippingPlanes = $('section').checked ? [section] : []; section.constant = +$('cutx').value; $('cutxo').textContent = $('cutx').value; };
