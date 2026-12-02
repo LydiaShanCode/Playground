@@ -69,7 +69,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 
   <details open><summary>Earcup shape</summary><div id="cupCtl"></div>
     <div class="btns"><button id="resetCup">Reset to M20x</button></div>
-    <p class="note">Measured from your pair: base 85 × 100 × 3 mm, pivot post 60 mm across and 20 mm proud. Cushion and edge shape are still estimates.</p>
+    <p class="note">Measured from your pair: base 85 × 100 × 3 mm, pivot post 60 mm across and 15 mm thick (about 20 mm with the arm on top). Cushion and edge shape are still estimates.</p>
   </details>
 
   <details><summary>Parts</summary>
@@ -118,7 +118,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
-const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 20, pivotD: 60 };
+const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60 };
 const WING_DEFAULTS = { show: true, span: 95, feathers: 7, spread: 55, sweep: 70, curl: 0.35, layers: 3, thick: 1.6, plate: false, mirror: false };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
@@ -130,6 +130,7 @@ const store = JSON.parse(localStorage.getItem('m20x-ear-v2') || '{}');
 if (store.cup && store.cup.pivotD === 34) store.cup.pivotD = 60; // old estimates → measured
 if (store.cup && store.cup.width === 80) store.cup.width = 85;
 if (store.cup && store.cup.height === 98) store.cup.height = 100;
+if (store.cup && store.cup.pivotH === 20) store.cup.pivotH = 15;
 if (store.cup && store.cup.depth === 10) Object.assign(store.cup, { depth: 3, taper: 0.3, edge: 1.2, dome: 0 });
 const cup = { ...CUP_DEFAULTS, ...store.cup };
 const wing = { ...WING_DEFAULTS, ...store.wing };
