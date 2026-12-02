@@ -2,6 +2,7 @@
 
 Static experiments, no build step.
 
+- `m20x-ear/` — ATH-M20x earcup mockup (three.js) for fitting a wing: parametric shape, wing gizmo, measure, import STL/OBJ/GLB/STEP, export STL/GLB.
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 

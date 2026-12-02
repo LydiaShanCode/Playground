@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>M20x Ear · Wing Fitting Lab</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eceae6,#141413);--panel:light-dark(rgba(255,255,255,.9),rgba(28,27,25,.92));--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#dcd9d3,#34322e);--acc:#e2552f}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;touch-action:none}
+#labels{position:fixed;inset:0;pointer-events:none}
+.dim{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;background:rgba(20,20,20,.78);color:#fff;padding:3px 5px;border-radius:4px;white-space:nowrap}
+.dim.m{background:var(--acc)}
+#panel{position:fixed;top:12px;left:12px;bottom:12px;width:300px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;overflow:auto;padding:4px 14px 14px;transition:transform .25s}
+#panel.hide{transform:translateX(calc(-100% - 24px))}
+#panel h1{font-size:17px;letter-spacing:-.01em;margin:12px 0 2px}
+#panel .sub{color:var(--muted);margin:0 0 6px}
+details{border-top:1px solid var(--line);padding:6px 0}
+summary{cursor:pointer;font-weight:650;padding:5px 0;list-style:none;display:flex;justify-content:space-between}
+summary::after{content:'+';color:var(--muted)}
+details[open] summary::after{content:'–'}
+.row{display:grid;grid-template-columns:96px 1fr 46px;gap:8px;align-items:center;margin:5px 0}
+.row label{color:var(--muted)}
+.row input[type=range]{width:100%;accent-color:var(--acc)}
+.row output{font:12px ui-monospace,Menlo,monospace;text-align:right}
+.chk{display:flex;align-items:center;gap:8px;margin:5px 0;color:var(--ink)}
+.chk input{accent-color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+button,.file{font:inherit;font-weight:600;border:1px solid var(--line);background:light-dark(#fff,#24231f);color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover,.file:hover{border-color:var(--muted)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.colors{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.colors label{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.colors input{width:28px;height:22px;border:0;padding:0;background:none}
+.note{color:var(--muted);font-size:12px;margin:6px 0}
+#toggle{position:fixed;top:12px;left:324px;z-index:2;transition:left .25s}
+#panel.hide+#toggle{left:12px}
+#hint{position:fixed;right:12px;bottom:12px;color:var(--muted);font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;max-width:320px}
+#drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(226,85,47,.18);border:3px dashed var(--acc);font-size:20px;font-weight:700;pointer-events:none}
+#status{position:fixed;top:12px;right:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:none;max-width:340px}
+@media (max-width:700px){#panel{top:auto;left:8px;right:8px;width:auto;height:52vh}#panel.hide{transform:translateY(calc(100% + 24px))}#toggle{left:auto;right:8px;top:8px}#panel.hide+#toggle{left:auto}#hint{display:none}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels"></div>
+<aside id="panel">
+  <h1>ATH-M20x earcup</h1>
+  <p class="sub">Parametric mockup in millimetres, for fitting a wing on the outer face.</p>
+
+  <details open><summary>View</summary>
+    <div class="btns">
+      <button data-view="iso">3/4</button><button data-view="front">Outer face</button><button data-view="side">Side</button><button data-view="top">Top</button><button data-view="back">Head side</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="dims" checked> Dimensions</label>
+    <label class="chk"><input type="checkbox" id="grid" checked> 10 mm grid</label>
+    <label class="chk"><input type="checkbox" id="wire"> Wireframe</label>
+    <label class="chk"><input type="checkbox" id="dark"> Dark backdrop</label>
+    <label class="chk"><input type="checkbox" id="section"> Section cut</label>
+    <div class="row"><label>Cut at x</label><input type="range" id="cutx" min="-60" max="60" step="0.5" value="0"><output id="cutxo">0</output></div>
+    <div class="btns"><button id="measure">Measure</button><button id="clearMeasure">Clear</button></div>
+    <p class="note">Measure: click two points on any surface.</p>
+  </details>
+
+  <details open><summary>Earcup shape</summary><div id="cupCtl"></div>
+    <div class="btns"><button id="resetCup">Reset to M20x</button></div>
+    <p class="note">Defaults are approximations of the M20x. Check width, height and face size against your pair with calipers and adjust.</p>
+  </details>
+
+  <details><summary>Parts</summary>
+    <div id="partCtl"></div>
+    <div class="btns"><button data-side="L" class="on">Left cup</button><button data-side="R">Right cup</button></div>
+  </details>
+
+  <details><summary>Colours</summary>
+    <div class="btns"><button data-preset="white">White</button><button data-preset="black">Black</button><button data-preset="clay">Clay</button></div>
+    <div class="colors" id="colorCtl"></div>
+  </details>
+
+  <details open><summary>Wing</summary>
+    <div id="wingCtl"></div>
+    <div class="colors" style="margin:6px 0"><label><input type="color" id="wingColor"> Wing</label></div>
+    <p class="note">Drag the gizmo to place the wing. Keys: W move, E rotate, R scale.</p>
+    <div class="btns"><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="resetWing">Reset place</button></div>
+    <div class="btns"><button data-target="wing" class="on">Gizmo: wing</button><button data-target="ref">Gizmo: imported</button><button data-target="none">Hide gizmo</button></div>
+  </details>
+
+  <details open><summary>Files</summary>
+    <p class="note">Load the GrabCAD model (STL, OBJ, GLB/GLTF or STEP) to overlay it on the mockup. You can also drop the file on the page.</p>
+    <div class="btns"><label class="file">Import model…<input type="file" id="file" accept=".stl,.obj,.glb,.gltf,.step,.stp" hidden></label><button id="refFit">Fit to cup</button><button id="refClear">Remove</button></div>
+    <label class="chk"><input type="checkbox" id="refGhost" checked> Show imported as ghost</label>
+    <label class="chk"><input type="checkbox" id="showCup" checked> Show mockup</label>
+    <div class="row"><label>Import scale</label><input type="range" id="refScale" min="0.1" max="10" step="0.01" value="1"><output id="refScaleo">1</output></div>
+    <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + plate STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
+  </details>
+</aside>
+<button id="toggle">Panel</button>
+<div id="hint">Drag to orbit · right-drag or two fingers to pan · scroll to zoom. Units are mm.</div>
+<div id="drop">Drop STL / OBJ / GLB / STEP</div>
+<div id="status"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// ---------- parameters ----------
+const CUP_DEFAULTS = { width: 80, height: 98, square: 2.35, egg: -0.04, depth: 26, taper: 3, edge: 6, dome: 2, padT: 22, padW: 18 };
+const WING_DEFAULTS = { show: true, span: 95, feathers: 7, spread: 55, sweep: 70, curl: 0.35, layers: 3, thick: 1.6, plate: false, mirror: false };
+const PART_DEFAULTS = { pad: true, yoke: true, band: true, cable: true, logo: true, baffle: true };
+const PRESETS = {
+  white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
+  black: { shell: '#1c1c1d', pad: '#202021', yoke: '#2a2a2b', band: '#1d1d1e', accent: '#444446', cable: '#151515', baffle: '#2b2b2b', logo: '#8a8a8a' },
+  clay:  { shell: '#d9d4cc', pad: '#cfc9bf', yoke: '#d3cec6', band: '#d6d1c9', accent: '#bdb7ad', cable: '#d9d4cc', baffle: '#bdb7ad', logo: '#d9d4cc' },
+};
+const store = JSON.parse(localStorage.getItem('m20x-ear') || '{}');
+const cup = { ...CUP_DEFAULTS, ...store.cup };
+const wing = { ...WING_DEFAULTS, ...store.wing };
+const parts = { ...PART_DEFAULTS, ...store.parts };
+const colors = { ...PRESETS.white, ...store.colors };
+let wingColor = store.wingColor || '#f7f4ee';
+let side = store.side || 'L';
+const save = () => localStorage.setItem('m20x-ear', JSON.stringify({ cup, wing, parts, colors, wingColor, side, wingXform: wingXform() }));
+
+// ---------- renderer / scene ----------
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+stage.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer({ element: document.getElementById('labels') });
+labelRenderer.setSize(innerWidth, innerHeight);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 1, 6000);
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a857c, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 2.2);
+key.position.set(180, 260, 260);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -200, right: 200, top: 200, bottom: -200, near: 10, far: 1200 });
+key.shadow.bias = -0.0004;
+key.shadow.normalBias = 0.6;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xffffff, 0.8);
+rim.position.set(-200, 80, -220);
+scene.add(rim);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.ShadowMaterial({ opacity: 0.16 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(400, 40, 0x000000, 0x000000);
+grid.material.opacity = 0.12; grid.material.transparent = true; grid.material.depthWrite = false;
+scene.add(grid);
+
+const cupGroup = new THREE.Group(); scene.add(cupGroup);
+const dimGroup = new THREE.Group(); scene.add(dimGroup);
+const wingGroup = new THREE.Group(); scene.add(wingGroup);
+const wingMesh = new THREE.Group(); wingGroup.add(wingMesh);
+const refGroup = new THREE.Group(); scene.add(refGroup);
+const measureGroup = new THREE.Group(); scene.add(measureGroup);
+
+const section = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
+
+// ---------- materials ----------
+const mats = {};
+const mkMat = (k, opts) => (mats[k] = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, ...opts }));
+mkMat('shell', { roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 });
+mkMat('accent', { roughness: 0.3, metalness: 0.15, clearcoat: 0.5 });
+mkMat('pad', { roughness: 0.55, sheen: 0.4, sheenRoughness: 0.6 });
+mkMat('yoke', { roughness: 0.38, clearcoat: 0.3 });
+mkMat('band', { roughness: 0.5, sheen: 0.3 });
+mkMat('cable', { roughness: 0.45 });
+mkMat('baffle', { roughness: 0.95 });
+mkMat('wing', { roughness: 0.6, sheen: 0.6, sheenRoughness: 0.5 });
+mkMat('plate', { roughness: 0.5 });
+const logoMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, side: THREE.DoubleSide });
+const allMats = () => [...Object.values(mats), logoMat];
+function applyColors() {
+  for (const k of ['shell', 'accent', 'pad', 'yoke', 'band', 'cable', 'baffle']) mats[k].color.set(colors[k]);
+  mats.wing.color.set(wingColor); mats.plate.color.set(wingColor);
+  mats.wing.sheenColor = new THREE.Color(wingColor);
+  drawLogo();
+}
+
+// ---------- geometry helpers ----------
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const spow = (v, p) => Math.sign(v) * Math.pow(Math.abs(v), p);
+const SEG = 160;
+function outline(t, a, b) { // superellipse with egg taper, CCW from +x
+  const x = a * spow(Math.cos(t), 2 / cup.square), y = b * spow(Math.sin(t), 2 / cup.square);
+  return [x * (1 + cup.egg * (y / Math.max(b, 1e-3))), y];
+}
+function ring(a, b, z, seg = SEG) {
+  const r = [];
+  for (let j = 0; j < seg; j++) { const [x, y] = outline((j / seg) * Math.PI * 2, a, b); r.push(V(x, y, z)); }
+  return r;
+}
+// rows: array of arrays of Vector3, same length. Wraps along each row (closeU) and optionally across rows (closeV).
+function gridGeo(rows, { closeU = true, closeV = false, flip = false, planarUV = null } = {}) {
+  const nu = rows[0].length, nv = rows.length, pos = [], idx = [], uv = [];
+  rows.forEach((r, i) => r.forEach((p, j) => {
+    pos.push(p.x, p.y, p.z);
+    uv.push(planarUV ? (p.x / planarUV[0]) * 0.5 + 0.5 : j / nu, planarUV ? (p.y / planarUV[1]) * 0.5 + 0.5 : i / (nv - 1));
+  }));
+  const iu = closeU ? nu : nu - 1, iv = closeV ? nv : nv - 1;
+  for (let i = 0; i < iv; i++) for (let j = 0; j < iu; j++) {
+    const a = i * nu + j, b = i * nu + ((j + 1) % nu), c = ((i + 1) % nv) * nu + j, d = ((i + 1) % nv) * nu + ((j + 1) % nu);
+    if (flip) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+// sweep a closed 2D section (array of [u,v]) along a 3D path; u along `nrm`, v along `bin`
+function sweep(path, frames, sectionPts) {
+  return gridGeo(path.map((p, i) => sectionPts.map(([u, v]) => p.clone().addScaledVector(frames[i].n, u).addScaledVector(frames[i].b, v))));
+}
+function roundRect(w, h, r, seg = 6) {
+  const pts = [], cs = [[w / 2 - r, h / 2 - r, 0], [-w / 2 + r, h / 2 - r, 90], [-w / 2 + r, -h / 2 + r, 180], [w / 2 - r, -h / 2 + r, 270]];
+  for (const [cx, cy, a0] of cs) for (let k = 0; k <= seg; k++) { const a = ((a0 + (90 * k) / seg) * Math.PI) / 180; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+  return pts;
+}
+const mesh = (g, m, name) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; o.name = name; return o; };
+
+// derived dimensions shared by builders
+function dims() {
+  const a = cup.width / 2, b = cup.height / 2, D = cup.depth, T = cup.taper, R = Math.min(cup.edge, D - 2);
+  const aF = a - T - R, bF = b - T - R;            // flat face outline after the edge fillet
+  const aP = aF - 4.6, bP = bF - 4.6;              // logo plate inside the groove
+  const zc = D * 0.42, wallAt = (z) => (T * Math.min(z, D - R)) / (D - R);
+  return { a, b, D, T, R, aF, bF, aP, bP, zc, wallAt, faceZ: (s) => D + cup.dome * (1 - s * s) };
+}
+
+// ---------- logo decal ----------
+const logoCanvas = document.createElement('canvas'); logoCanvas.width = logoCanvas.height = 1024;
+const logoTex = new THREE.CanvasTexture(logoCanvas); logoTex.colorSpace = THREE.SRGBColorSpace; logoTex.anisotropy = 8;
+logoMat.map = logoTex;
+function drawLogo() {
+  const c = logoCanvas.getContext('2d'), d = dims();
+  c.clearRect(0, 0, 1024, 1024);
+  c.save(); c.translate(512, 512);
+  const pxPerMm = 512 / d.aF;
+  c.scale(1, d.aF / d.bF); // uv space is stretched per axis; undo so text keeps its proportions
+  c.fillStyle = colors.logo; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `500 ${Math.round(5.2 * pxPerMm)}px "Helvetica Neue", Arial, sans-serif`;
+  c.fillText('audio-technica', 0, 0);
+  c.restore();
+  logoTex.needsUpdate = true;
+}
+
+// ---------- earcup build ----------
+function buildCup() {
+  cupGroup.traverse((o) => o.geometry && o.geometry.dispose());
+  cupGroup.clear();
+  const d = dims(), { a, b, D, T, R, aF, bF, aP, bP, zc } = d;
+
+  // shell wall + rounded outer edge
+  const wall = [];
+  for (let i = 0; i <= 8; i++) { const z = ((D - R) * i) / 8, o = d.wallAt(z); wall.push(ring(a - o, b - o, z)); }
+  for (let k = 1; k <= 10; k++) {
+    const th = (k / 10) * (Math.PI / 2), o = T + R - R * Math.cos(th), z = D - R + R * Math.sin(th);
+    wall.push(ring(a - o, b - o, z));
+  }
+  cupGroup.add(mesh(gridGeo(wall), mats.shell, 'shell'));
+
+  // outer face: flat band, recessed groove, then a gently domed plate
+  const face = [ring(aF, bF, D)];
+  const g0 = 2.6, gw = 1.2, gd = 0.7;
+  face.push(ring(aF - g0, bF - g0, D), ring(aF - g0 - 0.4, bF - g0 - 0.4, D - gd), ring(aF - g0 - 0.4 - gw, bF - g0 - 0.4 - gw, D - gd), ring(aP, bP, D));
+  for (let k = 1; k <= 14; k++) { const s = 1 - k / 14; face.push(ring(Math.max(aP * s, 0.01), Math.max(bP * s, 0.01), d.faceZ(s))); }
+  cupGroup.add(mesh(gridGeo(face, { planarUV: [aF, bF] }), mats.shell, 'face'));
+  // accent ring in the groove
+  const grooveRows = [ring(aF - g0 - 0.4, bF - g0 - 0.4, D - gd + 0.05), ring(aF - g0 - 0.4 - gw, bF - g0 - 0.4 - gw, D - gd + 0.05)];
+  cupGroup.add(mesh(gridGeo(grooveRows), mats.accent, 'groove'));
+
+  if (parts.logo) {
+    const plateRows = [];
+    for (let k = 0; k <= 14; k++) { const s = 1 - k / 14; plateRows.push(ring(Math.max(aP * s, 0.01), Math.max(bP * s, 0.01), d.faceZ(s) + 0.06)); }
+    const lg = new THREE.Mesh(gridGeo(plateRows, { planarUV: [aF, bF] }), logoMat); lg.name = 'logo'; lg.renderOrder = 2;
+    cupGroup.add(lg);
+  }
+
+  // inner baffle (fabric) seen through the pad
+  if (parts.baffle) {
+    const rows = []; const ia = a - cup.padW + 1, ib = b - cup.padW + 1;
+    for (let k = 0; k <= 6; k++) { const s = 1 - k / 6; rows.push(ring(Math.max(ia * s, 0.01), Math.max(ib * s, 0.01), -1.5 + 0.6 * (1 - s * s))); }
+    cupGroup.add(mesh(gridGeo(rows), mats.baffle, 'baffle'));
+    const sideLbl = makeTextPlane(side, 9, colors.logo);
+    sideLbl.position.set(0, ib * 0.55, -0.85); sideLbl.rotation.y = Math.PI;
+    cupGroup.add(sideLbl);
+  }
+  // back plate ring that the pad sits on
+  cupGroup.add(mesh(gridGeo([ring(a, b, 0), ring(a - cup.padW, b - cup.padW, 0)]), mats.shell, 'backplate'));
+
+  // ear pad: pillow section swept around the outline
+  if (parts.pad) {
+    // section loop in (inset from the cup outline, z); cos → outer/inner edge, sin → head side/cup side
+    const W = cup.padW, PT = cup.padT, rows = [], n = 28;
+    for (let k = 0; k < n; k++) {
+      const th = (k / n) * Math.PI * 2;
+      const inset = W / 2 - (W / 2 + 0.6) * spow(Math.cos(th), 0.55);
+      const z = -PT / 2 + (PT / 2) * spow(Math.sin(th), 0.6);
+      rows.push(ring(a - inset, b - inset, z, 128));
+    }
+    cupGroup.add(mesh(gridGeo(rows, { closeV: true }), mats.pad, 'pad'));
+  }
+
+  // yoke: U-arm around the top, pivoting on both sides of the cup
+  let apex = b;
+  if (parts.yoke) {
+    const gap = 3.5, ty = 5.5, wy = 11, wo = d.wallAt(zc), path = [], frames = [];
+    const ya = a - wo + gap + ty / 2, yb = b - wo + gap + ty / 2;
+    const N = 90;
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI, [x, y] = outline(t, ya, yb), [x2, y2] = outline(t + 1e-3, ya, yb);
+      const tan = V(x2 - x, y2 - y, 0).normalize();
+      path.push(V(x, y, zc)); frames.push({ n: V(tan.y, -tan.x, 0), b: V(0, 0, 1) });
+    }
+    cupGroup.add(mesh(sweep(path, frames, roundRect(ty, wy, 2)), mats.yoke, 'yoke'));
+    for (const sx of [1, -1]) {
+      const hub = mesh(new THREE.CylinderGeometry(6.5, 6.5, gap + ty + 1.5, 40), mats.yoke, 'hub');
+      hub.rotation.z = Math.PI / 2; hub.position.set(sx * (a - wo + (gap + ty) / 2 - 0.5), 0, zc);
+      cupGroup.add(hub);
+      const cap = mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.8, 32), mats.accent, 'pivot');
+      cap.rotation.z = Math.PI / 2; cap.position.set(sx * (a - wo + gap + ty + 0.6), 0, zc);
+      cupGroup.add(cap);
+    }
+    apex = yb + ty / 2;
+    // slider stem
+    const stem = mesh(new THREE.BoxGeometry(14, 16, 8), mats.yoke, 'stem');
+    stem.position.set(0, apex + 6, zc); cupGroup.add(stem);
+    apex += 14;
+  }
+  // headband stub, arcing over toward the head (-z)
+  if (parts.band) {
+    const slider = mesh(new THREE.BoxGeometry(9, 34, 2.2), mats.accent, 'slider');
+    slider.position.set(0, apex + 15, zc); cupGroup.add(slider);
+    const R0 = 95, y0 = apex + 30, path = [], frames = [];
+    for (let i = 0; i <= 40; i++) {
+      const th = (i / 40) * 1.05, p = V(0, y0 + R0 * Math.sin(th), zc - R0 + R0 * Math.cos(th));
+      const tan = V(0, Math.cos(th), -Math.sin(th));
+      path.push(p); frames.push({ n: V(1, 0, 0), b: new THREE.Vector3().crossVectors(V(1, 0, 0), tan) });
+    }
+    cupGroup.add(mesh(sweep(path, frames, roundRect(34, 9, 4)), mats.band, 'headband'));
+  }
+  // cable with strain relief, left cup only
+  if (parts.cable && side === 'L') {
+    const by = -b + 1.5;
+    const relief = mesh(new THREE.CylinderGeometry(3.4, 5.2, 20, 32), mats.cable, 'relief');
+    relief.position.set(0, by - 9, zc); cupGroup.add(relief);
+    const pts = []; for (let i = 0; i <= 20; i++) { const t = i / 20; pts.push(V(Math.sin(t * 2) * 6, by - 19 - t * 70, zc - t * t * 25)); }
+    cupGroup.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 2, 16), mats.cable, 'cable'));
+  }
+
+  cupGroup.traverse((o) => { if (o.isMesh) o.material.wireframe = wireOn; });
+  buildPlate();
+  buildDims();
+  placeGround();
+}
+
+function makeTextPlane(txt, mm, color) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'); x.fillStyle = color; x.font = '700 100px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(mm, mm), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+  m.name = 'sideLabel';
+  return m;
+}
+
+// ---------- wing mount plate (conforms to the face dome) ----------
+let plateMesh = null;
+function buildPlate() {
+  if (plateMesh) { plateMesh.geometry.dispose(); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
+  if (!(wing.show && wing.plate)) return;
+  const d = dims(), ps = 0.9, th = 2.4, rows = [];
+  const at = (s, off) => ring(Math.max(d.aP * ps * s, 0.01), Math.max(d.bP * ps * s, 0.01), d.faceZ(s * ps) + off, 128);
+  for (let k = 0; k <= 10; k++) rows.push(at(k / 10, 0.15));          // underside, centre → edge
+  rows.push(at(1, 0.15 + th * 0.65), at(0.97, 0.15 + th));             // rounded rim
+  for (let k = 9; k >= 0; k--) rows.push(at((k / 10) * 0.97, 0.15 + th)); // top, edge → centre
+  plateMesh = mesh(gridGeo(rows, { flip: true }), mats.plate, 'mountPlate');
+  plateMesh.material.wireframe = wireOn;
+  cupGroup.add(plateMesh);
+}
+
+// ---------- wing ----------
+function featherGeo(L, W, curl, thick) {
+  const rows = [], NT = 36, NS = 9;
+  for (let i = 0; i <= NT; i++) {
+    const t = i / NT;
+    const env = Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.04 + 0.02)), 0.5) * (1 - 0.3 * t);
+    const fR = Math.max(0.15, (W / 2) * env), fL = Math.max(0.1, W * 0.3 * env);
+    const y = t * L, bend = curl * L * 0.22 * t * t, loop = [];
+    const h = (u) => (thick / 2) * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)) + 0.12 + 0.35 * Math.exp(-((((u - fL / (fL + fR)) * (fL + fR)) / 1.1) ** 2)) * (1 - t);
+    for (let k = 0; k < NS; k++) { const u = k / (NS - 1); loop.push(V(-fL + u * (fL + fR), y, bend + h(u))); }
+    for (let k = NS - 2; k > 0; k--) { const u = k / (NS - 1); loop.push(V(-fL + u * (fL + fR), y, bend - h(u))); }
+    rows.push(loop);
+  }
+  return gridGeo(rows);
+}
+function buildWing() {
+  wingMesh.traverse((o) => o.geometry && o.geometry.dispose());
+  wingMesh.clear();
+  wingGroup.visible = wing.show;
+  if (!wing.show) { buildPlate(); return; }
+  const S = wing.span, N = Math.round(wing.feathers), al = (wing.sweep * Math.PI) / 180, sp = (wing.spread * Math.PI) / 180;
+  const armLen = S * 0.42, arm = (s) => V(Math.cos(al) * armLen * s, Math.sin(al) * armLen * s, 0);
+  const add = (L, W, pos, ang, z) => {
+    const m = mesh(featherGeo(L, W, wing.curl, wing.thick), mats.wing, 'feather');
+    m.position.copy(pos).setZ(z); m.rotation.z = ang - Math.PI / 2; m.material.wireframe = wireOn;
+    wingMesh.add(m);
+  };
+  // primaries: longest at the tip, fanning back
+  for (let i = 0; i < N; i++) {
+    const t = N === 1 ? 1 : i / (N - 1);
+    add(S * (0.42 + 0.36 * t), S * 0.16, arm(0.3 + 0.7 * t), al - 0.17 - sp * (1 - t), i * 0.25);
+  }
+  if (wing.layers >= 2) for (let i = 0; i < N; i++) {
+    const t = N === 1 ? 1 : i / (N - 1);
+    add(S * (0.26 + 0.18 * t), S * 0.14, arm(0.18 + 0.72 * t), al - 0.08 - sp * (1 - t) * 0.92, wing.thick * 1.3 + 2 + i * 0.25);
+  }
+  if (wing.layers >= 3) { const M = N + 2; for (let i = 0; i < M; i++) {
+    const t = i / (M - 1);
+    add(S * (0.13 + 0.06 * t), S * 0.11, arm(0.05 + 0.85 * t), al + 0.1 - sp * (1 - t) * 0.8, wing.thick * 2.6 + 4 + i * 0.2);
+  } }
+  // root knuckle that would key into the mount plate
+  const knuckle = mesh(new THREE.SphereGeometry(S * 0.06, 32, 16), mats.wing, 'root');
+  knuckle.scale.z = 0.5; wingMesh.add(knuckle);
+  wingMesh.scale.x = wing.mirror ? -1 : 1;
+  buildPlate();
+}
+function defaultWingPlace() {
+  const d = dims();
+  wingGroup.position.set(-d.aP * 0.25, d.bP * 0.15, d.faceZ(0) + (wing.plate ? 2.6 : 0.5));
+  wingGroup.rotation.set(0, 0, 0); wingGroup.scale.set(1, 1, 1);
+}
+function wingXform() { return { p: wingGroup.position.toArray(), r: wingGroup.rotation.toArray().slice(0, 3), s: wingGroup.scale.toArray() }; }
+
+// ---------- dimensions ----------
+const lineMat = new THREE.LineBasicMaterial({ color: 0xe2552f, depthTest: false, transparent: true });
+function label(text, pos, cls = 'dim') { const el = document.createElement('div'); el.className = cls; el.textContent = text; const o = new CSS2DObject(el); o.position.copy(pos); return o; }
+function dimLine(p1, p2, text, tick) {
+  const g = new THREE.Group(), t = tick.clone();
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([p1, p2, p1.clone().add(t), p1.clone().sub(t), p2.clone().add(t), p2.clone().sub(t)]), lineMat));
+  g.children[0].renderOrder = 10;
+  g.add(label(text, p1.clone().add(p2).multiplyScalar(0.5)));
+  return g;
+}
+function buildDims() {
+  dimGroup.traverse((o) => { o.geometry?.dispose(); if (o.element) o.element.remove(); });
+  dimGroup.clear();
+  const d = dims(), f = (v) => `${v.toFixed(1)} mm`, z = d.D + cup.dome + 3;
+  dimGroup.add(dimLine(V(-d.a, -d.b - 10, 0), V(d.a, -d.b - 10, 0), `W ${f(cup.width)}`, V(0, 3, 0)));
+  dimGroup.add(dimLine(V(-d.a - 12, -d.b, 0), V(-d.a - 12, d.b, 0), `H ${f(cup.height)}`, V(3, 0, 0)));
+  dimGroup.add(dimLine(V(d.a + 10, -d.b + 8, -cup.padT), V(d.a + 10, -d.b + 8, d.D + cup.dome), `Depth ${f(cup.padT + d.D + cup.dome)}`, V(0, 3, 0)));
+  dimGroup.add(dimLine(V(-d.aP, 0, z), V(d.aP, 0, z), `Face ${f(d.aP * 2)}`, V(0, 2, 0)));
+  dimGroup.add(dimLine(V(0, -d.bP, z), V(0, d.bP, z), f(d.bP * 2), V(2, 0, 0)));
+  dimGroup.visible = document.getElementById('dims').checked;
+}
+function placeGround() {
+  const box = new THREE.Box3().setFromObject(cupGroup);
+  ground.position.y = grid.position.y = box.min.y - 2;
+}
+
+// ---------- UI ----------
+const sliders = (host, obj, spec, onChange) => {
+  for (const [k, label, min, max, step] of spec) {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><output></output>`;
+    const inp = row.querySelector('input'), out = row.querySelector('output');
+    const sync = () => { inp.value = obj[k]; out.textContent = (+obj[k]).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0); };
+    inp.addEventListener('input', () => { obj[k] = +inp.value; sync(); onChange(k); save(); });
+    sync(); row.sync = sync; host.appendChild(row);
+  }
+};
+const checks = (host, obj, spec, onChange) => {
+  for (const [k, label] of spec) {
+    const l = document.createElement('label'); l.className = 'chk';
+    l.innerHTML = `<input type="checkbox"> ${label}`;
+    const c = l.querySelector('input'); c.checked = obj[k];
+    c.addEventListener('change', () => { obj[k] = c.checked; onChange(k); save(); });
+    host.appendChild(l);
+  }
+};
+const $ = (id) => document.getElementById(id);
+const rebuildAll = () => { buildCup(); buildWing(); };
+sliders($('cupCtl'), cup, [
+  ['width', 'Width', 60, 100, 0.5], ['height', 'Height', 75, 120, 0.5], ['square', 'Squareness', 2, 4, 0.05], ['egg', 'Top taper', -0.15, 0.15, 0.01],
+  ['depth', 'Shell depth', 14, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 1, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
+  ['padT', 'Pad thickness', 10, 34, 0.5], ['padW', 'Pad width', 10, 26, 0.5],
+], () => { buildCup(); buildWing(); drawLogo(); });
+checks($('partCtl'), parts, [['pad', 'Ear pad'], ['yoke', 'Yoke'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
+checks($('wingCtl'), wing, [['show', 'Show wing'], ['plate', 'Mount plate on face'], ['mirror', 'Mirror wing']], () => { buildWing(); syncGizmo(); });
+sliders($('wingCtl'), wing, [
+  ['span', 'Span', 40, 240, 1], ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
+  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['thick', 'Thickness', 0.6, 5, 0.1],
+], buildWing);
+
+const colorHost = $('colorCtl'), colorInputs = {};
+for (const [k, lbl] of [['shell', 'Shell'], ['pad', 'Pad'], ['yoke', 'Yoke'], ['band', 'Headband'], ['accent', 'Accent'], ['cable', 'Cable'], ['baffle', 'Baffle'], ['logo', 'Logo']]) {
+  const l = document.createElement('label'); l.innerHTML = `<input type="color"> ${lbl}`;
+  const c = l.querySelector('input'); c.value = colors[k]; colorInputs[k] = c;
+  c.addEventListener('input', () => { colors[k] = c.value; applyColors(); save(); });
+  colorHost.appendChild(l);
+}
+$('wingColor').value = wingColor;
+$('wingColor').addEventListener('input', (e) => { wingColor = e.target.value; applyColors(); save(); });
+document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+  Object.assign(colors, PRESETS[b.dataset.preset]);
+  for (const k in colorInputs) colorInputs[k].value = colors[k];
+  applyColors(); buildCup(); save();
+}));
+document.querySelectorAll('[data-side]').forEach((b) => {
+  b.classList.toggle('on', b.dataset.side === side);
+  b.addEventListener('click', () => { side = b.dataset.side; document.querySelectorAll('[data-side]').forEach((x) => x.classList.toggle('on', x === b)); buildCup(); save(); });
+});
+$('resetCup').addEventListener('click', () => { Object.assign(cup, CUP_DEFAULTS); $('cupCtl').querySelectorAll('.row').forEach((r) => r.sync()); rebuildAll(); drawLogo(); save(); });
+
+// view toggles
+let wireOn = false;
+$('dims').addEventListener('change', (e) => (dimGroup.visible = e.target.checked));
+$('grid').addEventListener('change', (e) => (grid.visible = e.target.checked));
+$('wire').addEventListener('change', (e) => { wireOn = e.target.checked; scene.traverse((o) => { if (o.isMesh && o.material !== logoMat && o.material.wireframe !== undefined && !o.userData.ref) o.material.wireframe = wireOn; }); });
+const setDark = (on) => { scene.background = new THREE.Color(on ? 0x161615 : 0xeceae6); grid.material.color.set(on ? 0xffffff : 0x000000); ground.material.opacity = on ? 0.35 : 0.16; };
+$('dark').addEventListener('change', (e) => setDark(e.target.checked));
+setDark(matchMedia('(prefers-color-scheme: dark)').matches); $('dark').checked = matchMedia('(prefers-color-scheme: dark)').matches;
+const applySection = () => { renderer.clippingPlanes = $('section').checked ? [section] : []; section.constant = +$('cutx').value; $('cutxo').textContent = $('cutx').value; };
+$('section').addEventListener('change', applySection); $('cutx').addEventListener('input', applySection);
+$('toggle').addEventListener('click', () => $('panel').classList.toggle('hide'));
+
+// camera views
+const views = { iso: [170, 70, 230], front: [0, 10, 330], side: [330, 10, 10], top: [0, 360, 30], back: [0, 10, -330] };
+let tween = null;
+function goView(k) {
+  const to = V(...views[k]), from = camera.position.clone(), tgt0 = orbit.target.clone(), tgt1 = V(0, 8, 8);
+  let t = 0; tween = () => { t = Math.min(1, t + 0.06); const e = 1 - Math.pow(1 - t, 3); camera.position.lerpVectors(from, to, e); orbit.target.lerpVectors(tgt0, tgt1, e); if (t === 1) tween = null; };
+}
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => goView(b.dataset.view)));
+camera.position.set(...views.iso); orbit.target.set(0, 8, 8);
+
+// ---------- transform gizmo ----------
+const gizmo = new TransformControls(camera, renderer.domElement);
+gizmo.setSize(0.8);
+scene.add(gizmo.getHelper());
+gizmo.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; if (!e.value) save(); });
+let gizmoTarget = 'wing';
+function syncGizmo() {
+  gizmo.detach();
+  if (gizmoTarget === 'wing' && wing.show) gizmo.attach(wingGroup);
+  if (gizmoTarget === 'ref' && refGroup.children.length) gizmo.attach(refGroup);
+}
+document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { gizmo.setMode(b.dataset.mode); document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b)); }));
+document.querySelectorAll('[data-target]').forEach((b) => b.addEventListener('click', () => { gizmoTarget = b.dataset.target; document.querySelectorAll('[data-target]').forEach((x) => x.classList.toggle('on', x === b)); syncGizmo(); }));
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  const m = { w: 'translate', e: 'rotate', r: 'scale' }[e.key.toLowerCase()];
+  if (m) document.querySelector(`[data-mode="${m}"]`).click();
+});
+$('resetWing').addEventListener('click', () => { defaultWingPlace(); save(); });
+
+// ---------- measuring ----------
+let measuring = false, mPts = [];
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let downAt = null;
+$('measure').addEventListener('click', (e) => { measuring = !measuring; e.target.classList.toggle('on', measuring); renderer.domElement.style.cursor = measuring ? 'crosshair' : ''; });
+$('clearMeasure').addEventListener('click', clearMeasure);
+function clearMeasure() { measureGroup.traverse((o) => { o.geometry?.dispose(); if (o.element) o.element.remove(); }); measureGroup.clear(); mPts = []; }
+renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX, e.clientY]));
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!measuring || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+  ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const targets = []; [cupGroup, wingGroup, refGroup].forEach((g) => g.visible && g.traverse((o) => o.isMesh && o.visible && targets.push(o)));
+  const hit = ray.intersectObjects(targets, false)[0];
+  if (!hit) return;
+  if (mPts.length === 2) clearMeasure();
+  mPts.push(hit.point.clone());
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 8), new THREE.MeshBasicMaterial({ color: 0xe2552f, depthTest: false }));
+  dot.renderOrder = 11; dot.position.copy(hit.point); measureGroup.add(dot);
+  if (mPts.length === 2) {
+    const [p, q] = mPts, l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), lineMat); l.renderOrder = 10;
+    measureGroup.add(l);
+    const dv = q.clone().sub(p);
+    measureGroup.add(label(`${p.distanceTo(q).toFixed(1)} mm  (x ${dv.x.toFixed(1)} y ${dv.y.toFixed(1)} z ${dv.z.toFixed(1)})`, p.clone().add(q).multiplyScalar(0.5), 'dim m'));
+  }
+});
+
+// ---------- import ----------
+const status = (msg, ms = 0) => { const s = $('status'); s.textContent = msg; s.style.display = msg ? 'block' : 'none'; if (ms) setTimeout(() => (s.style.display = 'none'), ms); };
+const refMat = () => $('refGhost').checked
+  ? new THREE.MeshStandardMaterial({ color: 0x4aa3ff, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5 })
+  : new THREE.MeshStandardMaterial({ color: 0xf0eeea, roughness: 0.45, side: THREE.DoubleSide });
+let refInner = null;
+function setRef(obj) {
+  refGroup.clear(); refGroup.position.set(0, 0, 0); refGroup.rotation.set(0, 0, 0); refGroup.scale.set(1, 1, 1);
+  obj.traverse((o) => { if (o.isMesh) { o.userData.origMat = o.material; o.material = refMat(); o.userData.ref = true; o.castShadow = true; } });
+  const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new THREE.Vector3());
+  obj.position.sub(c);
+  refInner = obj; refGroup.add(obj);
+  $('refScale').value = 1; $('refScaleo').textContent = '1';
+  const sz = box.getSize(new THREE.Vector3());
+  status(`Imported: ${sz.x.toFixed(1)} × ${sz.y.toFixed(1)} × ${sz.z.toFixed(1)} (file units). Use “Fit to cup” if it isn't in mm.`, 7000);
+  gizmoTarget = 'ref'; document.querySelectorAll('[data-target]').forEach((x) => x.classList.toggle('on', x.dataset.target === 'ref'));
+  syncGizmo();
+}
+async function loadOcct() {
+  if (window.occtimportjs) return window.occtimportjs;
+  await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
+  return window.occtimportjs;
+}
+async function importFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  status(`Loading ${file.name}…`);
+  try {
+    const buf = await file.arrayBuffer();
+    if (ext === 'stl') {
+      const g = new STLLoader().parse(buf); g.computeVertexNormals(); setRef(new THREE.Mesh(g));
+    } else if (ext === 'obj') {
+      setRef(new OBJLoader().parse(new TextDecoder().decode(buf)));
+    } else if (ext === 'glb' || ext === 'gltf') {
+      const gl = await new GLTFLoader().parseAsync(buf, ''); setRef(gl.scene);
+    } else if (ext === 'step' || ext === 'stp') {
+      status('Loading STEP reader (first time takes a few seconds)…');
+      const occt = await (await loadOcct())({ locateFile: (f) => 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/' + f });
+      const res = occt.ReadStepFile(new Uint8Array(buf), null);
+      if (!res.success) throw new Error('STEP file could not be read');
+      const grp = new THREE.Group();
+      for (const m of res.meshes) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(m.attributes.position.array, 3));
+        if (m.attributes.normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(m.attributes.normal.array, 3));
+        g.setIndex(new THREE.Uint32BufferAttribute(Uint32Array.from(m.index.array), 1));
+        if (!m.attributes.normal) g.computeVertexNormals();
+        grp.add(new THREE.Mesh(g));
+      }
+      setRef(grp);
+    } else throw new Error('Unsupported file type: .' + ext + ' (use STL, OBJ, GLB/GLTF or STEP)');
+  } catch (err) { console.error(err); status('Import failed: ' + err.message, 8000); }
+}
+$('file').addEventListener('change', (e) => e.target.files[0] && importFile(e.target.files[0]));
+let dragN = 0;
+addEventListener('dragenter', (e) => { e.preventDefault(); dragN++; $('drop').style.display = 'flex'; });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); dragN = 0; $('drop').style.display = 'none'; const f = e.dataTransfer.files[0]; if (f) importFile(f); });
+$('refScale').addEventListener('input', (e) => { refGroup.scale.setScalar(+e.target.value); $('refScaleo').textContent = (+e.target.value).toFixed(2); });
+$('refFit').addEventListener('click', () => {
+  if (!refInner) return status('Import a model first.', 2500);
+  refGroup.scale.setScalar(1); refGroup.updateMatrixWorld();
+  const sz = new THREE.Box3().setFromObject(refInner).getSize(new THREE.Vector3());
+  // the largest dimension of a single earcup model ≈ the cup height
+  const s = cup.height / Math.max(sz.x, sz.y, sz.z);
+  refGroup.scale.setScalar(s); $('refScale').value = s; $('refScaleo').textContent = s.toFixed(2);
+  status('Scaled so the longest side matches the cup height. Fine-tune with the gizmo.', 4000);
+});
+$('refClear').addEventListener('click', () => { refGroup.clear(); refInner = null; syncGizmo(); });
+$('refGhost').addEventListener('change', () => refInner?.traverse((o) => { if (o.isMesh) o.material = refMat(); }));
+$('showCup').addEventListener('change', (e) => { cupGroup.visible = e.target.checked; dimGroup.visible = e.target.checked && $('dims').checked; });
+
+// ---------- export ----------
+const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+function exportSTL(objects, name) {
+  const g = new THREE.Group();
+  for (const o of objects) o.updateMatrixWorld(true), o.traverse((m) => { if (m.isMesh && m.material !== logoMat && m.name !== 'sideLabel') { const c = new THREE.Mesh(m.geometry.clone().applyMatrix4(m.matrixWorld)); g.add(c); } });
+  download(new Blob([new STLExporter().parse(g, { binary: true })], { type: 'model/stl' }), name);
+}
+$('expCup').addEventListener('click', () => exportSTL(cupGroup.children.filter((c) => c !== plateMesh), `m20x-earcup-${side}.stl`));
+$('expWing').addEventListener('click', () => exportSTL([wingGroup, ...(plateMesh ? [plateMesh] : [])], 'm20x-wing.stl'));
+$('expGlb').addEventListener('click', async () => {
+  const root = new THREE.Group(); root.add(cupGroup.clone(), wingGroup.clone());
+  const glb = await new GLTFExporter().parseAsync(root, { binary: true });
+  download(new Blob([glb], { type: 'model/gltf-binary' }), 'm20x-ear-wing.glb');
+});
+$('expPng').addEventListener('click', () => { gizmo.getHelper().visible = false; renderer.render(scene, camera); renderer.domElement.toBlob((b) => download(b, 'm20x-ear.png')); gizmo.getHelper().visible = true; });
+
+// ---------- go ----------
+applyColors();
+rebuildAll();
+if (store.wingXform) { wingGroup.position.fromArray(store.wingXform.p); wingGroup.rotation.set(...store.wingXform.r); wingGroup.scale.fromArray(store.wingXform.s); } else defaultWingPlace();
+syncGizmo();
+applySection();
+
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight); });
+renderer.setAnimationLoop(() => { tween?.(); orbit.update(); renderer.render(scene, camera); labelRenderer.render(scene, camera); });
+window.__ear = { scene, camera, orbit, goView, cup, wing };
+</script>
+</body>
+</html>
