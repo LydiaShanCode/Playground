@@ -87,7 +87,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
   <details open><summary>Wing</summary>
     <div class="row sel"><label>Style</label><select id="wingStyle">
       <option value="bat">Bat</option><option value="dragon">Dragon (high, on a stalk)</option><option value="butterfly">Butterfly</option>
-      <option value="swallowtail">Swallowtail (high, on a stalk)</option><option value="batSwept">Bat, swept</option><option value="feather">Feathers</option>
+      <option value="swallowtail">Swallowtail (high, on a stalk)</option><option value="batSwept">Bat, swept</option><option value="feather">Angel (feathers)</option>
     </select></div>
     <div class="row sel"><label>Material</label><select id="wingMat"><option value="chrome">Chrome</option><option value="clear">Clear</option></select></div>
     <div id="wingCtl"></div>
@@ -127,7 +127,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
 const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60, forkAngle: 0, forkGap: 2.5, pinD: 9 };
-const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false, style: 'bat', material: 'chrome' };
+const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false, style: 'bat', material: 'chrome', lower: true, lowerSize: 0.62, lowerAngle: 4 };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
   white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
@@ -554,9 +554,9 @@ function featherGeo(L, W, curl, thick) {
 // `lobes` are closed outlines through the root (insect wings) with `veins`.
 // `stalk` [anchor, control] carries a high-mounted wing on a rod from the cap.
 const WING_STYLES = {
-  bat: { root: [-1.0, -0.15], scallop: 0.38,
-    tips: [[2.55, 2.4, 0.1], [1.65, 0.85, 0.06], [2.15, 0.72, 0.04], [1.15, -0.38, 0.03], [0.8, -0.95, 0.02], [0.15, -1.05, 0]],
-    hooks: [0], claws: [[-0.75, -1.6, -0.15]] },
+  // arm bone root → wrist; upper fingers fan from the wrist, lower ones from the root
+  bat: { root: [-1.0, -0.15], wrist: [0.4, 0.75], armBend: 0.14, scallop: 0.5,
+    tips: [[2.65, 2.5, 0.12, 'w'], [2.35, 1.25, 0.09, 'w'], [1.95, 0.3, 0.07, 'w'], [1.3, -0.55, 0.08], [0.45, -1.1, 0.07]] },
   dragon: { root: [-0.2, 1.95], scallop: 0.38, stalk: [[-0.78, 0.05], [0.15, 1.1]],
     tips: [[2.5, 4.0, 0.08], [2.0, 2.75, 0.05], [2.45, 1.95, 0.03], [2.65, 1.6, 0.02], [1.8, 0.45, -0.02], [1.0, 0.9, -0.04]],
     hooks: [0, 2] },
@@ -591,6 +591,74 @@ function taperTube(pts2, z, r0, r1, closed = false) {
 function slab(pts2, depth) {
   return new THREE.ExtrudeGeometry(new THREE.Shape(pts2), { depth, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.25, bevelSegments: 2, curveSegments: 1 });
 }
+// ---- organic bat wing: rounded S-curved bones tapering to needle points, a
+// sculpted membrane that sinks between bones and cups outward, thick rim ----
+function tube3(pts, rf, rad = 14) {
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), seg = Math.max(24, pts.length * 2);
+  const g = new THREE.TubeGeometry(curve, seg, 1, rad, false), pos = g.attributes.position;
+  for (let i = 0; i <= seg; i++) { const c = curve.getPointAt(i / seg), r = Math.max(0.04, rf(i / seg));
+    for (let j = 0; j <= rad; j++) { const k = i * (rad + 1) + j, v = V(pos.getX(k), pos.getY(k), pos.getZ(k)).sub(c).multiplyScalar(r).add(c); pos.setXYZ(k, v.x, v.y, v.z); } }
+  g.computeVertexNormals(); return g;
+}
+function sCurve(a, b, bend, n = 40) { // gentle S: bows one way early, eases back near the tip
+  const d = b.clone().sub(a), L = d.length(), pp = new THREE.Vector2(-d.y, d.x).divideScalar(L);
+  const c1 = a.clone().addScaledVector(d, 0.3).addScaledVector(pp, bend * L), c2 = a.clone().addScaledVector(d, 0.7).addScaledVector(pp, -bend * 0.3 * L);
+  const out = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t;
+    out.push(new THREE.Vector2(u*u*u*a.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*b.x, u*u*u*a.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*b.y)); }
+  return out;
+}
+function arcSampler(pts) {
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  const T = cum[cum.length - 1];
+  return (u) => { const L = u * T; let i = 1; while (i < cum.length - 1 && cum[i] < L) i++;
+    const f = (L - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]); return pts[i - 1].clone().lerp(pts[i], Math.min(1, Math.max(0, f))); };
+}
+function organicBat(sty, R, S, add, mt, rr) {
+  const root = S(sty.root), wrist = sty.wrist ? S(sty.wrist) : null;
+  const arm = wrist ? sCurve(root, wrist, sty.armBend || 0.1) : null;
+  const tips = sty.tips.map((t) => {
+    const p = S(t), from = t[3] === 'w' && wrist ? wrist : root, own = sCurve(from, p, t[2]);
+    return { p, own, path: from === wrist ? arm.concat(own.slice(1)) : own };
+  });
+  const Lmax = Math.max(...tips.map((t) => t.p.distanceTo(root)));
+  const lift = (q) => (0.085 * q.distanceTo(root) ** 2) / Lmax;            // whole wing cups outward
+  const zr = mt + rr * 2.2 + 0.3, at = (q, dz = 0) => V(q.x, q.y, zr + lift(q) + dz);
+  // membrane cells between neighbouring bones (Coons patch, scalloped outer edge)
+  for (let i = 0; i < tips.length - 1; i++) {
+    const A = arcSampler(tips[i].path), B = arcSampler(tips[i + 1].path), a1 = tips[i].p, b1 = tips[i + 1].p;
+    const dd = a1.distanceTo(b1), mid = a1.clone().add(b1).multiplyScalar(0.5), inward = root.clone().sub(mid).normalize();
+    const c1 = a1.clone().addScaledVector(inward, sty.scallop * dd * 1.1), c2 = b1.clone().addScaledVector(inward, sty.scallop * dd * 0.25);
+    const Sc = (v) => { const u = 1 - v; return new THREE.Vector2(u*u*u*a1.x + 3*u*u*v*c1.x + 3*u*v*v*c2.x + v*v*v*b1.x, u*u*u*a1.y + 3*u*u*v*c1.y + 3*u*v*v*c2.y + v*v*v*b1.y); };
+    const NU = 40, NV = 16, rows = [];
+    for (let iu = 1; iu <= NU; iu++) {
+      const u = iu / NU, top = [], bot = [];
+      for (let iv = 0; iv <= NV; iv++) {
+        const v = iv / NV, base = A(u).multiplyScalar(1 - v).add(B(u).multiplyScalar(v));
+        const corr = Sc(v).sub(a1.clone().multiplyScalar(1 - v).add(b1.clone().multiplyScalar(v))).multiplyScalar(u);
+        const q = base.add(corr), sink = rr * 1.25 * Math.sin(Math.PI * v) * Math.min(1, u * 4) * (1 - 0.45 * u);
+        top.push(at(q, -sink)); bot.push(at(q, -sink - mt));
+      }
+      rows.push(top.concat(bot.reverse()));
+    }
+    const rootRow = rows[0].map(() => at(root, -mt / 2)), end = rows[rows.length - 1], c = end.reduce((s0, p) => s0.add(p), V(0, 0, 0)).multiplyScalar(1 / end.length);
+    add(gridGeo([rootRow, ...rows, end.map(() => c.clone())]), 'membrane');
+    // thick rounded rim along the scallop: fat where it meets the points, slimmer mid-span
+    const rim = []; for (let k = 0; k <= 40; k++) rim.push(at(Sc(k / 40), -mt / 2));
+    add(tube3(rim, (t) => rr * (0.6 + 0.65 * Math.pow(Math.abs(2 * t - 1), 2.5))), 'rim');
+  }
+  // bones: fat and round at the base, tapering to a needle that runs past the membrane
+  const spike = (pts, len) => { const n = pts.length, d = pts[n - 1].clone().sub(pts[n - 3]).normalize(); return pts.concat([1, 2, 3].map((k) => pts[n - 1].clone().addScaledVector(d, (len * k) / 3))); };
+  tips.forEach((t, i) => {
+    const L = t.own[0].distanceTo(t.p), sf = i === 0 ? 0.2 : 0.13, pts = spike(t.own, L * sf).map((q) => at(q));
+    const r0 = (t.own[0] === root ? 2.1 : 1.8) * rr, uS = 1 / (1 + sf);
+    // full, rounded bone that thins steadily, then pinches to a needle past the membrane
+    add(tube3(pts, (u) => r0 * (0.32 + 0.68 * Math.pow(1 - Math.min(u, uS) / uS, 1.1)) * (u < uS ? 1 : Math.pow(1 - (u - uS) / (1 - uS), 0.75))), 'rib');
+  });
+  if (arm) add(tube3(arm.map((q) => at(q)), (u) => rr * (2.5 - 0.6 * u)), 'rib');
+  // smooth knuckles where bones gather
+  const knuckle = (q, r) => { const m = add(new THREE.SphereGeometry(r, 32, 20), 'knuckle'); m.position.copy(at(q)); m.scale.z = 0.75; };
+  knuckle(root, rr * 2.9); if (wrist) knuckle(wrist, rr * 2.3);
+}
 function buildMembraneWing(sty) {
   const R = postInfo().r * (wing.span / 115), S = (a) => v2(a).multiplyScalar(R);
   const mt = Math.max(0.8, wing.thick * 0.6), rr = Math.max(0.9, wing.thick * 0.75), zr = mt + rr * 0.35;
@@ -599,19 +667,7 @@ function buildMembraneWing(sty) {
     const dir = at.clone().sub(from).normalize(), m = add(new THREE.ConeGeometry(rad, len, 16), 'claw');
     m.position.set(at.x + dir.x * len * 0.4, at.y + dir.y * len * 0.4, zr); m.rotation.z = Math.atan2(dir.y, dir.x) - Math.PI / 2;
   };
-  if (sty.tips) {
-    const tips = sty.tips.map((t) => ({ p: S(t), bend: t[2] })), out = [];
-    out.push(...bezPts(root, tips[0].p, tips[0].bend));
-    const edge = [];
-    for (let i = 0; i < tips.length - 1; i++) { const sc = bezPts(tips[i].p, tips[i + 1].p, sty.scallop, 20, root); out.push(...sc.slice(1)); edge.push(...(i ? sc.slice(1) : sc)); }
-    const last = tips[tips.length - 1]; out.push(...bezPts(root, last.p, last.bend).reverse().slice(1, -1));
-    add(slab(out, mt), 'membrane');
-    add(taperTube(edge, mt * 0.5, rr * 0.45, rr * 0.45), 'rim');
-    tips.forEach((t, i) => { const pts = bezPts(root, t.p, t.bend); add(taperTube(pts, zr, rr * 1.15, rr * 0.45), 'rib');
-      if (sty.hooks?.includes(i)) tipCone(t.p, pts[pts.length - 3], rr * 5, rr * 0.7); });
-    for (const c of sty.claws || []) { const tip = S(c), pts = bezPts(root, tip, c[2]); add(taperTube(pts, zr, rr * 0.9, rr * 0.5), 'rib');
-      const ring = add(new THREE.TorusGeometry(rr * 2.2, rr * 0.5, 10, 32), 'loop'); ring.position.set(tip.x, tip.y - rr * 2, zr); }
-  }
+  if (sty.tips) { organicBat(sty, R, S, add, mt, rr); }
   if (sty.lobes) {
     sty.lobes.forEach((lb, li) => {
       const pts = new THREE.CatmullRomCurve3(lb.map((a) => V(a[0] * R, a[1] * R, 0)), true, 'centripetal').getSpacedPoints(160).map((p) => new THREE.Vector2(p.x, p.y));
@@ -637,30 +693,32 @@ function buildWing() {
   if (!wing.show) { buildPlate(); return; }
   wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
   if (wing.style !== 'feather') { buildMembraneWing(WING_STYLES[wing.style] || WING_STYLES.bat); buildPlate(); return; }
-  const fg = new THREE.Group(); fg.position.set(-postInfo().r * 0.35, -postInfo().r * 0.25, 0); wingMesh.add(fg);
-  const S = wing.span, N = Math.round(wing.feathers), al = (wing.sweep * Math.PI) / 180, sp = (wing.spread * Math.PI) / 180;
-  const armLen = S * 0.42, arm = (s) => V(Math.cos(al) * armLen * s, Math.sin(al) * armLen * s, 0);
-  const add = (L, W, pos, ang, z) => {
-    const m = mesh(featherGeo(L, W, wing.curl, wing.thick), mats.wing, 'feather');
-    m.position.copy(pos).setZ(z); m.rotation.z = ang - Math.PI / 2; m.material.wireframe = wireOn;
-    fg.add(m);
+  // angel wings: two feather fans from the front edge of the post, the upper one
+  // larger and longer sweeping up-back, the lower one smaller hanging down-back.
+  // Layers rest on each other (no floating gaps): each layer sits one feather
+  // thickness above the last, and every feather shares the same curl.
+  const pr = postInfo().r, fanAt = (x, y, S, N, alDeg, spDeg, layers, zBase) => {
+    const fg = new THREE.Group(); fg.position.set(x, y, 0); wingMesh.add(fg);
+    const al = (alDeg * Math.PI) / 180, sp = (spDeg * Math.PI) / 180, th = wing.thick;
+    const armLen = S * 0.42, arm = (s) => V(Math.cos(al) * armLen * s, Math.sin(al) * armLen * s, 0);
+    const add = (L, W, pos, ang, z) => {
+      const m = mesh(featherGeo(L, W, wing.curl, th), mats.wing, 'feather');
+      m.position.copy(pos).setZ(zBase + z); m.rotation.z = ang - Math.PI / 2; m.material.wireframe = wireOn; fg.add(m);
+    };
+    for (let i = 0; i < N; i++) { const t = N === 1 ? 1 : i / (N - 1);
+      add(S * (0.42 + 0.36 * t), S * 0.17, arm(0.3 + 0.7 * t), al - 0.17 - sp * (1 - t), th * 0.5 + i * 0.05); }
+    if (layers >= 2) for (let i = 0; i < N; i++) { const t = N === 1 ? 1 : i / (N - 1);
+      add(S * (0.27 + 0.18 * t), S * 0.15, arm(0.18 + 0.72 * t), al - 0.08 - sp * (1 - t) * 0.92, th * 1.35 + i * 0.05); }
+    if (layers >= 3) { const M = N + 2; for (let i = 0; i < M; i++) { const t = i / (M - 1);
+      add(S * (0.14 + 0.06 * t), S * 0.12, arm(0.05 + 0.85 * t), al + 0.1 - sp * (1 - t) * 0.8, th * 2.2 + i * 0.04); } }
+    const spar = mesh(new THREE.CapsuleGeometry(S * 0.034, armLen * 0.6, 8, 24), mats.wing, 'root');
+    spar.scale.z = 0.6; spar.rotation.z = al - Math.PI / 2; spar.position.copy(arm(0.3)).setZ(zBase + th * 1.4); fg.add(spar);
   };
-  // primaries: longest at the tip, fanning back
-  for (let i = 0; i < N; i++) {
-    const t = N === 1 ? 1 : i / (N - 1);
-    add(S * (0.42 + 0.36 * t), S * 0.16, arm(0.3 + 0.7 * t), al - 0.17 - sp * (1 - t), i * 0.25);
-  }
-  if (wing.layers >= 2) for (let i = 0; i < N; i++) {
-    const t = N === 1 ? 1 : i / (N - 1);
-    add(S * (0.26 + 0.18 * t), S * 0.14, arm(0.18 + 0.72 * t), al - 0.08 - sp * (1 - t) * 0.92, wing.thick * 1.3 + 2 + i * 0.25);
-  }
-  if (wing.layers >= 3) { const M = N + 2; for (let i = 0; i < M; i++) {
-    const t = i / (M - 1);
-    add(S * (0.13 + 0.06 * t), S * 0.11, arm(0.05 + 0.85 * t), al + 0.1 - sp * (1 - t) * 0.8, wing.thick * 2.6 + 4 + i * 0.2);
-  } }
-  // root: a tapered spar along the arm, flat underneath so it beds onto the cap
-  const spar = mesh(new THREE.CapsuleGeometry(S * 0.032, armLen * 0.55, 8, 24), mats.wing, 'root');
-  spar.scale.z = 0.55; spar.rotation.z = al - Math.PI / 2; spar.position.copy(arm(0.32)).setZ(S * 0.012); fg.add(spar);
+  const S = wing.span, N = Math.round(wing.feathers);
+  const rx = -pr * 0.95, ry = -pr * 0.02;                        // root on the front edge of the post
+  fanAt(rx, ry, S * 1.25, N, wing.sweep, wing.spread, wing.layers, 0.6);           // upper: big and long
+  if (wing.lower) fanAt(rx + pr * 0.05, ry - pr * 0.08, S * 1.25 * wing.lowerSize, Math.max(3, N - 2), wing.lowerAngle, wing.spread * 0.85, Math.min(2, wing.layers), 0);
+  const hub = mesh(new THREE.SphereGeometry(S * 0.07, 32, 20), mats.wing, 'root'); hub.scale.z = 0.55; hub.position.set(rx, ry, wing.thick * 1.6); wingMesh.add(hub);
   buildPlate();
 }
 function defaultWingPlace() {
@@ -733,6 +791,7 @@ sliders($('cupCtl'), cup, [
 ], () => { buildCup(); buildWing(); drawLogo(); });
 checks($('partCtl'), parts, [['pad', 'Cushion'], ['yoke', 'Yoke fork on pivot post'], ['fork', 'Fork around whole cup instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
 checks($('wingCtl'), wing, [['show', 'Show wing'], ['cap', 'Cap on pivot post'], ['mirror', 'Flip direction']], () => { buildWing(); syncGizmo(); });
+checks($('featherCtl'), wing, [['lower', 'Lower wing']], buildWing);
 $('wingStyle').value = wing.style; $('wingMat').value = wing.material;
 const syncStyleUI = () => ($('featherCtl').style.display = wing.style === 'feather' ? '' : 'none');
 syncStyleUI();
@@ -741,7 +800,7 @@ $('wingMat').addEventListener('change', (e) => { wing.material = e.target.value;
 sliders($('wingCtl'), wing, [['span', 'Size', 40, 240, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Snap ring depth', 0, 20, 0.5]], buildWing);
 sliders($('featherCtl'), wing, [
   ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
-  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1],
+  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['lowerSize', 'Lower wing size', 0.25, 0.9, 0.01], ['lowerAngle', 'Lower wing angle', -45, 40, 1],
 ], buildWing);
 
 const colorHost = $('colorCtl'), colorInputs = {};
