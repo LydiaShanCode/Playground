@@ -24,6 +24,8 @@ details[open] summary::after{content:'–'}
 .row{display:grid;grid-template-columns:96px 1fr 46px;gap:8px;align-items:center;margin:5px 0}
 .row label{color:var(--muted)}
 .row input[type=range]{width:100%;accent-color:var(--acc)}
+.row.sel{grid-template-columns:96px 1fr}
+select{font:inherit;font-weight:600;border:1px solid var(--line);background:light-dark(#fff,#24231f);color:var(--ink);border-radius:8px;padding:6px 8px;width:100%}
 .row output{font:12px ui-monospace,Menlo,monospace;text-align:right}
 .chk{display:flex;align-items:center;gap:8px;margin:5px 0;color:var(--ink)}
 .chk input{accent-color:var(--acc)}
@@ -83,7 +85,13 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
   </details>
 
   <details open><summary>Wing</summary>
+    <div class="row sel"><label>Style</label><select id="wingStyle">
+      <option value="bat">Bat</option><option value="dragon">Dragon (high, on a stalk)</option><option value="butterfly">Butterfly</option>
+      <option value="swallowtail">Swallowtail (high, on a stalk)</option><option value="batSwept">Bat, swept</option><option value="feather">Feathers</option>
+    </select></div>
+    <div class="row sel"><label>Material</label><select id="wingMat"><option value="chrome">Chrome</option><option value="clear">Clear</option></select></div>
     <div id="wingCtl"></div>
+    <div id="featherCtl"></div>
     <div class="colors" style="margin:6px 0"><label><input type="color" id="wingColor"> Wing</label></div>
     <p class="note">The wing sits on a cap over the 60 mm pivot post. A snap ring drops into the gap between the post and the fork, wraps the whole post and clicks over both pivot pins. No magnets or glue, and the cup can still tilt. Feathers sweep toward the back of the head and flip for the right cup.</p><p class="note">Drag the gizmo to adjust. Keys: W move, E rotate, R scale.</p>
     <div class="btns"><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="resetWing">Reset place</button></div>
@@ -119,7 +127,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
 const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60, forkAngle: 0, forkGap: 2.5, pinD: 9 };
-const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false };
+const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false, style: 'bat', material: 'chrome' };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
   white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
@@ -134,6 +142,7 @@ if (store.cup && store.cup.width === 80) store.cup.width = 85;
 if (store.cup && store.cup.height === 98) store.cup.height = 100;
 if (store.cup && store.cup.pivotH === 20) store.cup.pivotH = 15;
 if (store.wing && store.wing.skirt === 9) store.wing.skirt = 14; // half skirt → full snap ring
+if (store.wing && !store.wing.style) { delete store.wingXform; } // wings now drawn around the post centre
 if (store.cup && store.cup.depth === 10) Object.assign(store.cup, { depth: 3, taper: 0.3, edge: 1.2, dome: 0 });
 const cup = { ...CUP_DEFAULTS, ...store.cup };
 const wing = { ...WING_DEFAULTS, ...store.wing };
@@ -190,7 +199,7 @@ scene.add(grid);
 const cupGroup = new THREE.Group(); scene.add(cupGroup);
 const dimGroup = new THREE.Group(); scene.add(dimGroup);
 const wingGroup = new THREE.Group(); scene.add(wingGroup);
-const wingMesh = new THREE.Group(); wingGroup.add(wingMesh);
+const wingMesh = new THREE.Group(); wingMesh.name = 'wingMesh'; wingGroup.add(wingMesh);
 const refGroup = new THREE.Group(); scene.add(refGroup);
 const measureGroup = new THREE.Group(); scene.add(measureGroup);
 
@@ -235,6 +244,14 @@ const allMats = () => [...Object.values(mats), logoMat];
 function applyColors() {
   for (const k of ['shell', 'accent', 'pad', 'yoke', 'band', 'cable', 'baffle']) mats[k].color.set(colors[k]);
   mats.wing.color.set(wingColor); mats.plate.color.set(wingColor);
+  const clear = wing.material === 'clear';
+  for (const m of [mats.wing, mats.plate]) {
+    // chrome: mirror metal. clear: polished glass/resin that refracts what's behind it
+    Object.assign(m, clear
+      ? { metalness: 0, roughness: 0.04, transmission: 1, thickness: 2.5, ior: 1.5, clearcoat: 1, clearcoatRoughness: 0.02, specularIntensity: 1 }
+      : { metalness: 1, roughness: m === mats.wing ? 0.06 : 0.08, transmission: 0, thickness: 0, clearcoat: 1, clearcoatRoughness: 0.04 });
+    m.needsUpdate = true;
+  }
   drawLogo();
 }
 
@@ -530,17 +547,103 @@ function featherGeo(L, W, curl, thick) {
   }
   return gridGeo(rows);
 }
+// ---------- membrane wings, traced from the sketches ----------
+// Coordinates are in post radii (1 = 30 mm on the measured post), origin at the
+// post centre, +x toward the back of the head, +y up. `tips` are bony fingers
+// [x, y, bend] in fan order; membranes span between them with scalloped edges.
+// `lobes` are closed outlines through the root (insect wings) with `veins`.
+// `stalk` [anchor, control] carries a high-mounted wing on a rod from the cap.
+const WING_STYLES = {
+  bat: { root: [-1.0, -0.15], scallop: 0.38,
+    tips: [[2.55, 2.4, 0.1], [1.65, 0.85, 0.06], [2.15, 0.72, 0.04], [1.15, -0.38, 0.03], [0.8, -0.95, 0.02], [0.15, -1.05, 0]],
+    hooks: [0], claws: [[-0.75, -1.6, -0.15]] },
+  dragon: { root: [-0.2, 1.95], scallop: 0.38, stalk: [[-0.78, 0.05], [0.15, 1.1]],
+    tips: [[2.5, 4.0, 0.08], [2.0, 2.75, 0.05], [2.45, 1.95, 0.03], [2.65, 1.6, 0.02], [1.8, 0.45, -0.02], [1.0, 0.9, -0.04]],
+    hooks: [0, 2] },
+  butterfly: { root: [-0.98, 0.14],
+    lobes: [
+      [[-0.98, 0.14], [-0.3, 1.0], [0.6, 1.85], [1.5, 2.25], [2.2, 2.27], [2.62, 2.05], [2.45, 1.5], [2.2, 1.1], [1.75, 0.62], [1.95, 0.35], [1.2, 0.05]],
+      [[-0.98, 0.05], [0.4, -0.1], [1.35, -0.55], [1.7, -1.1], [1.45, -1.35], [0.9, -1.5], [0.2, -1.45], [-0.5, -0.9]]],
+    veins: [[0.6, 1.85], [1.5, 2.25], [2.5, 1.9], [2.2, 1.1], [1.85, 0.45], [1.4, -0.6], [1.45, -1.3], [0.5, -1.45]] },
+  swallowtail: { root: [-0.2, 2.1], stalk: [[-0.55, -0.85], [0.25, 0.8]],
+    lobes: [
+      [[-0.2, 2.1], [0.4, 3.0], [1.3, 3.6], [2.4, 4.0], [3.4, 4.25], [4.0, 4.25], [3.3, 3.95], [2.75, 3.55], [2.6, 2.6], [2.65, 2.2], [1.6, 1.75], [0.6, 1.85]],
+      [[-0.15, 1.95], [0.3, 1.1], [0.75, 0.35], [1.35, 0.3], [1.6, 0.6], [1.72, -0.2], [1.88, -0.15], [1.72, 0.7], [1.55, 1.15], [0.7, 1.75]]],
+    veins: [[1.3, 3.6], [3.5, 4.2], [2.65, 2.4], [1.6, 1.8], [0.75, 0.4], [1.75, -0.12]] },
+  batSwept: { root: [-1.03, 0.27], scallop: 0.4,
+    tips: [[3.9, 2.3, 0.14], [2.6, 1.45, 0.06], [2.4, 0.63, 0.04], [1.4, -0.45, 0], [1.5, -1.45, -0.03], [1.65, -1.9, -0.05]],
+    hooks: [0, 4, 5] },
+};
+const v2 = (a) => new THREE.Vector2(a[0], a[1]);
+function bezPts(a, b, bend, n = 28, toward = null) {
+  const d = b.clone().sub(a), mid = a.clone().add(b).multiplyScalar(0.5);
+  const c = toward ? mid.clone().add(toward.clone().sub(mid).setLength(bend * d.length())) : mid.clone().add(new THREE.Vector2(-d.y, d.x).multiplyScalar(bend));
+  const out = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; out.push(new THREE.Vector2(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y)); }
+  return out;
+}
+function taperTube(pts2, z, r0, r1, closed = false) {
+  const curve = new THREE.CatmullRomCurve3(pts2.map((p) => V(p.x, p.y, z)), closed), seg = Math.max(12, pts2.length * 2), rad = 12;
+  const g = new THREE.TubeGeometry(curve, seg, 1, rad, closed), pos = g.attributes.position;
+  for (let i = 0; i <= seg; i++) { const c = curve.getPointAt(closed ? (i % seg) / seg : i / seg), r = closed ? r0 : r0 + (r1 - r0) * (i / seg);
+    for (let j = 0; j <= rad; j++) { const k = i * (rad + 1) + j, v = V(pos.getX(k), pos.getY(k), pos.getZ(k)).sub(c).multiplyScalar(r).add(c); pos.setXYZ(k, v.x, v.y, v.z); } }
+  g.computeVertexNormals(); return g;
+}
+function slab(pts2, depth) {
+  return new THREE.ExtrudeGeometry(new THREE.Shape(pts2), { depth, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.25, bevelSegments: 2, curveSegments: 1 });
+}
+function buildMembraneWing(sty) {
+  const R = postInfo().r * (wing.span / 115), S = (a) => v2(a).multiplyScalar(R);
+  const mt = Math.max(0.8, wing.thick * 0.6), rr = Math.max(0.9, wing.thick * 0.75), zr = mt + rr * 0.35;
+  const add = (g, name) => { const m = mesh(g, mats.wing, name); m.material.wireframe = wireOn; wingMesh.add(m); return m; };
+  const root = S(sty.root), tipCone = (at, from, len, rad) => {
+    const dir = at.clone().sub(from).normalize(), m = add(new THREE.ConeGeometry(rad, len, 16), 'claw');
+    m.position.set(at.x + dir.x * len * 0.4, at.y + dir.y * len * 0.4, zr); m.rotation.z = Math.atan2(dir.y, dir.x) - Math.PI / 2;
+  };
+  if (sty.tips) {
+    const tips = sty.tips.map((t) => ({ p: S(t), bend: t[2] })), out = [];
+    out.push(...bezPts(root, tips[0].p, tips[0].bend));
+    const edge = [];
+    for (let i = 0; i < tips.length - 1; i++) { const sc = bezPts(tips[i].p, tips[i + 1].p, sty.scallop, 20, root); out.push(...sc.slice(1)); edge.push(...(i ? sc.slice(1) : sc)); }
+    const last = tips[tips.length - 1]; out.push(...bezPts(root, last.p, last.bend).reverse().slice(1, -1));
+    add(slab(out, mt), 'membrane');
+    add(taperTube(edge, mt * 0.5, rr * 0.45, rr * 0.45), 'rim');
+    tips.forEach((t, i) => { const pts = bezPts(root, t.p, t.bend); add(taperTube(pts, zr, rr * 1.15, rr * 0.45), 'rib');
+      if (sty.hooks?.includes(i)) tipCone(t.p, pts[pts.length - 3], rr * 5, rr * 0.7); });
+    for (const c of sty.claws || []) { const tip = S(c), pts = bezPts(root, tip, c[2]); add(taperTube(pts, zr, rr * 0.9, rr * 0.5), 'rib');
+      const ring = add(new THREE.TorusGeometry(rr * 2.2, rr * 0.5, 10, 32), 'loop'); ring.position.set(tip.x, tip.y - rr * 2, zr); }
+  }
+  if (sty.lobes) {
+    sty.lobes.forEach((lb, li) => {
+      const pts = new THREE.CatmullRomCurve3(lb.map((a) => V(a[0] * R, a[1] * R, 0)), true, 'centripetal').getSpacedPoints(160).map((p) => new THREE.Vector2(p.x, p.y));
+      const m = add(slab(pts, mt), 'membrane'); m.position.z = li * 0.01;
+      add(taperTube(pts, mt * 0.5, rr * 0.5, rr * 0.5, true), 'rim');
+    });
+    for (const vn of sty.veins) { const pts = bezPts(root, S(vn), 0.06); add(taperTube(pts, zr, rr * 0.9, rr * 0.4), 'rib'); }
+  }
+  // root boss that beds into the cap
+  const boss = add(new THREE.CylinderGeometry(rr * 2.4, rr * 2.8, zr + rr, 32), 'root'); boss.rotation.x = Math.PI / 2; boss.position.set(root.x, root.y, (zr + rr) / 2 - 0.2);
+  if (sty.stalk) { // rod from a loop on the cap up to the wing root
+    const a = S(sty.stalk[0]), c = S(sty.stalk[1]);
+    const curve = new THREE.QuadraticBezierCurve3(V(a.x, a.y, zr), V(c.x, c.y, zr + 2), V(root.x, root.y, zr));
+    add(taperTube(curve.getPoints(40).map((p) => new THREE.Vector2(p.x, p.y)), zr, rr * 1.9, rr * 1.4), 'stalk');
+    const pad = add(new THREE.CylinderGeometry(rr * 3, rr * 3.4, zr + 0.5, 32), 'stalkFoot'); pad.rotation.x = Math.PI / 2; pad.position.set(a.x, a.y, (zr + 0.5) / 2 - 0.2);
+    const ring = add(new THREE.TorusGeometry(rr * 2.6, rr * 0.55, 10, 32), 'loop'); ring.position.set(a.x, a.y, zr + rr * 0.8);
+  }
+}
 function buildWing() {
   wingMesh.traverse((o) => o.geometry && o.geometry.dispose());
   wingMesh.clear();
   wingGroup.visible = wing.show;
   if (!wing.show) { buildPlate(); return; }
+  wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
+  if (wing.style !== 'feather') { buildMembraneWing(WING_STYLES[wing.style] || WING_STYLES.bat); buildPlate(); return; }
+  const fg = new THREE.Group(); fg.position.set(-postInfo().r * 0.35, -postInfo().r * 0.25, 0); wingMesh.add(fg);
   const S = wing.span, N = Math.round(wing.feathers), al = (wing.sweep * Math.PI) / 180, sp = (wing.spread * Math.PI) / 180;
   const armLen = S * 0.42, arm = (s) => V(Math.cos(al) * armLen * s, Math.sin(al) * armLen * s, 0);
   const add = (L, W, pos, ang, z) => {
     const m = mesh(featherGeo(L, W, wing.curl, wing.thick), mats.wing, 'feather');
     m.position.copy(pos).setZ(z); m.rotation.z = ang - Math.PI / 2; m.material.wireframe = wireOn;
-    wingMesh.add(m);
+    fg.add(m);
   };
   // primaries: longest at the tip, fanning back
   for (let i = 0; i < N; i++) {
@@ -557,16 +660,15 @@ function buildWing() {
   } }
   // root: a tapered spar along the arm, flat underneath so it beds onto the cap
   const spar = mesh(new THREE.CapsuleGeometry(S * 0.032, armLen * 0.55, 8, 24), mats.wing, 'root');
-  spar.scale.z = 0.55; spar.rotation.z = al - Math.PI / 2; spar.position.copy(arm(0.32)).setZ(S * 0.012); wingMesh.add(spar);
-  // feathers sweep toward the back of the head: +x on the left cup, -x on the right
-  wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
+  spar.scale.z = 0.55; spar.rotation.z = al - Math.PI / 2; spar.position.copy(arm(0.32)).setZ(S * 0.012); fg.add(spar);
   buildPlate();
 }
 function defaultWingPlace() {
   const d = dims();
   const p = postInfo(), onPost = parts.yoke && !parts.fork;
   // root just forward of and below the post centre, so the fan spreads up and back over it
-  wingGroup.position.set(-p.rear * p.r * 0.35, -p.r * 0.25, onPost ? p.top + (wing.cap ? 2.5 : 0) : d.faceZ(0) + 0.5);
+  // wings are drawn around the post centre; the group sits on the cap top
+  wingGroup.position.set(0, 0, onPost ? p.top + (wing.cap ? 2.5 : 0) : d.faceZ(0) + 0.5);
   wingGroup.rotation.set(0, 0, 0); wingGroup.scale.set(1, 1, 1);
 }
 function wingXform() { return { p: wingGroup.position.toArray(), r: wingGroup.rotation.toArray().slice(0, 3), s: wingGroup.scale.toArray() }; }
@@ -631,9 +733,15 @@ sliders($('cupCtl'), cup, [
 ], () => { buildCup(); buildWing(); drawLogo(); });
 checks($('partCtl'), parts, [['pad', 'Cushion'], ['yoke', 'Yoke fork on pivot post'], ['fork', 'Fork around whole cup instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
 checks($('wingCtl'), wing, [['show', 'Show wing'], ['cap', 'Cap on pivot post'], ['mirror', 'Flip direction']], () => { buildWing(); syncGizmo(); });
-sliders($('wingCtl'), wing, [
-  ['span', 'Span', 40, 240, 1], ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
-  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Snap ring depth', 0, 20, 0.5],
+$('wingStyle').value = wing.style; $('wingMat').value = wing.material;
+const syncStyleUI = () => ($('featherCtl').style.display = wing.style === 'feather' ? '' : 'none');
+syncStyleUI();
+$('wingStyle').addEventListener('change', (e) => { wing.style = e.target.value; syncStyleUI(); buildWing(); save(); });
+$('wingMat').addEventListener('change', (e) => { wing.material = e.target.value; applyColors(); save(); });
+sliders($('wingCtl'), wing, [['span', 'Size', 40, 240, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Snap ring depth', 0, 20, 0.5]], buildWing);
+sliders($('featherCtl'), wing, [
+  ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
+  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1],
 ], buildWing);
 
 const colorHost = $('colorCtl'), colorInputs = {};
