@@ -333,7 +333,7 @@ class Scene {
 
 // The reference painting, cover-cropped and feathered like the others.
 class ImageTile extends Scene {
-  constructor(cv, img) { super(cv, { p: GOLDEN, r: 1, c: 1, sun: [0.08, 0.66], clouds: 0.7 }, 0.38, 36); this.img = img; img.decode().then(() => this.draw(0)).catch(() => {}); }
+  constructor(cv, img, focus = 0.42) { super(cv, { p: GOLDEN, r: 1, c: 1, sun: [0.08, 0.66], clouds: 0.7 }, 0.38, 36); this.img = img; this.focus = focus; img.decode().then(() => this.draw(0)).catch(() => {}); }
   build() { super.build(); }
   draw() {
     const { ctx, W, H, img } = this;
@@ -341,7 +341,7 @@ class ImageTile extends Scene {
     const s = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * s, h = img.naturalHeight * s;
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(img, (W - w) * 0.42, (H - h) * 0.5, w, h);
+    ctx.drawImage(img, (W - w) * this.focus, (H - h) * 0.5, w, h);
     ctx.globalCompositeOperation = 'destination-in';
     ctx.drawImage(this.mask, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
@@ -359,12 +359,23 @@ const moodAt = (j, k) => MOODS[(3 - j) * 4 + (3 - k)];
 document.getElementById('rows').innerHTML = [3, 2, 1, 0].map((c) => `<div class="rowhead"><b>${COLS[c].name}</b><small>${COLS[c].bpm}</small></div>`).join('');
 document.getElementById('cols').innerHTML = [3, 2, 1, 0].map((r) => `<div class="colhead"><b>${ROWS[r].name}</b><small>${ROWS[r].keys}</small></div>`).join('');
 
+// Your own paintings, placed on the field where their mood lands (x: dark 0 .. bright 1, y: energetic 0 .. calm 1).
+// They sit on top of the generated moods, feathered in the same way. Golden hour replaces its cell instead.
+const PLACED = [
+  { src: 'clouds.webp', at: [0.52, 0.565], focus: 0.5, label: 'your cloud study' },
+];
 let tiles = '';
 for (let k = 0; k < 4; k++) for (let j = 0; j < 4; j++) {
   const d = moodAt(j, k), i = MOODS.indexOf(d);
   tiles += `<div class="tile" style="left:${j * 25}%;top:${k * 25}%"><canvas ${d.ref ? 'data-ref' : `data-i="${i}"`} aria-hidden="true"></canvas></div>`;
-  if (d.ref) tiles += `<span class="mine" style="left:${j * 25 + 12.5}%;top:${k * 25 + 19}%">your painting</span>`;
 }
+let labels = '';
+for (const [n, d] of PLACED.entries()) {
+  tiles += `<div class="tile" style="left:${d.at[0] * 100 - 12.5}%;top:${d.at[1] * 100 - 12.5}%"><canvas data-placed="${n}" aria-hidden="true"></canvas></div>`;
+  labels += `<span class="mine" style="left:${d.at[0] * 100}%;top:${d.at[1] * 100 - 9}%">${d.label}</span>`;
+}
+labels += `<span class="mine" style="left:62.5%;top:${2 * 25 + 19}%">your painting</span>`;
+tiles += labels;
 field.insertAdjacentHTML('beforeend', tiles);
 
 // Soft colour field under the tiles so feathered seams never show the wall.
@@ -460,6 +471,11 @@ const scenes = [...field.querySelectorAll('canvas[data-i]')].map((cv) => {
   const img = new Image(); img.src = 'reference.webp';
   const refTile = new ImageTile(field.querySelector('canvas[data-ref]'), img);
   new ResizeObserver(() => { refTile.resize(); refTile.draw(); }).observe(refTile.cv);
+  for (const [n, d] of PLACED.entries()) {
+    const im = new Image(); im.src = d.src;
+    const t = new ImageTile(field.querySelector(`canvas[data-placed="${n}"]`), im, d.focus);
+    new ResizeObserver(() => { t.resize(); t.draw(); }).observe(t.cv);
+  }
 }
 const visible = new Set();
 const io = new IntersectionObserver((ents) => ents.forEach((en) => en.isIntersecting ? visible.add(en.target) : visible.delete(en.target)));

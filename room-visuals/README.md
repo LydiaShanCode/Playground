@@ -25,7 +25,9 @@ The panel (press **H** to hide it, **F** for full screen) shows what the analyze
 painting, with brightness along the bottom (dark to bright, keys per level) and energy up the side
 (calm to energetic, BPM per level). A song is a point anywhere on it: hovering or tapping reads the
 blend at that spot (interpolated BPM, key family, mix of the nearest moods and their genres). The
-Golden hour area is the reference painting (`moods/reference.webp`).
+Golden hour area is the reference painting (`moods/reference.webp`), and other paintings can be
+placed anywhere on the field through the `PLACED` list in `moods/index.html` (the cloud study,
+`moods/clouds.webp`, sits between Dusky and Warm, high in Easy).
 
 ## Files
 
