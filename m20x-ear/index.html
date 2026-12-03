@@ -106,6 +106,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
     <label class="chk"><input type="checkbox" id="refGhost" checked> Show imported as ghost</label>
     <label class="chk"><input type="checkbox" id="showCup" checked> Show mockup</label>
     <div class="row"><label>Import scale</label><input type="range" id="refScale" min="0.1" max="10" step="0.01" value="1"><output id="refScaleo">1</output></div>
+    <div class="btns"><button id="expPrint" class="on">Angel wing print files (.zip)</button></div>
     <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + cap STL</button><button id="expWingOnly">Wing STL</button><button id="expCap">Cap STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
   </details>
 </aside>
@@ -1042,7 +1043,42 @@ $('refGhost').addEventListener('change', () => refInner?.traverse((o) => { if (o
 $('showCup').addEventListener('change', (e) => { cupGroup.visible = e.target.checked; dimGroup.visible = e.target.checked && $('dims').checked; });
 
 // ---------- export ----------
-const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+// Downloads. Inside the Claude artifact viewer, files go through its `downloads`
+// capability, which only accepts some extensions (zip yes, stl/glb no), so models are
+// wrapped in a zip there. Opened as a normal page, a plain download link is used.
+let dlNS = null;
+if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { dlNS = d; }).catch(() => {});
+const SAVE_OK = /\.(png|jpe?g|gif|webp|txt|json|md|csv|html|svg|pdf|zip)$/i;
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (u8) => { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+async function zipBlob(files) {            // files: [[name, Blob]] → stored (uncompressed) zip
+  const parts = [], central = []; let off = 0;
+  for (const [name, blob] of files) {
+    const data = new Uint8Array(await blob.arrayBuffer()), nm = new TextEncoder().encode(name), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, crc, true);
+    h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    parts.push(h, nm, data); central.push(c, nm); off += 30 + nm.length + data.length;
+  }
+  const size = central.reduce((n, x) => n + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, e], { type: 'application/zip' });
+}
+const SAVE_ERR = { declined: 'Download cancelled.', rate_limited: 'Another download is waiting. Try again in a moment.', host_unavailable: 'This app can\'t save files. Open the page in a browser to download.' };
+async function download(blob, name) {
+  if (!dlNS) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); return; }
+  let data = blob, fname = name;
+  if (!SAVE_OK.test(name)) { data = await zipBlob([[name, blob]]); fname = name.replace(/\.[^.]+$/, '') + '.zip'; }
+  try { await dlNS.save({ filename: fname, data }); status('Saved ' + fname, 3000); }
+  catch (e) { status(SAVE_ERR[e && e.code] || 'Download isn\'t available here.', 5000); }
+}
+$('expPrint').addEventListener('click', async () => {
+  // in the artifact viewer the zip is an uploaded asset; elsewhere it sits in ./print/
+  const src = dlNS ? '/_blob/98418f025f3ba1d660d766ae43916486' : 'print/m20x-angel-wings-print-files.zip';
+  try { const r = await fetch(src); if (!r.ok) throw new Error(r.status); await download(await r.blob(), 'm20x-angel-wings-print-files.zip'); }
+  catch { status('Print files not found next to this page (they are in the print folder).', 5000); }
+});
 function exportSTL(objects, name) {
   const g = new THREE.Group();
   for (const o of objects) o.updateMatrixWorld(true), o.traverse((m) => { if (m.isMesh && !m.userData.noExport && m.material !== logoMat && m.name !== 'sideLabel') { const c = new THREE.Mesh(m.geometry.clone().applyMatrix4(m.matrixWorld)); g.add(c); } });
