@@ -32,6 +32,25 @@ placed anywhere on the field through the `PLACED` list in `moods/index.html` (th
 woodcut, `moods/moonlit.webp`, sits in Energetic, between Dark and Dusky; the three musicians,
 `moods/musicians.webp`, sits in Driving, in Dusky). The paintings carry no labels.
 
+The moods without one of your paintings are filled with open-access (CC0) paintings from the
+National Gallery of Art, Washington ([open data](https://www.nga.gov/open-access-images/open-data.html)),
+saved as `moods/nga-*.webp`:
+
+| Mood | Painting |
+|---|---|
+| Tempest | Claude-Joseph Vernet, *The Shipwreck*, 1772 |
+| Harvest dance | Vincent van Gogh, *Green Wheat Fields, Auvers*, 1890 |
+| Squall in sunlight | Winslow Homer, *Breezing Up (A Fair Wind)*, 1873–1876 |
+| Night wind | Albert Pinkham Ryder, *Siegfried and the Rhine Maidens*, 1888/1891 |
+| Midday meadow | Claude Monet, *Woman with a Parasol – Madame Monet and Her Son*, 1875 |
+| Moonlit fog | Rembrandt van Rijn, *The Mill*, 1645/1648 |
+| Fading light | Claude Monet, *The Houses of Parliament, Sunset*, 1903 |
+| Spring breeze | Claude Monet, *The Japanese Footbridge*, 1899 |
+| Nocturne | Aert van der Neer, *Moonlit Landscape with Bridge*, probably 1648/1650 |
+| Twilight | George Inness, *Harvest Moon*, 1891 |
+| Still afternoon | Claude Monet, *Waterloo Bridge, London, at Sunset*, 1904 |
+| Morning haze | Gustave Courbet, *Calm Sea*, 1866 |
+
 ## Files
 
 - `src/analysis.js`: pure functions for key, tempo, genre, tension and colour (unit-tested in Node)

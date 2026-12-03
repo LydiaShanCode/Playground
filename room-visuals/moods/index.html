@@ -361,6 +361,20 @@ document.getElementById('cols').innerHTML = [3, 2, 1, 0].map((r) => `<div class=
 // Your own paintings, placed on the field where their mood lands (x: dark 0 .. bright 1, y: energetic 0 .. calm 1).
 // They sit on top of the generated moods, feathered in the same way. Golden hour replaces its cell instead.
 const PLACED = [
+  // National Gallery of Art open-access paintings (CC0) for the moods without one of yours; yours are drawn over them.
+  { src: 'nga-shipwreck.webp', at: [0.125, 0.125], focus: 0.5 },
+  { src: 'nga-wheatfields.webp', at: [0.625, 0.125], focus: 0.5 },
+  { src: 'nga-breezing-up.webp', at: [0.875, 0.125], focus: 0.5 },
+  { src: 'nga-siegfried.webp', at: [0.125, 0.375], focus: 0.5 },
+  { src: 'nga-parasol.webp', at: [0.875, 0.4], focus: 0.5 },
+  { src: 'nga-mill.webp', at: [0.14, 0.66], focus: 0.5 },
+  { src: 'nga-parliament-sunset.webp', at: [0.36, 0.66], focus: 0.5 },
+  { src: 'nga-footbridge.webp', at: [0.875, 0.66], focus: 0.5 },
+  { src: 'nga-moonlit-bridge.webp', at: [0.125, 0.885], focus: 0.5 },
+  { src: 'nga-harvest-moon.webp', at: [0.36, 0.885], focus: 0.5 },
+  { src: 'nga-waterloo-sunset.webp', at: [0.6, 0.89], focus: 0.5 },
+  { src: 'nga-calm-sea.webp', at: [0.84, 0.9], focus: 0.5 },
+  // Yours.
   { src: 'clouds.webp', at: [0.52, 0.565], focus: 0.5 },
   { src: 'cactus.webp', at: [0.74, 0.3], focus: 0.5 },
   { src: 'moonlit.webp', at: [0.36, 0.17], focus: 0.5 },
