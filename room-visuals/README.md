@@ -19,6 +19,12 @@ The mic needs a secure page: `https://` or `localhost`.
 
 The panel (press **H** to hide it, **F** for full screen) shows what the analyzer currently hears.
 
+## Mood matrix
+
+`moods/` is a gallery page of nine generated oil-sketch moods (calm to energetic, dark to bright),
+each labelled with the keys, BPM range and genres that fit it. It is the visual direction for the
+painterly renderer, based on the reference painting `moods/reference.webp`.
+
 ## Files
 
 - `src/analysis.js`: pure functions for key, tempo, genre, tension and colour (unit-tested in Node)

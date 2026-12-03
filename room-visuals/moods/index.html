@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mood Matrix</title>
+<script>if (!location.pathname.endsWith('/') && !location.pathname.endsWith('.html') && location.protocol.startsWith('http') && !location.hostname.endsWith('claude.ai') && !location.hostname.endsWith('claudeusercontent.com')) location.replace(location.pathname + '/' + location.search + location.hash);</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+/* VOICE occasion, hushed: a small painting room, not a dashboard
+   IDEA a salon wall hung as a 3x3 grid, each oil sketch a mood the music can summon
+   PICTURE nine live oil-sketch landscapes painted in code; wind follows energy, light follows brightness
+   COLOUR wall of cloud-mauve #39333a (fixed, one visual world), ink #f1e6d8, apricot #e8b07c from the sky glow, grey meta #a79e98
+   TYPE Cormorant Garamond for titles, Source Sans 3 for text and the small grey keys/BPM/genres
+   LAYOUT laptop: axis heads over a 3-column grid with row labels at left; 720px keeps 3 columns; phone stacks rows, each card carrying its own axis words */
+:root{color-scheme:dark;--bg:#39333a;--wall2:#2f2a30;--ink:#f1e6d8;--muted:#c9bdb2;--meta:#a79e98;--accent:#e8b07c;--frame:#1c181d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;letter-spacing:-.01em;line-height:1.05;margin:0}
+h1{font-size:clamp(36px,5vw,52px)}
+h2{font-size:clamp(28px,3.4vw,38px);margin-bottom:14px}
+h3{font-size:24px}
+.lede{color:var(--muted);max-width:62ch;margin:10px 0 0}
+header.band{padding-bottom:12px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px 32px}
+.back{color:var(--muted);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--muted) 40%,transparent);padding:10px 0}
+.back:hover{color:var(--ink)}
+.matrix{display:grid;grid-template-columns:28px repeat(3,minmax(0,1fr));gap:22px 22px}
+.colhead{font-family:"Cormorant Garamond",Georgia,serif;font-size:24px;font-weight:600;display:flex;align-items:baseline;gap:10px;border-bottom:1px solid #5b525a;padding-bottom:6px}
+.colhead small,.rowhead small{font-family:"Source Sans 3",sans-serif;font-size:13px;font-weight:400;color:var(--meta)}
+.axis{grid-column:2/-1;display:flex;align-items:center;gap:10px;color:var(--meta);font-size:13px;margin-bottom:-8px}
+.axis i{flex:1;height:1px;background:linear-gradient(90deg,#5b525a,var(--accent))}
+.rowhead{writing-mode:vertical-rl;transform:rotate(180deg);display:flex;align-items:center;justify-content:center;gap:10px;font-family:"Cormorant Garamond",Georgia,serif;font-size:22px;font-weight:600;border-right:1px solid #5b525a;padding-right:4px}
+.card{display:flex;flex-direction:column;gap:8px}
+.frame{position:relative;aspect-ratio:16/10;background:var(--frame);padding:7px;box-shadow:0 1px 0 #5b525a inset,0 10px 24px -14px #000}
+.frame canvas{display:block;width:100%;height:100%;outline:1px solid #6b5c4c}
+.tag{position:absolute;left:14px;top:14px;background:var(--accent);color:#2a1d12;font-size:13px;font-weight:600;padding:2px 8px;border-radius:2px}
+.card p{margin:0;color:var(--muted);font-size:15px;line-height:1.45}
+.meta{margin:2px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 10px;font-size:13px;line-height:1.45;color:var(--meta)}
+.meta dt{color:#8c8380}
+.meta dd{margin:0}
+.meta .num{white-space:nowrap}
+.mobile-axis{display:none}
+.ref{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.ref figure{margin:0}
+.ref img{display:block;width:100%;height:auto;border:7px solid var(--frame);outline:1px solid #6b5c4c}
+.ref figcaption{color:var(--meta);font-size:13px;margin-top:8px}
+.ref ul{margin:0;padding-left:18px;color:var(--muted)}
+.ref li{margin-bottom:6px}
+.ref b{color:var(--ink);font-weight:600}
+.swatches{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:16px 0 4px}
+.swatches span{aspect-ratio:1;border-radius:2px;box-shadow:inset 0 0 0 1px #0003}
+.swatchnames{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;font-size:13px;color:var(--meta);line-height:1.2}
+.fits{margin-top:18px;font-size:13px;color:var(--meta)}
+.fits b{color:var(--muted)}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;border-top:1px solid #5b525a;padding-top:22px}
+.how h3{font-size:22px;margin-bottom:6px}
+.how p{margin:0;color:var(--muted);font-size:15px}
+footer{color:var(--meta);font-size:13px;border-top:1px solid #4a4249}
+@media(max-width:860px){.card p{font-size:14px}.colhead{font-size:21px}}
+@media(max-width:600px){
+  .matrix{grid-template-columns:minmax(0,1fr);gap:16px}
+  .colhead,.axis{display:none}
+  .rowhead{writing-mode:horizontal-tb;transform:none;justify-content:flex-start;border-right:0;border-bottom:1px solid #5b525a;padding:18px 0 6px;font-size:28px}
+  .mobile-axis{display:inline}
+  .ref,.how{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){.frame{box-shadow:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap top">
+    <div>
+      <h1>Mood Matrix</h1>
+      <p class="lede">Nine oil-sketch moods, laid out from calm to energetic and from dark to bright. Each shows the keys, tempos and genres that would call it up in Room Visuals. The wind in each painting moves at that mood's energy.</p>
+    </div>
+    <a class="back" href="../">Open Room Visuals</a>
+  </div>
+</header>
+
+<main class="band" style="padding-top:8px">
+  <div class="wrap">
+    <div class="matrix" id="matrix"></div>
+  </div>
+</main>
+
+<section class="band" style="background:var(--wall2)">
+  <div class="wrap ref">
+    <figure>
+      <img src="reference.webp" alt="Oil sketch of a hillside at golden hour: dark leaning trees against a peach and powder-blue sky with mauve clouds" width="1474" height="930">
+      <figcaption>The reference painting, a golden-hour oil sketch. It anchors the middle-left cell.</figcaption>
+    </figure>
+    <div>
+      <h2>Why golden hour sits calm and in the middle</h2>
+      <ul>
+        <li><b>Light:</b> a low sun from the left. The sky fades from apricot at the horizon to a dusty powder blue, and the mauve clouds have salmon edges.</li>
+        <li><b>Colour:</b> earthy and warm. Olive-umber trees, ochre and honey grass, slate-violet hills, nothing saturated.</li>
+        <li><b>Motion:</b> trees lean and clouds drift on a diagonal. It's a breeze, not a storm, painted in fast, loose strokes.</li>
+        <li><b>Mood:</b> the end of a warm day, wistful but settled. The dark trees keep the warmth from turning sweet.</li>
+      </ul>
+      <div class="swatches" aria-hidden="true">
+        <span style="background:#9db7c9"></span><span style="background:#eab98a"></span><span style="background:#8a7b80"></span><span style="background:#8d8aa0"></span><span style="background:#a8813a"></span><span style="background:#4a3e26"></span>
+      </div>
+      <div class="swatchnames"><span>Sky</span><span>Glow</span><span>Cloud</span><span>Hills</span><span>Grass</span><span>Trees</span></div>
+      <p class="fits"><b>Fits:</b> 70–95 BPM · D, F, B♭ or A major, Mixolydian, bittersweet relative minors · neo-soul, lo-fi hip-hop, folk, Americana, chamber pop, downtempo</p>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap how">
+    <div><h3>Energy: calm to energetic</h3><p>Read from tempo, how dense the beats are and how loud the music is. It sets the wind, how fast the clouds drift, how hard the trees sway and how thick the brushwork is.</p></div>
+    <div><h3>Brightness: dark to bright</h3><p>Read from major or minor key, how much treble there is, and where the key sits on the circle of fifths. It sets the time of day, from night through dusk to full sun, and the palette.</p></div>
+    <div><h3>Inside each painting</h3><p>Beats become gusts through the trees. Melodic phrases become strokes swept across the sky that dry and fade when the phrase ends.</p></div>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap">Part of Room Visuals. The paintings are generated live, in brush dabs, from the palette of the reference sketch.</div></footer>
+
+<script>
+{
+const COLS = [
+  { name: 'Calm', bpm: '≈50–90 BPM', energy: 0.15 },
+  { name: 'Moderate', bpm: '≈90–125 BPM', energy: 0.5 },
+  { name: 'Energetic', bpm: '≈125–180 BPM', energy: 1 },
+];
+const ROWS = ['Bright', 'Middle', 'Dark'];
+
+// Palettes: top sky, horizon, glow, cloud body, cloud lit edge, cloud shadow, far hills, ground dark, ground light, tree dark, tree light
+const MOODS = [
+  // Bright
+  { title: 'Morning haze', text: 'Pale blue and peach, soft blurred edges, mist lifting off the hill. Barely moving.',
+    bpm: '50–85', keys: 'C major, F major, Lydian', genres: 'ambient, bossa nova, dream pop, classical guitar',
+    p: { top: '#b4cbd8', hor: '#f4dcc0', glow: '#fff0d6', cloud: '#e4dad3', lit: '#fff6ea', shade: '#c4bcc0', hills: '#b9bccb', g1: '#a99a62', g2: '#d4c08a', t1: '#6f7352', t2: '#a7a678' }, sun: [0.2, 0.62], clouds: 0.45, mist: 0.5 },
+  { title: 'Midday meadow', text: 'Clear cerulean sky, crisp white clouds, sunlit grass in a steady breeze.',
+    bpm: '100–125', keys: 'G major, D major, E major', genres: 'pop, disco, city pop, French house',
+    p: { top: '#5f97c6', hor: '#cfe2ea', glow: '#ffffff', cloud: '#f2efe8', lit: '#ffffff', shade: '#aeb8c6', hills: '#8ea2b6', g1: '#8f8a33', g2: '#c9b552', t1: '#3f4a22', t2: '#7d8a3a' }, sun: [0.5, 0.15], clouds: 0.55 },
+  { title: 'Squall in sunlight', text: 'Saturated gold and blue, sparkling highlights, clouds racing and fast flicked strokes.',
+    bpm: '125–180', keys: 'A major, E major, B major, Lydian', genres: 'euphoric trance, J-pop, pop-punk, happy hardcore',
+    p: { top: '#3f7ec2', hor: '#f6d68a', glow: '#fff2c4', cloud: '#e9e0d0', lit: '#fffaf0', shade: '#7d879c', hills: '#6c7f9e', g1: '#b07e1e', g2: '#e8b840', t1: '#34421c', t2: '#7f8f2c' }, sun: [0.78, 0.3], clouds: 0.75 },
+  // Middle
+  { title: 'Golden hour', ref: true, text: 'Apricot sky, mauve clouds with salmon edges, olive trees, a slow diagonal drift.',
+    bpm: '70–95', keys: 'D major, F major, B♭ major, Mixolydian', genres: 'neo-soul, lo-fi hip-hop, folk, chamber pop',
+    p: { top: '#9db7c9', hor: '#eab98a', glow: '#ffd9a8', cloud: '#8a7b80', lit: '#eaa98a', shade: '#6d6068', hills: '#8d8aa0', g1: '#7a5c26', g2: '#b48c42', t1: '#3c3020', t2: '#6c5a2c' }, sun: [0.08, 0.66], clouds: 0.7 },
+  { title: 'Windy afternoon', text: 'Clouds shifting, light flickering over the fields, trees swaying in time.',
+    bpm: '95–120', keys: 'E Dorian, A Mixolydian, G major', genres: 'indie, funk, Afrobeat, deep house',
+    p: { top: '#86a9c0', hor: '#e2cfa6', glow: '#fbe8c0', cloud: '#9a9396', lit: '#f1d8b4', shade: '#6f6a72', hills: '#7f8597', g1: '#6e6428', g2: '#a9963e', t1: '#36361f', t2: '#6a6a30' }, sun: [0.3, 0.4], clouds: 0.7 },
+  { title: 'Harvest dance', text: 'Hot amber light, swirling wheat, thick heavy strokes landing on the beat.',
+    bpm: '120–140', keys: 'D Mixolydian, A major', genres: 'house, rock, Afro-house, disco',
+    p: { top: '#a69ca4', hor: '#f2a24a', glow: '#ffcf7e', cloud: '#8a5e4c', lit: '#ffbf78', shade: '#5e4048', hills: '#7c5c62', g1: '#9a6418', g2: '#e0a236', t1: '#33240f', t2: '#6e4a1a' }, sun: [0.55, 0.7], clouds: 0.65 },
+  // Dark
+  { title: 'Nocturne', text: 'Moonlit umber and indigo, still silhouetted trees, low fog, glazes slowly settling.',
+    bpm: '50–75', keys: 'F minor, C♯ minor, B♭ minor, Aeolian', genres: 'dark ambient, slowcore, sad piano, Nordic classical',
+    p: { top: '#121a2b', hor: '#3a4359', glow: '#c9cdbf', cloud: '#262c3c', lit: '#8a93a6', shade: '#181c28', hills: '#222738', g1: '#1c1d16', g2: '#3a3a2c', t1: '#0e100c', t2: '#26291e' }, sun: [0.72, 0.2], moon: true, clouds: 0.5, mist: 0.35 },
+  { title: 'Gathering storm', text: 'Slate clouds with a rusty rim of light, wind rising, the horizon darkening.',
+    bpm: '85–110', keys: 'D minor, G minor, C minor, Dorian', genres: 'trip-hop, dark R&B, cinematic, post-rock',
+    p: { top: '#39424d', hor: '#a96a44', glow: '#e0925a', cloud: '#454550', lit: '#c4865a', shade: '#2a2b33', hills: '#383b48', g1: '#3e3218', g2: '#6e5a2c', t1: '#191a10', t2: '#3a3a20' }, sun: [0.15, 0.74], clouds: 0.9 },
+  { title: 'Tempest', text: 'Black-green sky, lightning, thrashing trees, violent slashes of thick paint.',
+    bpm: '130–175', keys: 'E minor, B minor, F♯ minor, Phrygian', genres: 'drum & bass, techno, metal, dubstep',
+    p: { top: '#1a221e', hor: '#4a5848', glow: '#9aa898', cloud: '#2a302b', lit: '#8e9a8c', shade: '#141814', hills: '#202723', g1: '#26261a', g2: '#46462c', t1: '#0c100c', t2: '#22281a' }, sun: [0.6, 0.3], clouds: 1, flash: true },
+];
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const m = document.getElementById('matrix');
+let html = '<div></div>' + COLS.map((c) => `<div class="colhead">${c.name}<small>${c.bpm}</small></div>`).join('');
+html += '<div></div><div class="axis">Calm<i></i>Energetic</div>';
+ROWS.forEach((row, r) => {
+  html += `<div class="rowhead">${row}<small>${r === 0 ? 'major, high sun' : r === 1 ? 'warm, low sun' : 'minor, night or storm'}</small></div>`;
+  COLS.forEach((col, c) => {
+    const d = MOODS[r * 3 + c];
+    html += `<article class="card">
+      <div class="frame"><canvas data-i="${r * 3 + c}" aria-label="${esc(d.title)}: ${esc(d.text)}" role="img"></canvas>${d.ref ? '<span class="tag">Your painting</span>' : ''}</div>
+      <h3>${esc(d.title)}</h3>
+      <p>${esc(d.text)}</p>
+      <dl class="meta">
+        <dt>BPM</dt><dd><span class="num">${esc(d.bpm)}</span><span class="mobile-axis"> · ${col.name.toLowerCase()}</span></dd>
+        <dt>Keys</dt><dd>${esc(d.keys)}</dd>
+        <dt>Genres</dt><dd>${esc(d.genres)}</dd>
+      </dl>
+    </article>`;
+  });
+});
+m.innerHTML = html;
+
+// ---------- the painter ----------
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => { const A = hex(a), B = hex(b); return A.map((v, i) => Math.round(v + (B[i] - v) * t)); };
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const layer = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const rng = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+class Scene {
+  constructor(cv, mood, energy, seed) {
+    this.cv = cv; this.m = mood; this.e = energy; this.seed = seed;
+    this.ctx = cv.getContext('2d'); this.flash = 0; this.nextFlash = 2 + seed % 3;
+    this.resize();
+  }
+  resize() {
+    const r = this.cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (!W || !H || (W === this.W && H === this.H)) return;
+    this.W = this.cv.width = W; this.H = this.cv.height = H;
+    this.build();
+    this.draw(0);
+  }
+  groundY(x) { const { W, H } = this; return H * (0.8 - 0.16 * (x / W)) + Math.sin(x / W * 7 + this.seed) * H * 0.015; }
+  dab(g, x, y, rx, ry, rot, col, a) { g.fillStyle = rgba(col, a); g.beginPath(); g.ellipse(x, y, Math.max(0.5, rx), Math.max(0.5, ry), rot, 0, Math.PI * 2); g.fill(); }
+  build() {
+    const { W, H, m, e } = this, p = m.p, R = rng(this.seed * 7919 + 13);
+    const S = W * 0.011 * (1 + e * 0.45); // brush size grows with energy
+    const lean = -0.15 - e * 0.35; // strokes tilt with the wind
+
+    // Sky
+    const sky = layer(W, H), g = sky.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, H * 0.82);
+    gr.addColorStop(0, p.top); gr.addColorStop(1, p.hor);
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    const [sx, sy] = [m.sun[0] * W, m.sun[1] * H];
+    const glow = g.createRadialGradient(sx, sy, 0, sx, sy, W * (m.moon ? 0.35 : 0.7));
+    glow.addColorStop(0, rgba(hex(p.glow), m.moon ? 0.45 : 0.75)); glow.addColorStop(1, rgba(hex(p.glow), 0));
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    if (m.moon) { this.dab(g, sx, sy, W * 0.028, W * 0.028, 0, hex('#ece8d6'), 0.95); }
+    for (let i = 0; i < 700; i++) { // scumbled sky
+      const x = R() * W, y = R() * H * 0.85, t = clamp(y / (H * 0.82), 0, 1);
+      const c = mix(p.top, p.hor, clamp(t + (R() - 0.5) * 0.25, 0, 1));
+      g.strokeStyle = rgba(c, 0.1 + R() * 0.12); g.lineWidth = S * (0.6 + R()); g.lineCap = 'round';
+      const a = lean + (R() - 0.5) * 0.6, len = S * (3 + R() * 5);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
+    }
+    this.sky = sky;
+
+    // Clouds on a 2W strip so they can drift and wrap
+    const cl = layer(W * 2, H), c = cl.getContext('2d');
+    const n = Math.round(3 + m.clouds * 5), sunLeft = m.sun[0] < 0.5;
+    for (let k = 0; k < n; k++) {
+      const cx = (k + R() * 0.6) / n * W * 2, cy = H * (0.1 + R() * 0.38);
+      const cw = W * (0.22 + R() * 0.3) * (1 + e * 0.5), ch = H * (0.07 + R() * 0.09) * (1.2 - e * 0.3);
+      const dabs = 60 + Math.round(m.clouds * 40);
+      for (let i = 0; i < dabs; i++) {
+        const u = R() - 0.5, v = (R() - 0.5) * (1 - Math.abs(u) * 1.4);
+        const x = cx + u * cw, y = cy + v * ch * 2 - Math.abs(u) * ch * 0.4 * (sunLeft ? -1 : 1) * e;
+        const side = sunLeft ? 0.5 - u : 0.5 + u;
+        const lit = clamp((0.5 - v * 2) * side * 1.6 - 0.25, 0, 1);
+        let col = mix(p.cloud, p.lit, lit);
+        col = mix(`#${col.map((q) => q.toString(16).padStart(2, '0')).join('')}`, p.shade, clamp(v * 1.6 + 0.2, 0, 0.7));
+        const rx = S * (1.6 + R() * 2.8), ry = rx * (0.45 + R() * 0.35), rot = lean * 0.6 + (R() - 0.5) * 0.5;
+        for (const off of [0, -W * 2, W * 2]) if (x + off > -rx * 2 && x + off < W * 2 + rx * 2) this.dab(c, x + off, y, rx, ry, rot, col, 0.5 + R() * 0.4);
+      }
+      if (e > 0.4) for (let i = 0; i < 8 * e; i++) { // torn wisps in strong wind
+        const x = cx + (R() - 0.5) * cw * 1.4, y = cy + ch * (0.4 + R()), len = S * (6 + R() * 10);
+        c.strokeStyle = rgba(hex(p.shade), 0.35); c.lineWidth = S * 0.5;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(lean) * len, y + Math.sin(lean) * len); c.stroke();
+      }
+    }
+    this.clouds = cl;
+
+    // Hills, ground, grass
+    const gd = layer(W, H), q = gd.getContext('2d');
+    const haze = mix(p.hills, p.hor, 0.25);
+    q.fillStyle = rgba(haze, 1); q.beginPath(); q.moveTo(0, H);
+    for (let x = 0; x <= W; x += W / 40) q.lineTo(x, H * (0.66 + 0.05 * Math.sin(x / W * 5 + this.seed) + 0.025 * Math.sin(x / W * 13 + this.seed * 2)));
+    q.lineTo(W, H); q.fill();
+    const gg = q.createLinearGradient(0, H * 0.6, 0, H);
+    gg.addColorStop(0, p.g2); gg.addColorStop(1, p.g1);
+    q.fillStyle = gg; q.beginPath(); q.moveTo(0, H);
+    for (let x = 0; x <= W; x += W / 40) q.lineTo(x, this.groundY(x));
+    q.lineTo(W, H); q.fill();
+    for (let i = 0; i < 1100; i++) {
+      const x = R() * W, y = this.groundY(x) + R() * (H - this.groundY(x));
+      const col = mix(p.g1, p.g2, R());
+      q.strokeStyle = rgba(col, 0.35 + R() * 0.35); q.lineWidth = S * (0.25 + R() * 0.45);
+      const a = lean - 0.4 + (R() - 0.5) * 0.7, len = S * (1.5 + R() * 3);
+      q.beginPath(); q.moveTo(x, y); q.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); q.stroke();
+    }
+    if (m.mist) { const mg = q.createLinearGradient(0, H * 0.55, 0, H * 0.85); mg.addColorStop(0, rgba(hex(p.hor), 0)); mg.addColorStop(0.6, rgba(hex(p.hor), m.mist)); mg.addColorStop(1, rgba(hex(p.hor), 0)); q.fillStyle = mg; q.fillRect(0, H * 0.5, W, H * 0.4); }
+    this.ground = gd;
+
+    // Trees on their own layer so they can sway from the root
+    const tr = layer(W, H), t = tr.getContext('2d');
+    this.trees = [];
+    for (const [tx, scale] of [[0.7, 1], [0.13, 0.42]]) {
+      const x = W * tx, base = this.groundY(x), rad = H * 0.3 * scale;
+      t.strokeStyle = rgba(hex(p.t1), 0.9); t.lineCap = 'round';
+      for (let i = 0; i < 4; i++) { t.lineWidth = S * (1.2 - i * 0.2) * scale * 2; t.beginPath(); t.moveTo(x + (R() - 0.5) * S * 2, base + S); t.quadraticCurveTo(x + (R() - 0.5) * rad * 0.4, base - rad * 0.8, x + (R() - 0.5) * rad * 0.8, base - rad * 1.3); t.stroke(); }
+      const blobs = 7 + Math.round(R() * 3);
+      for (let b = 0; b < blobs; b++) {
+        const bx = x + (R() - 0.5) * rad * 2.2, by = base - rad * (1.05 + R() * 0.9), br = rad * (0.32 + R() * 0.3);
+        for (let i = 0; i < 90; i++) {
+          const a = R() * Math.PI * 2, d = Math.sqrt(R()) * br;
+          const px = bx + Math.cos(a) * d, py = by + Math.sin(a) * d * 0.85;
+          const toSun = ((sunLeft ? -1 : 1) * Math.cos(a) * 0.5 + 0.5) * (0.6 - Math.sin(a) * 0.4) * (d / br);
+          const col = mix(p.t1, p.t2, clamp(toSun * 1.3 - 0.2 + (R() - 0.5) * 0.2, 0, 1));
+          const rr = S * (0.5 + R() * 1.1) * (0.6 + scale * 0.5);
+          this.dab(t, px, py, rr, rr * (0.6 + R() * 0.3), R() * 3, col, 0.65 + R() * 0.3);
+        }
+      }
+      this.trees.push({ base, h: rad * 2 });
+    }
+    this.treeLayer = tr;
+    this.treeBase = this.trees[0].base;
+
+    // Canvas weave and grain
+    const gn = layer(W, H), n2 = gn.getContext('2d');
+    for (let i = 0; i < W * H / 260; i++) { n2.fillStyle = R() > 0.5 ? 'rgba(255,240,220,.05)' : 'rgba(20,10,0,.07)'; n2.fillRect(R() * W, R() * H, 1 + R() * 2, 1); }
+    this.grain = gn;
+  }
+  draw(t) {
+    const { ctx, W, H, e } = this;
+    if (!W) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.sky, 0, 0);
+    const speed = W * (0.006 + e * 0.07);
+    const off = (t * speed + this.seed * 97) % (W * 2);
+    ctx.drawImage(this.clouds, -off, 0); ctx.drawImage(this.clouds, W * 2 - off, 0);
+    ctx.drawImage(this.ground, 0, 0);
+    // Wind: a steady lean plus gusts that grow with energy.
+    const gust = Math.sin(t * (0.5 + e * 2.2) + this.seed) * 0.6 + Math.sin(t * (1.3 + e * 3.1) + this.seed * 2) * 0.4;
+    const k = -(0.01 + e * 0.05) - gust * (0.006 + e * 0.05);
+    ctx.setTransform(1, 0, k, 1, -k * this.treeBase, 0);
+    ctx.drawImage(this.treeLayer, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.m.flash) {
+      if (t > this.nextFlash) { this.flash = 1; this.nextFlash = t + 2.5 + (Math.sin(t * 7.1) * 0.5 + 0.5) * 4; }
+      if (this.flash > 0.02) { ctx.fillStyle = `rgba(225,235,245,${(this.flash * 0.4).toFixed(3)})`; ctx.fillRect(0, 0, W, H); this.flash *= 0.86; }
+    }
+    ctx.drawImage(this.grain, 0, 0);
+  }
+}
+
+const scenes = [...document.querySelectorAll('canvas[data-i]')].map((cv) => {
+  const i = +cv.dataset.i;
+  return new Scene(cv, MOODS[i], COLS[i % 3].energy, i * 31 + 5);
+});
+const visible = new Set();
+const io = new IntersectionObserver((ents) => ents.forEach((en) => en.isIntersecting ? visible.add(en.target) : visible.delete(en.target)));
+scenes.forEach((s) => io.observe(s.cv));
+const ro = new ResizeObserver(() => scenes.forEach((s) => s.resize()));
+scenes.forEach((s) => ro.observe(s.cv));
+
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let last = 0;
+const loop = (now) => {
+  if (now - last > 33) { last = now; for (const s of scenes) if (visible.has(s.cv)) s.draw(now / 1000); }
+  requestAnimationFrame(loop);
+};
+if (!still) requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
