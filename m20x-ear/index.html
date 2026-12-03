@@ -105,7 +105,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
     <label class="chk"><input type="checkbox" id="refGhost" checked> Show imported as ghost</label>
     <label class="chk"><input type="checkbox" id="showCup" checked> Show mockup</label>
     <div class="row"><label>Import scale</label><input type="range" id="refScale" min="0.1" max="10" step="0.01" value="1"><output id="refScaleo">1</output></div>
-    <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + cap STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
+    <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + cap STL</button><button id="expWingOnly">Wing STL</button><button id="expCap">Cap STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
   </details>
 </aside>
 <button id="toggle">Panel</button>
@@ -1008,6 +1008,8 @@ function exportSTL(objects, name) {
 }
 $('expCup').addEventListener('click', () => exportSTL(cupGroup.children.filter((c) => c !== plateMesh), `m20x-earcup-${side}.stl`));
 $('expWing').addEventListener('click', () => exportSTL([wingGroup, ...(plateMesh ? [plateMesh] : [])], 'm20x-wing.stl'));
+$('expWingOnly').addEventListener('click', () => exportSTL([wingGroup], `m20x-wing-${wing.style}.stl`));
+$('expCap').addEventListener('click', () => plateMesh && exportSTL([plateMesh], `m20x-cap-${wing.mount}.stl`));
 $('expGlb').addEventListener('click', async () => {
   const root = new THREE.Group(); root.add(cupGroup.clone(), wingGroup.clone());
   const glb = await new GLTFExporter().parseAsync(root, { binary: true });
