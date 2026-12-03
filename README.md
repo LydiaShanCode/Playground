@@ -4,6 +4,7 @@ Static experiments, no build step.
 
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
+- `landscapes/` — The Open Land: landscape paintings from the National Gallery of Art open data, one movement at a time.
 
 ## Run locally
 
