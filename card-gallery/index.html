@@ -9,84 +9,90 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Karla:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE  quiet, tactile, a stationer's drawer of blind-pressed cards
-   IDEA   cotton watercolour cardstock with lettering pressed in, no ink
-   PICTURE the grid of cards itself, each one a slightly different cut of the same sheet
+   IDEA   a big work table: cotton watercolour cards scattered on a felt board, pressed lettering, no ink
+   PICTURE the open canvas itself, cards you pan around, zoom into, pick up and move
    COLOUR and TYPE  warm grey board under bright cotton paper; Cormorant for names, Karla for dates
-   LAYOUT  modest title, then the cards fill the screen; tap one to hold it up to the light */
+   LAYOUT  full-screen canvas; a small title note top-left, zoom and arrange controls bottom-right */
 :root{color-scheme:light dark;
   --bg:light-dark(#d9d6cf,#24231f);--ink:light-dark(#3b3833,#e7e3da);--muted:light-dark(#6f6a61,#a7a197);
+  --dot:light-dark(rgba(60,52,40,.16),rgba(255,250,240,.09));--panel:light-dark(rgba(241,241,236,.88),rgba(40,38,34,.88));
   --paper:#f1f1ec;--depth:1}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Karla,ui-sans-serif,system-ui,sans-serif;overflow-x:clip;min-height:100vh;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
-.band{padding:clamp(28px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
-header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px 24px;margin-bottom:clamp(24px,3vw,40px)}
-h1{font:600 clamp(32px,5vw,48px)/1.05 "Cormorant Garamond",Georgia,serif;margin:0;text-wrap:balance}
-header p{margin:6px 0 0;color:var(--muted)}
-.tools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
-.seg{display:flex;background:light-dark(#cfcbc3,#1b1a17);border-radius:999px;padding:3px}
-.seg button{font:600 14px Karla,sans-serif;border:0;background:none;color:var(--muted);min-height:38px;padding:0 14px;border-radius:999px;cursor:pointer}
-.seg button[aria-pressed=true]{background:var(--paper);color:#3b3833;box-shadow:0 1px 2px rgba(0,0,0,.15)}
-label.depth{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--muted)}
-input[type=range]{accent-color:#8a8378;width:120px;height:44px}
-button:focus-visible,input:focus-visible,.card:focus-visible{outline:2px solid #7d766b;outline-offset:3px}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Karla,ui-sans-serif,system-ui,sans-serif;overflow:hidden}
 
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:clamp(18px,2.4vw,32px)}
+#stage{position:fixed;inset:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
+  background-image:radial-gradient(var(--dot) 1.2px,transparent 1.6px);background-size:28px 28px}
+#stage.panning{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 
 /* the card: cropped from the photographed sheet, rounded, resting on the board */
-.card{position:relative;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;width:100%;
-  aspect-ratio:5/7;border-radius:14px;background-color:var(--paper);
+.card{position:absolute;left:0;top:0;width:220px;height:308px;border:0;padding:0;text-align:left;cursor:grab;font:inherit;
+  border-radius:14px;background-color:var(--paper);
   background-image:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 45%,rgba(0,0,0,.03)),url(paper.jpg);
   background-size:100% 100%,var(--zoom,180%);background-position:0 0,var(--bx,40%) var(--by,40%);
   box-shadow:0 1px 1px rgba(40,32,20,.08),0 3px 6px -2px rgba(40,32,20,.12),0 12px 24px -14px rgba(40,32,20,.22),inset 0 0 0 1px rgba(255,255,255,.5);
-  transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s;transform:rotate(var(--rot,0deg))}
+  transition:box-shadow .25s,scale .25s;transform:translate(var(--x),var(--y)) rotate(var(--rot,0deg))}
 .card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.05)}
-.card:hover{transform:translateY(-4px) rotate(var(--rot,0deg));
-  box-shadow:0 1px 1px rgba(40,32,20,.06),0 8px 14px -6px rgba(40,32,20,.16),0 26px 38px -20px rgba(40,32,20,.3),inset 0 0 0 1px rgba(255,255,255,.5)}
-.inner{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:var(--jc,flex-end);padding:clamp(16px,8%,26px);gap:6px}
+.card:hover{box-shadow:0 1px 1px rgba(40,32,20,.06),0 8px 14px -6px rgba(40,32,20,.16),0 22px 34px -20px rgba(40,32,20,.28),inset 0 0 0 1px rgba(255,255,255,.5)}
+.card.lift{cursor:grabbing;scale:1.04;box-shadow:0 2px 3px rgba(40,32,20,.08),0 18px 26px -10px rgba(40,32,20,.22),0 44px 60px -30px rgba(40,32,20,.38),inset 0 0 0 1px rgba(255,255,255,.5)}
+#world.tidy .card{transition:transform .5s cubic-bezier(.2,.7,.2,1),box-shadow .25s}
+.inner{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:var(--jc,flex-end);padding:24px;gap:6px;pointer-events:none}
 
 /* deboss: no ink, the paper's own tone pressed down. Shade on the upper lip, light catching the lower lip. */
 .deb{color:rgba(150,146,136,calc(.2 + .14*var(--depth)));mix-blend-mode:multiply;
   text-shadow:0 calc(1px*var(--depth)) 0 rgba(255,255,255,.95),0 calc(-.6px*var(--depth)) 0 rgba(80,72,60,calc(.12*var(--depth))),0 0 1px rgba(110,104,94,.15)}
-.name{font:600 clamp(22px,2.3vw,27px)/1.08 "Cormorant Garamond",Georgia,serif;text-wrap:balance;letter-spacing:.005em}
+.name{font:600 27px/1.08 "Cormorant Garamond",Georgia,serif;text-wrap:balance;letter-spacing:.005em}
 .date{font:400 14px/1.3 Karla,sans-serif;letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rule{display:block;width:28px;height:2px;border-radius:2px;margin:4px 0 2px;
   background:rgba(150,146,136,.22);box-shadow:0 1px 0 rgba(255,255,255,.95),0 -.6px 0 rgba(80,72,60,.12)}
 .c .inner{align-items:center;text-align:center}
-.foot{margin-top:40px;font-size:13px;color:var(--muted)}
+
+/* floating chrome */
+.note,.bar{position:fixed;z-index:5;background:var(--panel);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.08),0 8px 24px -12px rgba(0,0,0,.25)}
+.note{top:16px;left:16px;padding:14px 18px;max-width:min(320px,calc(100vw - 32px))}
+h1{font:600 32px/1.05 "Cormorant Garamond",Georgia,serif;margin:0}
+.note p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.bar{right:16px;bottom:16px;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px;max-width:calc(100vw - 32px)}
+.bar button{font:600 14px Karla,sans-serif;border:0;background:none;color:var(--ink);min-width:44px;min-height:44px;padding:0 12px;border-radius:11px;cursor:pointer}
+.bar button:hover{background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08))}
+.bar .pct{min-width:58px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.sep{width:1px;align-self:stretch;margin:8px 4px;background:light-dark(rgba(0,0,0,.12),rgba(255,255,255,.14))}
+label.depth{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);padding:0 8px}
+input[type=range]{accent-color:#8a8378;width:100px;height:44px}
+button:focus-visible,input:focus-visible{outline:2px solid #7d766b;outline-offset:2px}
+.card:focus-visible{outline:2px solid #7d766b;outline-offset:4px}
 
 /* held up: a larger look at one card */
-dialog{border:0;padding:0;background:none;max-width:min(88vw,360px);width:100%;overflow:visible}
+dialog{border:0;padding:0;background:none;width:min(80vw,340px);overflow:visible}
 dialog::backdrop{background:rgba(30,27,22,.55);backdrop-filter:blur(3px)}
-dialog .card{cursor:default;--rot:0deg;transform:none;box-shadow:0 30px 60px -20px rgba(0,0,0,.5),0 4px 10px rgba(0,0,0,.12)}
-dialog .name{font-size:clamp(30px,8vw,40px)}dialog .date{font-size:16px}
-.close{position:absolute;top:-52px;right:0;min-height:44px;padding:0 16px;border-radius:999px;border:0;background:var(--paper);color:#3b3833;font:600 14px Karla,sans-serif;cursor:pointer}
-@media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:rotate(var(--rot,0deg))}}
-@media(max-width:600px){header{align-items:start}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.name{font-size:20px}.date{font-size:13px}}
-@media(max-width:340px){.grid{grid-template-columns:minmax(0,1fr)}}
+dialog .card{position:relative;width:100%;height:auto;aspect-ratio:5/7;cursor:default;transform:none;box-shadow:0 30px 60px -20px rgba(0,0,0,.5),0 4px 10px rgba(0,0,0,.12)}
+dialog .inner{padding:30px}dialog .name{font-size:clamp(30px,8vw,38px)}dialog .date{font-size:16px}
+.close{position:absolute;top:-56px;right:0;min-height:44px;padding:0 16px;border-radius:999px;border:0;background:var(--paper);color:#3b3833;font:600 14px Karla,sans-serif;cursor:pointer}
+@media(prefers-reduced-motion:reduce){.card,#world.tidy .card{transition:none}.card.lift{scale:1}}
+@media(max-width:600px){.note{padding:10px 14px}h1{font-size:26px}.note p{display:none}.bar{left:12px;right:12px;bottom:12px;justify-content:center;gap:2px}.sep{display:none}.bar button{padding:0 9px}label.depth span{display:none}input[type=range]{width:110px}}
 </style>
 </head>
 <body>
-<main class="band">
-  <header>
-    <div>
-      <h1>Pressed cards</h1>
-      <p>Blind-debossed names on cotton watercolour stock.</p>
-    </div>
-    <div class="tools">
-      <div class="seg" role="group" aria-label="Sort">
-        <button id="newest" aria-pressed="true">Newest</button>
-        <button id="oldest" aria-pressed="false">Oldest</button>
-        <button id="az" aria-pressed="false">A–Z</button>
-      </div>
-      <label class="depth" for="depth">Press depth <input id="depth" type="range" min="0.4" max="2" step="0.1" value="1"></label>
-    </div>
-  </header>
-  <section class="grid" id="grid" aria-label="Cards"></section>
-  <p class="foot">Sample cards for the prototype. Tap a card to hold it up.</p>
-</main>
+<div id="stage" aria-label="Card canvas"><div id="world"></div></div>
+<div class="note">
+  <h1>Pressed cards</h1>
+  <p>Drag the board to wander, scroll or pinch to zoom, pick up a card to move it. Sample cards.</p>
+</div>
+<div class="bar" role="toolbar" aria-label="Canvas controls">
+  <button id="out" aria-label="Zoom out">−</button>
+  <button id="pct" class="pct" aria-label="Reset zoom to 100%">100%</button>
+  <button id="in" aria-label="Zoom in">+</button>
+  <button id="fit">Fit</button>
+  <span class="sep"></span>
+  <button id="tidy">Tidy</button>
+  <button id="scatter">Scatter</button>
+  <span class="sep"></span>
+  <label class="depth" for="depth"><span>Press</span><input id="depth" type="range" min="0.4" max="2" step="0.1" value="1"></label>
+</div>
 <dialog id="dlg" aria-label="Card"><button class="close" id="close">Close</button><div id="big"></div></dialog>
 <script>
 {
@@ -104,34 +110,105 @@ const cards=[
   {n:"With sympathy",d:"2026-07-22",c:1},
   {n:"New Year's Morning",d:"2027-01-01"}
 ];
+const W=220,H=308,GAP=48,KEY='cards-canvas-v1';
 const fmt=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'long',year:'numeric'});
 const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const toDate=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
-// stable per-card cut of the sheet so each card has its own grain
 const rnd=(s,k)=>{let h=2166136261;for(const ch of s+k)h=Math.imul(h^ch.charCodeAt(0),16777619);return((h>>>0)%1000)/1000};
-const style=c=>`--bx:${(rnd(c.n,'x')*100).toFixed(0)}%;--by:${(rnd(c.n,'y')*100).toFixed(0)}%;--zoom:${(150+rnd(c.n,'z')*90).toFixed(0)}%;--rot:${((rnd(c.n,'r')-.5)*1.4).toFixed(2)}deg;${c.jc?`--jc:${c.jc};`:''}${c.c?'--jc:center;':''}`;
+const look=c=>`--bx:${(rnd(c.n,'x')*100).toFixed(0)}%;--by:${(rnd(c.n,'y')*100).toFixed(0)}%;--zoom:${(150+rnd(c.n,'z')*90).toFixed(0)}%;${c.jc?`--jc:${c.jc};`:''}${c.c?'--jc:center;':''}`;
 const face=c=>`<span class="inner"><span class="deb name">${esc(c.n)}</span><span class="rule" aria-hidden="true"></span><time class="deb date" datetime="${esc(c.d)}">${esc(fmt.format(toDate(c.d)))}</time></span>`;
-const grid=document.getElementById('grid'),dlg=document.getElementById('dlg'),big=document.getElementById('big');
-let order='newest';
-const sorters={newest:(a,b)=>b.d.localeCompare(a.d),oldest:(a,b)=>a.d.localeCompare(b.d),az:(a,b)=>a.n.localeCompare(b.n)};
+
+const stage=document.getElementById('stage'),world=document.getElementById('world'),pct=document.getElementById('pct');
+const dlg=document.getElementById('dlg'),big=document.getElementById('big');
+let view={x:0,y:0,k:1},z=1,pos=[];
+
+// layouts: a tidy grid by date, or a loose scatter like cards tipped onto a table
+const cols=()=>innerWidth<600?2:innerWidth<900?3:4;
+function tidy(){const order=cards.map((c,i)=>i).sort((a,b)=>cards[b].d.localeCompare(cards[a].d)),n=cols();
+  order.forEach((i,j)=>{pos[i]={x:(j%n)*(W+GAP),y:Math.floor(j/n)*(H+GAP),r:0}})}
+function scatter(seed){const n=cols();
+  cards.forEach((c,i)=>{const a=rnd(c.n,seed+'a'),b=rnd(c.n,seed+'b');
+    pos[i]={x:(i%n)*(W+70)+(a-.5)*70+(Math.floor(i/n)%2)*40,y:Math.floor(i/n)*(H+60)+(b-.5)*70+(i%2)*30,r:(rnd(c.n,seed+'r')-.5)*10}})}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(pos))}catch(e){}}
+function load(){try{const p=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(p)&&p.length===cards.length&&p.every(q=>q&&isFinite(q.x)&&isFinite(q.y)))return p}catch(e){}return null}
+
 function render(){
-  const list=cards.map((c,i)=>({...c,i})).sort(sorters[order]);
-  grid.innerHTML=list.map(c=>`<button class="card${c.c?' c':''}" data-i="${c.i}" style="${style(c)}" aria-label="${esc(c.n)}, ${esc(fmt.format(toDate(c.d)))}">${face(c)}</button>`).join('');
+  world.innerHTML=cards.map((c,i)=>`<button class="card${c.c?' c':''}" data-i="${i}" style="${look(c)}" aria-label="${esc(c.n)}, ${esc(fmt.format(toDate(c.d)))}">${face(c)}</button>`).join('');
+  place();
 }
-for(const id of Object.keys(sorters)){
-  document.getElementById(id).addEventListener('click',()=>{order=id;
-    for(const k of Object.keys(sorters))document.getElementById(k).setAttribute('aria-pressed',k===id);
-    try{localStorage.setItem('cards-order',id)}catch(e){}
-    render()});
-}
-const depth=document.getElementById('depth');
-depth.addEventListener('input',()=>document.documentElement.style.setProperty('--depth',depth.value));
-grid.addEventListener('click',e=>{const b=e.target.closest('.card');if(!b)return;const c=cards[b.dataset.i];
-  big.innerHTML=`<div class="card${c.c?' c':''}" style="${style(c)}">${face(c)}</div>`;dlg.showModal()});
+function place(){for(const el of world.children){const p=pos[el.dataset.i];
+  el.style.setProperty('--x',p.x+'px');el.style.setProperty('--y',p.y+'px');el.style.setProperty('--rot',(p.r||0)+'deg');if(p.z)el.style.zIndex=p.z}}
+function apply(){world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`;
+  const s=28*view.k;stage.style.backgroundSize=`${s}px ${s}px`;stage.style.backgroundPosition=`${view.x}px ${view.y}px`;
+  pct.textContent=Math.round(view.k*100)+'%'}
+const clampK=k=>Math.min(3,Math.max(.2,k));
+function zoomAt(k,cx,cy){k=clampK(k);const wx=(cx-view.x)/view.k,wy=(cy-view.y)/view.k;view={x:cx-wx*k,y:cy-wy*k,k};apply()}
+function zoomBy(f){zoomAt(view.k*f,innerWidth/2,innerHeight/2)}
+function fit(){const xs=pos.map(p=>p.x),ys=pos.map(p=>p.y);
+  const x0=Math.min(...xs)-30,y0=Math.min(...ys)-30,x1=Math.max(...xs)+W+30,y1=Math.max(...ys)+H+30;
+  const top=innerWidth<600?84:110,bottom=innerWidth<600?140:84,aw=innerWidth-32,ah=innerHeight-top-bottom;
+  // on a phone, fit the width and let the board run downward; elsewhere fit everything
+  const narrow=innerWidth<600,k=clampK(narrow?Math.min(aw/(x1-x0),1):Math.min(aw/(x1-x0),ah/(y1-y0),1.2));
+  view={k,x:16+(aw-(x1-x0)*k)/2-x0*k,y:narrow?top-y0*k:top+(ah-(y1-y0)*k)/2-y0*k};apply()}
+function animateLayout(fn){world.classList.add('tidy');fn();place();save();fit();setTimeout(()=>world.classList.remove('tidy'),550)}
+
+// pointers: one finger/mouse pans the board or drags a card; two fingers pinch
+const pts=new Map();let drag=null,pinch=null;
+stage.addEventListener('pointerdown',e=>{
+  stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pts.size===2){if(drag&&drag.el)drag.el.classList.remove('lift');drag=null;
+    const [a,b]=[...pts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),k:view.k};return}
+  const el=e.target.closest('.card');
+  if(el){const i=+el.dataset.i;pos[i].z=++z;el.style.zIndex=z;
+    drag={el,i,sx:e.clientX,sy:e.clientY,ox:pos[i].x,oy:pos[i].y,moved:false}}
+  else{drag={pan:true,sx:e.clientX,sy:e.clientY,ox:view.x,oy:view.y};stage.classList.add('panning')}
+});
+stage.addEventListener('pointermove',e=>{
+  if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch&&pts.size===2){const [a,b]=[...pts.values()];zoomAt(pinch.k*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d,(a.x+b.x)/2,(a.y+b.y)/2);return}
+  if(!drag)return;const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+  if(drag.pan){view.x=drag.ox+dx;view.y=drag.oy+dy;apply();return}
+  if(!drag.moved&&Math.hypot(dx,dy)<4)return;
+  if(!drag.moved){drag.moved=true;drag.el.classList.add('lift')}
+  pos[drag.i].x=drag.ox+dx/view.k;pos[drag.i].y=drag.oy+dy/view.k;
+  drag.el.style.setProperty('--x',pos[drag.i].x+'px');drag.el.style.setProperty('--y',pos[drag.i].y+'px');
+});
+function up(e){pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(!drag)return;
+  if(drag.pan)stage.classList.remove('panning');
+  else if(drag.moved){drag.el.classList.remove('lift');save()}
+  else if(e.type==='pointerup')open(drag.i);
+  drag=null}
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+stage.addEventListener('wheel',e=>{e.preventDefault();
+  // trackpad pinch arrives as ctrl+wheel; a notched mouse wheel zooms; trackpad two-finger scroll pans
+  const notched=e.deltaMode===1||(e.deltaX===0&&Number.isInteger(e.deltaY)&&Math.abs(e.deltaY)>=50);
+  if(e.ctrlKey||e.metaKey)zoomAt(view.k*Math.exp(-e.deltaY*.01),e.clientX,e.clientY);
+  else if(notched&&!e.shiftKey)zoomAt(view.k*Math.exp(-Math.sign(e.deltaY)*.15),e.clientX,e.clientY);
+  else{view.x-=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;view.y-=e.shiftKey&&!e.deltaX?0:e.deltaY;apply()}
+},{passive:false});
+
+function open(i){const c=cards[i];big.innerHTML=`<div class="card${c.c?' c':''}" style="${look(c)}">${face(c)}</div>`;dlg.showModal()}
+world.addEventListener('keydown',e=>{const el=e.target.closest('.card');if(el&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open(+el.dataset.i)}});
 document.getElementById('close').addEventListener('click',()=>dlg.close());
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
-try{const o=localStorage.getItem('cards-order');if(o&&sorters[o])document.getElementById(o).click()}catch(e){}
-render();
+document.addEventListener('keydown',e=>{if(dlg.open||e.target.matches('input'))return;
+  const step=60,m={ArrowLeft:[step,0],ArrowRight:[-step,0],ArrowUp:[0,step],ArrowDown:[0,-step]}[e.key];
+  if(m&&!e.target.closest('.card')){view.x+=m[0];view.y+=m[1];apply();e.preventDefault()}
+  else if(e.key==='+'||e.key==='=')zoomBy(1.2);else if(e.key==='-')zoomBy(1/1.2);else if(e.key==='0')fit()});
+
+document.getElementById('in').addEventListener('click',()=>zoomBy(1.2));
+document.getElementById('out').addEventListener('click',()=>zoomBy(1/1.2));
+document.getElementById('pct').addEventListener('click',()=>zoomAt(1,innerWidth/2,innerHeight/2));
+document.getElementById('fit').addEventListener('click',fit);
+document.getElementById('tidy').addEventListener('click',()=>animateLayout(tidy));
+let seed=0;document.getElementById('scatter').addEventListener('click',()=>animateLayout(()=>scatter('s'+(++seed))));
+const depth=document.getElementById('depth');
+depth.addEventListener('input',()=>document.documentElement.style.setProperty('--depth',depth.value));
+
+const saved=load();if(saved)pos=saved;else scatter('s0');
+z=Math.max(1,...pos.map(p=>p.z||0));
+render();fit();
+addEventListener('resize',()=>{if(!pts.size)fit()});
 }
 </script>
 </body>
