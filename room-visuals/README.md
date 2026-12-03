@@ -21,10 +21,11 @@ The panel (press **H** to hide it, **F** for full screen) shows what the analyze
 
 ## Mood matrix
 
-`moods/` is a 4×4 matrix of generated oil-sketch moods: brightness along the bottom (dark to
-bright, with the keys for each level) and energy up the side (calm to energetic, with BPM). Each
-cell lists its BPM, keys and genres on hover. The Golden hour cell is the reference painting
-(`moods/reference.webp`); the other fifteen are painted in code from its palette. It is the visual direction for the painterly renderer.
+`moods/` is the mood field: sixteen generated oil-sketch moods feathered into one continuous
+painting, with brightness along the bottom (dark to bright, keys per level) and energy up the side
+(calm to energetic, BPM per level). A song is a point anywhere on it: hovering or tapping reads the
+blend at that spot (interpolated BPM, key family, mix of the nearest moods and their genres). The
+Golden hour area is the reference painting (`moods/reference.webp`).
 
 ## Files
 
