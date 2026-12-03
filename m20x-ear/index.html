@@ -129,7 +129,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
 const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60, forkAngle: 0, forkGap: 2.5, pinD: 9 };
-const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false, style: 'bat', material: 'chrome', lower: true, lowerSize: 0.62, lowerAngle: 4, mount: 'snap' };
+const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false, style: 'bat', material: 'chrome', lower: true, lowerSize: 0.62, lowerAngle: 4, mount: 'snap', flatBack: true };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
   white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
@@ -563,23 +563,34 @@ function buildPlate() {
 }
 
 // ---------- wing ----------
-function featherGeo(L, W, curl, thick) {
+function featherGeo(L, W, curl, thick, floor = null) {   // floor: local z of a flat base, or null for a rounded underside
   const rows = [], NT = 36, NS = 9;
   for (let i = 0; i <= NT; i++) {
     const t = i / NT;
     const env = Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.04 + 0.02)), 0.5) * (1 - 0.3 * t);
-    const fR = Math.max(0.15, (W / 2) * env), fL = Math.max(0.1, W * 0.3 * env);
+    const fR = Math.max(0.5, (W / 2) * env), fL = Math.max(0.4, W * 0.3 * env);   // tips stay ≥ 0.9 mm wide (2 nozzle widths)
     const y = t * L, bend = curl * L * 0.22 * t * t, loop = [];
     const h = (u) => (thick / 2) * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)) + 0.12 + 0.35 * Math.exp(-((((u - fL / (fL + fR)) * (fL + fR)) / 1.1) ** 2)) * (1 - t);
     for (let k = 0; k < NS; k++) { const u = k / (NS - 1); loop.push(V(-fL + u * (fL + fR), y, bend + h(u))); }
-    for (let k = NS - 2; k > 0; k--) { const u = k / (NS - 1); loop.push(V(-fL + u * (fL + fR), y, bend - h(u))); }
+    for (let k = NS - 2; k > 0; k--) { const u = k / (NS - 1); loop.push(V(-fL + u * (fL + fR), y, floor === null ? bend - h(u) : floor)); }
     rows.push(loop);
   }
   // close both ends to a point so each feather is a solid (printable) body
   const tip = (r) => { const m = r.reduce((acc, q) => acc.add(q), V(0, 0, 0)).multiplyScalar(1 / r.length); return r.map(() => m.clone()); };
   rows.unshift(tip(rows[0])); rows.push(tip(rows[rows.length - 1]));
-  return gridGeo(rows);
+  const g = gridGeo(rows);
+  if (floor === null) return g;
+  // Group 1 = the flat bottom. It faces the cap, and many feathers share that plane,
+  // so it is not drawn on screen (it flickers); exports still include it.
+  const ix = g.index.array, pz = g.attributes.position, top = [], bot = [];
+  for (let i = 0; i < ix.length; i += 3) {
+    const onFloor = [0, 1, 2].every((k) => Math.abs(pz.getZ(ix[i + k]) - floor) < 1e-6);
+    (onFloor ? bot : top).push(ix[i], ix[i + 1], ix[i + 2]);
+  }
+  g.setIndex([...top, ...bot]); g.clearGroups(); g.addGroup(0, top.length, 0); g.addGroup(top.length, bot.length, 1);
+  return g;
 }
+const hiddenMat = new THREE.MeshBasicMaterial({ visible: false });
 // ---------- membrane wings, traced from the sketches ----------
 // Coordinates are in post radii (1 = 30 mm on the measured post), origin at the
 // post centre, +x toward the back of the head, +y up. `tips` are bony fingers
@@ -726,7 +737,8 @@ function buildWingOnly() {
   wingGroup.visible = wing.show;
   if (!wing.show) { buildPlate(); return; }
   wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
-  wingMesh.position.z = wing.cap && wing.mount === 'velcro' && parts.yoke && !parts.fork ? VELCRO.lift + (capLifted ? LIFT : 0) : 0;
+  wingMesh.position.z = (wing.cap && wing.mount === 'velcro' && parts.yoke && !parts.fork ? VELCRO.lift + (capLifted ? LIFT : 0) : 0)
+    + (wing.flatBack ? 0.05 : 0);   // a glue line: a flat back exactly on the cap top flickers on screen
   updateMountNote();
   if (wing.style !== 'feather') { buildMembraneWing(WING_STYLES[wing.style] || WING_STYLES.bat); buildPlate(); return; }
   // angel wings: two feather fans from the front edge of the post, the upper one
@@ -738,8 +750,8 @@ function buildWingOnly() {
     const al = (alDeg * Math.PI) / 180, sp = (spDeg * Math.PI) / 180, th = wing.thick;
     const armLen = S * 0.42, arm = (s) => V(Math.cos(al) * armLen * s, Math.sin(al) * armLen * s, 0);
     const add = (L, W, pos, ang, z) => {
-      const m = mesh(featherGeo(L, W, wing.curl, th), mats.wing, 'feather');
-      m.position.copy(pos).setZ(zBase + z); m.rotation.z = ang - Math.PI / 2; m.material.wireframe = wireOn; fg.add(m);
+      const m = mesh(featherGeo(L, W, wing.curl, th, wing.flatBack ? -(zBase + z) : null), wing.flatBack ? [mats.wing, hiddenMat] : mats.wing, 'feather');
+      m.position.copy(pos).setZ(zBase + z); m.rotation.z = ang - Math.PI / 2; mats.wing.wireframe = wireOn; fg.add(m);
     };
     for (let i = 0; i < N; i++) { const t = N === 1 ? 1 : i / (N - 1);
       add(S * (0.42 + 0.36 * t), S * 0.17, arm(0.3 + 0.7 * t), al - 0.17 - sp * (1 - t), th * 0.5 + i * 0.05); }
@@ -747,14 +759,23 @@ function buildWingOnly() {
       add(S * (0.27 + 0.18 * t), S * 0.15, arm(0.18 + 0.72 * t), al - 0.08 - sp * (1 - t) * 0.92, th * 1.35 + i * 0.05); }
     if (layers >= 3) { const M = N + 2; for (let i = 0; i < M; i++) { const t = i / (M - 1);
       add(S * (0.14 + 0.06 * t), S * 0.12, arm(0.05 + 0.85 * t), al + 0.1 - sp * (1 - t) * 0.8, th * 2.2 + i * 0.04); } }
-    const spar = mesh(new THREE.CapsuleGeometry(S * 0.034, armLen * 0.6, 8, 24), mats.wing, 'root');
-    spar.scale.z = 0.6; spar.rotation.z = al - Math.PI / 2; spar.position.copy(arm(0.3)).setZ(zBase + th * 1.4); fg.add(spar);
+    const sr = S * 0.034, sl = armLen * 0.6;
+    let sg;
+    if (wing.flatBack) {   // print-ready: half-round bar standing on the back plane
+      const sh = new THREE.Shape(); sh.moveTo(sr, 0); sh.absarc(0, 0, sr, 0, Math.PI, false); sh.lineTo(sr, 0);
+      sg = new THREE.ExtrudeGeometry(sh, { depth: sl + sr, bevelEnabled: false, curveSegments: 20 }); sg.translate(0, 0, -(sl + sr) / 2); sg.rotateX(Math.PI / 2);
+    } else sg = new THREE.CapsuleGeometry(sr, sl, 8, 24);
+    const spar = mesh(sg, mats.wing, 'root');
+    spar.scale.z = 0.6; spar.rotation.z = al - Math.PI / 2; spar.position.copy(arm(0.3)).setZ(wing.flatBack ? 0 : zBase + th * 1.4); fg.add(spar);
   };
   const S = wing.span, N = Math.round(wing.feathers);
   const rx = -pr * 0.95, ry = -pr * 0.02;                        // root on the front edge of the post
   fanAt(rx, ry, S * 1.25, N, wing.sweep, wing.spread, wing.layers, 0.6);           // upper: big and long
   if (wing.lower) fanAt(rx + pr * 0.05, ry - pr * 0.08, S * 1.25 * wing.lowerSize, Math.max(3, N - 2), wing.lowerAngle, wing.spread * 0.85, Math.min(2, wing.layers), 0);
-  const hub = mesh(new THREE.SphereGeometry(S * 0.07, 32, 20), mats.wing, 'root'); hub.scale.z = 0.55; hub.position.set(rx, ry, wing.thick * 1.6); wingMesh.add(hub);
+  // print-ready: the hub is a dome standing on the back plane (no underside to support)
+  const hr = S * 0.07, dome = () => { const pts = [new THREE.Vector2(0, 0)]; for (let i = 0; i <= 16; i++) { const t = (i / 16) * Math.PI / 2; pts.push(new THREE.Vector2(hr * Math.cos(t), hr * Math.sin(t))); } const g = new THREE.LatheGeometry(pts, 48); g.rotateX(Math.PI / 2); return g; };
+  const hub = mesh(wing.flatBack ? dome() : new THREE.SphereGeometry(hr, 32, 20), mats.wing, 'root');
+  hub.scale.z = wing.flatBack ? 0.55 * 1.6 : 0.55; hub.position.set(rx, ry, wing.flatBack ? 0 : wing.thick * 1.6); wingMesh.add(hub);
   buildPlate();
 }
 const MOUNT_NOTES = {
@@ -831,7 +852,7 @@ sliders($('cupCtl'), cup, [
   ['pivotH', 'Pivot height', 0, 35, 0.5], ['pivotD', 'Pivot diameter', 15, 80, 0.5], ['forkAngle', 'Fork angle', -90, 90, 1], ['forkGap', 'Fork–post gap', 1, 6, 0.1], ['pinD', 'Pivot pin dia', 4, 14, 0.5],
 ], () => { rebuildAll(); drawLogo(); });
 checks($('partCtl'), parts, [['pad', 'Cushion'], ['yoke', 'Yoke fork on pivot post'], ['fork', 'Fork around whole cup instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
-checks($('wingCtl'), wing, [['show', 'Show wing'], ['cap', 'Cap on pivot post'], ['mirror', 'Flip direction']], () => { buildWing(); syncGizmo(); });
+checks($('wingCtl'), wing, [['show', 'Show wing'], ['cap', 'Cap on pivot post'], ['mirror', 'Flip direction'], ['flatBack', 'Print-ready flat back']], () => { buildWing(); syncGizmo(); });
 checks($('featherCtl'), wing, [['lower', 'Lower wing']], buildWing);
 $('wingStyle').value = wing.style; $('wingMat').value = wing.material;
 const syncStyleUI = () => ($('featherCtl').style.display = wing.style === 'feather' ? '' : 'none');
@@ -873,7 +894,7 @@ $('resetCup').addEventListener('click', () => { Object.assign(cup, CUP_DEFAULTS)
 let wireOn = false;
 $('dims').addEventListener('change', (e) => (dimGroup.visible = e.target.checked));
 $('grid').addEventListener('change', (e) => (grid.visible = e.target.checked));
-$('wire').addEventListener('change', (e) => { wireOn = e.target.checked; scene.traverse((o) => { if (o.isMesh && o.material !== logoMat && o.material.wireframe !== undefined && !o.userData.ref) o.material.wireframe = wireOn; }); });
+$('wire').addEventListener('change', (e) => { wireOn = e.target.checked; scene.traverse((o) => { if (o.isMesh && o.material !== logoMat && !o.userData.ref) for (const m of [].concat(o.material)) if (m !== hiddenMat && m.wireframe !== undefined) m.wireframe = wireOn; }); });
 const setDark = (on) => { scene.background = new THREE.Color(on ? 0x161615 : 0xdcd9d2); grid.material.color.set(on ? 0xffffff : 0x5c574e); ground.material.opacity = on ? 0.35 : 0.18; };
 $('dark').addEventListener('change', (e) => setDark(e.target.checked));
 setDark(false);
@@ -1076,19 +1097,47 @@ async function download(blob, name) {
 }
 $('expPrint').addEventListener('click', async () => {
   // in the artifact viewer the zip is an uploaded asset; elsewhere it sits in ./print/
-  const src = dlNS ? '/_blob/98418f025f3ba1d660d766ae43916486' : 'print/m20x-angel-wings-print-files.zip';
+  const src = dlNS ? '/_blob/2bb11cd14e130331ded1fa0a25649f18' : 'print/m20x-angel-wings-print-files.zip';
   try { const r = await fetch(src); if (!r.ok) throw new Error(r.status); await download(await r.blob(), 'm20x-angel-wings-print-files.zip'); }
   catch { status('Print files not found next to this page (they are in the print folder).', 5000); }
 });
-function exportSTL(objects, name) {
-  const g = new THREE.Group();
-  for (const o of objects) o.updateMatrixWorld(true), o.traverse((m) => { if (m.isMesh && !m.userData.noExport && m.material !== logoMat && m.name !== 'sideLabel') { const c = new THREE.Mesh(m.geometry.clone().applyMatrix4(m.matrixWorld)); g.add(c); } });
-  download(new Blob([new STLExporter().parse(g, { binary: true })], { type: 'model/stl' }), name);
+// frame: optional Matrix4 whose local space is the print space; flip: turn the part
+// upside down (caps print top-down). With a frame the part is centred and set on z = 0.
+function exportSTL(objects, name, { frame = null, flip = false } = {}) {
+  const inv = frame ? frame.clone().invert() : null, out = [], a = V(0, 0, 0), b = V(0, 0, 0), c = V(0, 0, 0), ab = V(0, 0, 0), ac = V(0, 0, 0);
+  for (const o of objects) { o.updateMatrixWorld(true); o.traverse((m) => {
+    if (!m.isMesh || m.userData.noExport || m.material === logoMat || m.name === 'sideLabel') return;
+    const M = m.matrixWorld.clone(); if (inv) M.premultiply(inv);
+    if (flip) M.premultiply(new THREE.Matrix4().makeRotationX(Math.PI));
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(M);
+    // Each mesh is a closed shell. If its signed volume is negative (a mirrored part, or one
+    // built with reversed winding) rewind it, or slicers read it as inside-out.
+    const p = g.attributes.position; let vol = 0;
+    for (let i = 0; i < p.count; i += 3) { a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2); vol += a.dot(ab.crossVectors(b, c)); }
+    const rev = vol < 0;
+    for (let i = 0; i < p.count; i += 3) {
+      a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, rev ? i + 2 : i + 1); c.fromBufferAttribute(p, rev ? i + 1 : i + 2);
+      if (ab.subVectors(b, a).cross(ac.subVectors(c, a)).lengthSq() < 1e-12) continue;   // drop zero-area slivers at mesh poles
+      out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    }
+    g.dispose();
+  }); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  if (frame || flip) {
+    geo.computeBoundingBox(); const bb = geo.boundingBox; geo.translate(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, -bb.min.z);
+    // flat backs are staggered by hundredths of a mm on screen (stops flicker); put them all exactly on the bed
+    const ps = geo.attributes.position; for (let i = 0; i < ps.count; i++) if (ps.getZ(i) < 0.08) ps.setZ(i, 0);
+  }
+  geo.computeVertexNormals();
+  download(new Blob([new STLExporter().parse(new THREE.Mesh(geo), { binary: true })], { type: 'model/stl' }), name);
+  geo.dispose();
 }
+// print space of the wing: its own back plane (wingMesh), but keeping the left/right mirror
+const wingPrintFrame = () => { wingMesh.updateMatrixWorld(true); const s = wingMesh.scale; return wingMesh.matrixWorld.clone().multiply(new THREE.Matrix4().makeScale(1 / s.x, 1 / s.y, 1 / s.z)); };
 $('expCup').addEventListener('click', () => exportSTL(cupGroup.children.filter((c) => c !== plateMesh), `m20x-earcup-${side}.stl`));
 $('expWing').addEventListener('click', () => exportSTL([wingGroup, ...(plateMesh ? [plateMesh] : [])], 'm20x-wing.stl'));
-$('expWingOnly').addEventListener('click', () => exportSTL([wingGroup], `m20x-wing-${wing.style}.stl`));
-$('expCap').addEventListener('click', () => plateMesh && exportSTL([plateMesh], `m20x-cap-${wing.mount}.stl`));
+$('expWingOnly').addEventListener('click', () => exportSTL([wingMesh], `m20x-wing-${wing.style}-${side === 'L' ? 'left' : 'right'}.stl`, { frame: wingPrintFrame() }));
+$('expCap').addEventListener('click', () => plateMesh && exportSTL([plateMesh], `m20x-cap-${wing.mount}.stl`, { flip: true }));
 $('expGlb').addEventListener('click', async () => {
   const root = new THREE.Group(); root.add(cupGroup.clone(), wingGroup.clone());
   const glb = await new GLTFExporter().parseAsync(root, { binary: true });
