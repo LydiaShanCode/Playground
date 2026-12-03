@@ -749,7 +749,7 @@ const io = new IntersectionObserver(entries => {
     links.forEach(a => {
       const on = a.getAttribute('href') === '#' + e.target.id;
       a.setAttribute('aria-current', on);
-      if (on) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (on) toc.scrollTo({ left: a.offsetLeft - toc.clientWidth / 2 + a.offsetWidth / 2, behavior: 'smooth' });
     });
   });
 }, { rootMargin: '-45% 0px -50% 0px' });
