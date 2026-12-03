@@ -75,7 +75,8 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 
   <details><summary>Parts</summary>
     <div id="partCtl"></div>
-    <div class="btns"><button data-side="L" class="on">Left cup</button><button data-side="R">Right cup</button></div>
+    <div class="btns"><button data-side="L" class="on">Left cup</button><button data-side="R">Right cup</button><button id="pairBtn">Both cups</button></div>
+    <p class="note">Both cups shows the other side as a full copy. Edits, the wing and the gizmo apply to the selected cup; the other mirrors it. Exports are for the selected cup.</p>
   </details>
 
   <details><summary>Colours</summary>
@@ -150,7 +151,8 @@ const parts = { ...PART_DEFAULTS, ...store.parts };
 const colors = { ...PRESETS.white, ...store.colors };
 let wingColor = !store.wingColor || store.wingColor === '#f7f4ee' ? '#eef0f2' : store.wingColor;
 let side = store.side || 'L';
-const save = () => ls.set('m20x-ear-v3', { cup, wing, parts, colors, wingColor, side, wingXform: wingXform() });
+let pairOn = !!store.pair;
+const save = () => ls.set('m20x-ear-v3', { cup, wing, parts, colors, wingColor, side, pair: pairOn, wingXform: wingXform() });
 
 // ---------- renderer / scene ----------
 const stage = document.getElementById('stage');
@@ -200,6 +202,8 @@ const cupGroup = new THREE.Group(); scene.add(cupGroup);
 const dimGroup = new THREE.Group(); scene.add(dimGroup);
 const wingGroup = new THREE.Group(); scene.add(wingGroup);
 const wingMesh = new THREE.Group(); wingMesh.name = 'wingMesh'; wingGroup.add(wingMesh);
+const pairRoot = new THREE.Group(); pairRoot.name = 'pair'; scene.add(pairRoot);   // the opposite cup, view only
+let pairPlaneZ = -85, pairWing = null;
 const refGroup = new THREE.Group(); scene.add(refGroup);
 const measureGroup = new THREE.Group(); scene.add(measureGroup);
 
@@ -327,7 +331,8 @@ function drawLogo() {
 }
 
 // ---------- earcup build ----------
-function buildCup() {
+function buildCup() { buildCupOnly(); refreshPair(); }
+function buildCupOnly() {
   cupGroup.traverse((o) => o.geometry && o.geometry.dispose());
   cupGroup.clear();
   const d = dims(), { a, b, D, T, R, aF, bF, aP, bP, zc } = d;
@@ -451,8 +456,9 @@ function buildCup() {
     const slider = mesh(new THREE.BoxGeometry(9, 34, 2.2), mats.accent, 'slider');
     slider.position.set(bandX, apex + 15, bandZ); cupGroup.add(slider);
     const R0 = 95, y0 = apex + 30, path = [], frames = [];
+    pairPlaneZ = bandZ - R0;
     for (let i = 0; i <= 40; i++) {
-      const th = (i / 40) * 1.05, p = V(bandX, y0 + R0 * Math.sin(th), bandZ - R0 + R0 * Math.cos(th));
+      const th = (i / 40) * (pairOn ? Math.PI / 2 : 1.05), p = V(bandX, y0 + R0 * Math.sin(th), bandZ - R0 + R0 * Math.cos(th));
       const tan = V(0, Math.cos(th), -Math.sin(th));
       path.push(p); frames.push({ n: V(1, 0, 0), b: new THREE.Vector3().crossVectors(V(1, 0, 0), tan) });
     }
@@ -709,7 +715,8 @@ function buildMembraneWing(sty) {
     const ring = add(new THREE.TorusGeometry(rr * 2.6, rr * 0.55, 10, 32), 'loop'); ring.position.set(a.x, a.y, zr + rr * 0.8);
   }
 }
-function buildWing() {
+function buildWing() { buildWingOnly(); refreshPair(); }
+function buildWingOnly() {
   wingMesh.traverse((o) => o.geometry && o.geometry.dispose());
   wingMesh.clear();
   wingGroup.visible = wing.show;
@@ -812,13 +819,13 @@ const checks = (host, obj, spec, onChange) => {
   }
 };
 const $ = (id) => document.getElementById(id);
-const rebuildAll = () => { buildCup(); buildWing(); };
+const rebuildAll = () => { buildCupOnly(); buildWingOnly(); refreshPair(); };
 sliders($('cupCtl'), cup, [
   ['width', 'Width', 60, 100, 0.5], ['height', 'Height', 75, 120, 0.5], ['square', 'Squareness', 2, 4, 0.05], ['egg', 'Top taper', -0.15, 0.15, 0.01],
   ['depth', 'Base thickness', 1.5, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 0.25, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
   ['padT', 'Cushion thick', 10, 34, 0.5], ['padW', 'Cushion width', 10, 26, 0.5],
   ['pivotH', 'Pivot height', 0, 35, 0.5], ['pivotD', 'Pivot diameter', 15, 80, 0.5], ['forkAngle', 'Fork angle', -90, 90, 1], ['forkGap', 'Fork–post gap', 1, 6, 0.1], ['pinD', 'Pivot pin dia', 4, 14, 0.5],
-], () => { buildCup(); buildWing(); drawLogo(); });
+], () => { rebuildAll(); drawLogo(); });
 checks($('partCtl'), parts, [['pad', 'Cushion'], ['yoke', 'Yoke fork on pivot post'], ['fork', 'Fork around whole cup instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
 checks($('wingCtl'), wing, [['show', 'Show wing'], ['cap', 'Cap on pivot post'], ['mirror', 'Flip direction']], () => { buildWing(); syncGizmo(); });
 checks($('featherCtl'), wing, [['lower', 'Lower wing']], buildWing);
@@ -852,8 +859,10 @@ document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('cl
 }));
 document.querySelectorAll('[data-side]').forEach((b) => {
   b.classList.toggle('on', b.dataset.side === side);
-  b.addEventListener('click', () => { side = b.dataset.side; document.querySelectorAll('[data-side]').forEach((x) => x.classList.toggle('on', x === b)); buildCup(); save(); });
+  b.addEventListener('click', () => { side = b.dataset.side; document.querySelectorAll('[data-side]').forEach((x) => x.classList.toggle('on', x === b)); rebuildAll(); save(); });
 });
+$('pairBtn').classList.toggle('on', pairOn);
+$('pairBtn').addEventListener('click', () => { pairOn = !pairOn; $('pairBtn').classList.toggle('on', pairOn); rebuildAll(); save(); goView('iso'); });
 $('resetCup').addEventListener('click', () => { Object.assign(cup, CUP_DEFAULTS); $('cupCtl').querySelectorAll('.row').forEach((r) => r.sync()); rebuildAll(); drawLogo(); save(); });
 
 // view toggles
@@ -868,11 +877,40 @@ const applySection = () => { renderer.clippingPlanes = $('section').checked ? [s
 $('section').addEventListener('change', applySection); $('cutx').addEventListener('input', applySection);
 $('toggle').addEventListener('click', () => $('panel').classList.toggle('hide'));
 
+// ---------- pair: build the opposite cup, then move its meshes into pairRoot ----------
+// The opposite cup is the selected one built for the other side, turned 180° about
+// the vertical axis through the head's mid-plane (where the headband halves meet).
+let pairBusy = false;
+function syncPairWing() {
+  if (!pairWing) return;
+  const p = wingGroup.position, r = wingGroup.rotation;   // mirror across the head plane
+  pairWing.position.set(-p.x, p.y, p.z); pairWing.rotation.set(r.x, -r.y, -r.z); pairWing.scale.copy(wingGroup.scale);
+  pairWing.visible = wingGroup.visible;
+}
+function refreshPair() {
+  if (pairBusy) return;
+  pairRoot.traverse((o) => o.geometry?.dispose()); pairRoot.clear(); pairWing = null;
+  pairRoot.visible = pairOn;
+  if (!pairOn) return;
+  pairBusy = true;
+  const keep = side; side = keep === 'L' ? 'R' : 'L';
+  try {
+    buildCupOnly(); buildWingOnly();
+    const pc = new THREE.Group(); pc.add(...cupGroup.children); plateMesh = null;
+    const pwm = new THREE.Group(); pwm.position.copy(wingMesh.position); pwm.scale.copy(wingMesh.scale); pwm.add(...wingMesh.children);
+    pairWing = new THREE.Group(); pairWing.add(pwm);
+    pairRoot.add(pc, pairWing);
+  } finally { side = keep; buildCupOnly(); buildWingOnly(); pairBusy = false; }
+  pairRoot.rotation.set(0, Math.PI, 0); pairRoot.position.set(0, 0, 2 * pairPlaneZ);
+  syncPairWing();
+}
+
 // camera views
 const views = { iso: [170, 70, 230], front: [0, 10, 330], side: [330, 10, 10], top: [0, 360, 30], back: [0, 10, -330] };
 let tween = null;
 function goView(k) {
-  const to = V(...views[k]), from = camera.position.clone(), tgt0 = orbit.target.clone(), tgt1 = V(0, 8, 8);
+  const c = pairOn ? pairPlaneZ : 0, k2 = pairOn ? 1.7 : 1;
+  const to = V(...views[k]).multiplyScalar(k2).add(V(0, 0, c)), from = camera.position.clone(), tgt0 = orbit.target.clone(), tgt1 = V(0, pairOn ? 40 : 8, pairOn ? c : 8);
   let t = 0; tween = () => { t = Math.min(1, t + 0.06); const e = 1 - Math.pow(1 - t, 3); camera.position.lerpVectors(from, to, e); orbit.target.lerpVectors(tgt0, tgt1, e); if (t === 1) tween = null; };
 }
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => goView(b.dataset.view)));
@@ -882,6 +920,7 @@ camera.position.set(...views.iso); orbit.target.set(0, 8, 8);
 const gizmo = new TransformControls(camera, renderer.domElement);
 gizmo.setSize(0.8);
 scene.add(gizmo.getHelper());
+gizmo.addEventListener('objectChange', syncPairWing);
 gizmo.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; if (!e.value) save(); });
 let gizmoTarget = 'wing';
 function syncGizmo() {
@@ -1025,7 +1064,7 @@ syncGizmo();
 applySection();
 
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight); });
-renderer.setAnimationLoop(() => { tween?.(); orbit.update(); renderer.render(scene, camera); labelRenderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { tween?.(); syncPairWing(); orbit.update(); renderer.render(scene, camera); labelRenderer.render(scene, camera); });
 window.__ear = { scene, camera, orbit, goView, cup, wing };
 </script>
 </body>
