@@ -89,10 +89,12 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
       <option value="swallowtail">Swallowtail (high, on a stalk)</option><option value="batSwept">Bat, swept</option><option value="feather">Angel (feathers)</option>
     </select></div>
     <div class="row sel"><label>Material</label><select id="wingMat"><option value="chrome">Chrome</option><option value="clear">Clear</option></select></div>
+    <div class="row sel"><label>Mount</label><select id="wingMount"><option value="snap">Snap ring</option><option value="velcro">Velcro</option></select></div>
+    <div class="row" id="liftRow" style="display:none"><label><input type="checkbox" id="liftCap"> Lift cap to show the velcro</label></div>
     <div id="wingCtl"></div>
     <div id="featherCtl"></div>
     <div class="colors" style="margin:6px 0"><label><input type="color" id="wingColor"> Wing</label></div>
-    <p class="note">The wing sits on a cap over the 60 mm pivot post. A snap ring drops into the gap between the post and the fork, wraps the whole post and clicks over both pivot pins. No magnets or glue, and the cup can still tilt. Feathers sweep toward the back of the head and flip for the right cup.</p><p class="note">Drag the gizmo to adjust. Keys: W move, E rotate, R scale.</p>
+    <p class="note" id="mountNote"></p><p class="note">Feathers sweep toward the back of the head and flip for the right cup.</p><p class="note">Drag the gizmo to adjust. Keys: W move, E rotate, R scale.</p>
     <div class="btns"><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="resetWing">Reset place</button></div>
     <div class="btns"><button data-target="wing" class="on">Gizmo: wing</button><button data-target="ref">Gizmo: imported</button><button data-target="none">Hide gizmo</button></div>
   </details>
@@ -125,7 +127,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- parameters ----------
 const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60, forkAngle: 0, forkGap: 2.5, pinD: 9 };
-const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false, style: 'bat', material: 'chrome', lower: true, lowerSize: 0.62, lowerAngle: 4 };
+const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false, style: 'bat', material: 'chrome', lower: true, lowerSize: 0.62, lowerAngle: 4, mount: 'snap' };
 const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
 const PRESETS = {
   white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
@@ -236,6 +238,8 @@ mkMat('cable', { roughness: 0.45 });
 mkMat('baffle', { roughness: 0.95 });
 // polished chrome: fully metallic, near-mirror, leaning on the environment for its reflections
 mkMat('wing', { metalness: 1, roughness: 0.06, envMap: chromeEnv, envMapIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.03 });
+mkMat('hook', { color: 0x2b2b2d, roughness: 0.95, metalness: 0 });
+mkMat('loop', { color: 0xe9e6df, roughness: 1, metalness: 0 });
 mkMat('plate', { metalness: 1, roughness: 0.08, envMap: chromeEnv, envMapIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.05 });
 const logoMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, side: THREE.DoubleSide });
 const allMats = () => [...Object.values(mats), logoMat];
@@ -501,17 +505,36 @@ function bandGeo(ths, zLo, zHi, rIn, rOut, loop) {
 // the gap between the post and the fork arms, wrapping all 360°. Where the ring
 // crosses the two pivot pins it has keyhole slots narrower than the pins, so it
 // snaps over them. Those anchors sit on the tilt axis, so the cup still tilts.
+const VELCRO = { r: 25, layer: 1.5, pocket: 1 };     // mm: patch radius, each layer's thickness, cap pocket
+VELCRO.lift = 2 * VELCRO.layer - VELCRO.pocket;       // how far the cap sits above the post top
+let capLifted = false;                                 // view only: raise cap + loop patch + wing
+const LIFT = 28;
 function buildPlate() {
   if (plateMesh) { plateMesh.traverse((o) => o.geometry?.dispose()); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
   if (!(wing.show && wing.cap && parts.yoke && !parts.fork)) return;
-  const { r, top } = postInfo(), d = dims(), clr = 0.35, capT = 2.5;
+  const { r, top: postTop } = postInfo(), d = dims(), clr = 0.35, capT = 2.5, velcro = wing.mount === 'velcro';
   const rIn = r + clr, rOut = r + Math.max(cup.forkGap - clr, clr + 0.6);
   plateMesh = new THREE.Group(); plateMesh.name = 'wingCap';
-  const disc = mesh(new THREE.CylinderGeometry(rOut - 0.6, rOut, capT, 120), mats.plate, 'capDisc');
-  disc.rotation.x = Math.PI / 2; disc.position.z = top + capT / 2; plateMesh.add(disc);
-  const depth = Math.min(wing.skirt, top - d.faceZ(0) - 1);
+  // velcro: hook patch stuck on the post top, loop patch in a 1 mm pocket under the cap
+  const top = postTop + (velcro ? VELCRO.lift : 0);
+  if (velcro) {
+    const rp = Math.min(VELCRO.r, r - 2), pt = VELCRO.layer;
+    const hook = mesh(new THREE.CylinderGeometry(rp, rp, pt, 96), mats.hook, 'velcroHook');
+    hook.rotation.x = Math.PI / 2; hook.position.z = postTop + pt / 2; hook.userData.noExport = true; plateMesh.add(hook);
+    const loopP = mesh(new THREE.CylinderGeometry(rp, rp, pt, 96), mats.loop, 'velcroLoop');
+    loopP.rotation.x = Math.PI / 2; loopP.position.z = postTop + pt * 1.5 + (capLifted ? LIFT : 0); loopP.userData.noExport = true; plateMesh.add(loopP);
+    // cap disc with the pocket on its underside
+    const pr = rp + 0.3, pk = postTop + 2 * pt - top;   // pocket depth
+    const prof = [[0, capT], [rOut - 0.6, capT], [rOut, 0], [pr, 0], [pr, pk], [0, pk]].map(([x, y]) => new THREE.Vector2(x, y));
+    const disc = mesh(new THREE.LatheGeometry(prof, 120), mats.plate, 'capDisc');
+    disc.rotation.x = Math.PI / 2; disc.position.z = top; plateMesh.add(disc);
+  } else {
+    const disc = mesh(new THREE.CylinderGeometry(rOut - 0.6, rOut, capT, 120), mats.plate, 'capDisc');
+    disc.rotation.x = Math.PI / 2; disc.position.z = top + capT / 2; plateMesh.add(disc);
+  }
+  const depth = Math.min(wing.skirt, postTop - d.faceZ(0) - 1) + (top - postTop);
   if (depth > 0) {
-    const bot = top - depth, pinZ = d.faceZ(0) + cup.pivotH / 2, hole = cup.pinD / 2 + 0.2, slot = cup.pinD * 0.4;
+    const bot = top - depth, pinZ = d.faceZ(0) + cup.pivotH / 2, hole = cup.pinD / 2 + (velcro ? 0.5 : 0.2), slot = cup.pinD * 0.4;
     const fa = (cup.forkAngle * Math.PI) / 180, pins = [fa, fa + Math.PI];
     // arc distance from the nearest pin centre line, signed
     const sOff = (t) => { let best = 1e9; for (const p of pins) { let a = Math.atan2(Math.sin(t - p), Math.cos(t - p)); if (Math.abs(a * r) < Math.abs(best)) best = a * r; } return best; };
@@ -520,12 +543,14 @@ function buildPlate() {
     // upper ring: full circle; above each keyhole its lower edge follows the hole
     plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + 0.2, Math.max(bot, holeTop(t))), () => top + 0.2, rIn, rOut, true), mats.plate, 'capRing'));
     // snap fingers: material under each hole, either side of the entry slot
-    if (bot < pinZ - Math.sqrt(hole * hole - slot * slot)) for (const p of pins) for (const sg of [-1, 1]) {
+    // velcro: plain locating lip, slots open at the bottom so the cap lifts straight off
+    if (!velcro && bot < pinZ - Math.sqrt(hole * hole - slot * slot)) for (const p of pins) for (const sg of [-1, 1]) {
       const a0 = p + (sg * slot) / r, a1 = p + (sg * hole) / r, M = 24, fth = [];
       for (let k = 0; k <= M; k++) fth.push(a0 + ((a1 - a0) * k) / M);
       plateMesh.add(mesh(bandGeo(fth, () => bot, (t) => { const sv = sOff(t); return Math.max(bot + 0.2, pinZ - Math.sqrt(Math.max(0, hole * hole - sv * sv))); }, rIn, rOut, false), mats.plate, 'snapFinger'));
     }
   }
+  if (velcro && capLifted) for (const o of plateMesh.children) if (o.name === 'capDisc' || o.name === 'capRing') o.position.z += LIFT;
   plateMesh.traverse((o) => { if (o.isMesh) o.material.wireframe = wireOn; });
   cupGroup.add(plateMesh);
 }
@@ -690,6 +715,8 @@ function buildWing() {
   wingGroup.visible = wing.show;
   if (!wing.show) { buildPlate(); return; }
   wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
+  wingMesh.position.z = wing.cap && wing.mount === 'velcro' && parts.yoke && !parts.fork ? VELCRO.lift + (capLifted ? LIFT : 0) : 0;
+  updateMountNote();
   if (wing.style !== 'feather') { buildMembraneWing(WING_STYLES[wing.style] || WING_STYLES.bat); buildPlate(); return; }
   // angel wings: two feather fans from the front edge of the post, the upper one
   // larger and longer sweeping up-back, the lower one smaller hanging down-back.
@@ -719,6 +746,11 @@ function buildWing() {
   const hub = mesh(new THREE.SphereGeometry(S * 0.07, 32, 20), mats.wing, 'root'); hub.scale.z = 0.55; hub.position.set(rx, ry, wing.thick * 1.6); wingMesh.add(hub);
   buildPlate();
 }
+const MOUNT_NOTES = {
+  snap: 'The wing sits on a cap over the 60 mm pivot post. A snap ring drops into the gap between the post and the fork, wraps the whole post and clicks over both pivot pins. No magnets or glue, and the cup can still tilt.',
+  velcro: 'A 50 mm round hook-and-loop patch: hook side stuck on the flat top of the post, loop side in a 1 mm pocket under the cap. A short lip drops into the post/fork gap with open slots over the pins, so the wing can\'t slide or spin but lifts straight off. Velcro holds well against sliding and poorly against peeling, so keep the lip.',
+};
+function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount === 'velcro' ? '' : 'none'; }
 function defaultWingPlace() {
   const d = dims();
   const p = postInfo(), onPost = parts.yoke && !parts.fork;
@@ -794,8 +826,11 @@ $('wingStyle').value = wing.style; $('wingMat').value = wing.material;
 const syncStyleUI = () => ($('featherCtl').style.display = wing.style === 'feather' ? '' : 'none');
 syncStyleUI();
 $('wingStyle').addEventListener('change', (e) => { wing.style = e.target.value; syncStyleUI(); buildWing(); save(); });
+$('wingMount').value = wing.mount;
+$('wingMount').addEventListener('change', (e) => { wing.mount = e.target.value; buildWing(); save(); });
+$('liftCap').addEventListener('change', (e) => { capLifted = e.target.checked; buildWing(); });
 $('wingMat').addEventListener('change', (e) => { wing.material = e.target.value; applyColors(); save(); });
-sliders($('wingCtl'), wing, [['span', 'Size', 40, 240, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Snap ring depth', 0, 20, 0.5]], buildWing);
+sliders($('wingCtl'), wing, [['span', 'Size', 40, 240, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Ring / lip depth', 0, 20, 0.5]], buildWing);
 sliders($('featherCtl'), wing, [
   ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
   ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['lowerSize', 'Lower wing size', 0.25, 0.9, 0.01], ['lowerAngle', 'Lower wing angle', -45, 40, 1],
@@ -968,7 +1003,7 @@ $('showCup').addEventListener('change', (e) => { cupGroup.visible = e.target.che
 const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
 function exportSTL(objects, name) {
   const g = new THREE.Group();
-  for (const o of objects) o.updateMatrixWorld(true), o.traverse((m) => { if (m.isMesh && m.material !== logoMat && m.name !== 'sideLabel') { const c = new THREE.Mesh(m.geometry.clone().applyMatrix4(m.matrixWorld)); g.add(c); } });
+  for (const o of objects) o.updateMatrixWorld(true), o.traverse((m) => { if (m.isMesh && !m.userData.noExport && m.material !== logoMat && m.name !== 'sideLabel') { const c = new THREE.Mesh(m.geometry.clone().applyMatrix4(m.matrixWorld)); g.add(c); } });
   download(new Blob([new STLExporter().parse(g, { binary: true })], { type: 'model/stl' }), name);
 }
 $('expCup').addEventListener('click', () => exportSTL(cupGroup.children.filter((c) => c !== plateMesh), `m20x-earcup-${side}.stl`));
