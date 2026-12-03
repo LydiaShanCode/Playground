@@ -574,6 +574,9 @@ function featherGeo(L, W, curl, thick) {
     for (let k = NS - 2; k > 0; k--) { const u = k / (NS - 1); loop.push(V(-fL + u * (fL + fR), y, bend - h(u))); }
     rows.push(loop);
   }
+  // close both ends to a point so each feather is a solid (printable) body
+  const tip = (r) => { const m = r.reduce((acc, q) => acc.add(q), V(0, 0, 0)).multiplyScalar(1 / r.length); return r.map(() => m.clone()); };
+  rows.unshift(tip(rows[0])); rows.push(tip(rows[rows.length - 1]));
   return gridGeo(rows);
 }
 // ---------- membrane wings, traced from the sketches ----------
