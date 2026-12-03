@@ -152,8 +152,8 @@ const parts = { ...PART_DEFAULTS, ...store.parts };
 const colors = { ...PRESETS.white, ...store.colors };
 let wingColor = !store.wingColor || store.wingColor === '#f7f4ee' ? '#eef0f2' : store.wingColor;
 let side = store.side || 'L';
-let pairOn = store.pair ?? true;                        // full headphones by default
-const save = () => ls.set('m20x-ear-v3', { cup, wing, parts, colors, wingColor, side, pair: pairOn, wingXform: wingXform() });
+let pairOn = store.pairView ?? true;                       // full headphones by default
+const save = () => ls.set('m20x-ear-v3', { cup, wing, parts, colors, wingColor, side, pairView: pairOn, wingXform: wingXform() });
 
 // ---------- renderer / scene ----------
 const stage = document.getElementById('stage');
