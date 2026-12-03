@@ -27,7 +27,8 @@ painting, with brightness along the bottom (dark to bright, keys per level) and 
 blend at that spot (interpolated BPM, key family, mix of the nearest moods and their genres). The
 Golden hour area is the reference painting (`moods/reference.webp`), and other paintings can be
 placed anywhere on the field through the `PLACED` list in `moods/index.html` (the cloud study,
-`moods/clouds.webp`, sits between Dusky and Warm, high in Easy).
+`moods/clouds.webp`, sits between Dusky and Warm, high in Easy; the desert sunset,
+`moods/cactus.webp`, sits between Warm and Bright, high in Driving).
 
 ## Files
 
