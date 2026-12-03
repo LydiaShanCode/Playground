@@ -56,7 +56,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 
   <details open><summary>View</summary>
     <div class="btns">
-      <button data-view="iso">3/4</button><button data-view="front">Outer face</button><button data-view="side">Side</button><button data-view="top">Top</button><button data-view="back">Head side</button>
+      <button data-view="iso">3/4</button><button data-view="front">Outer face</button><button data-view="side">Side</button><button data-view="top">Top</button><button data-view="back">Head side</button><button data-view="wearer">Wearer front</button><button id="pairTop">Full headphones</button>
     </div>
     <label class="chk"><input type="checkbox" id="dims" checked> Dimensions <span style="color:var(--muted)">(Ctrl+V)</span></label>
     <label class="chk"><input type="checkbox" id="grid" checked> 10 mm grid</label>
@@ -152,7 +152,7 @@ const parts = { ...PART_DEFAULTS, ...store.parts };
 const colors = { ...PRESETS.white, ...store.colors };
 let wingColor = !store.wingColor || store.wingColor === '#f7f4ee' ? '#eef0f2' : store.wingColor;
 let side = store.side || 'L';
-let pairOn = !!store.pair;
+let pairOn = store.pair ?? true;                        // full headphones by default
 const save = () => ls.set('m20x-ear-v3', { cup, wing, parts, colors, wingColor, side, pair: pairOn, wingXform: wingXform() });
 
 // ---------- renderer / scene ----------
@@ -865,8 +865,8 @@ document.querySelectorAll('[data-side]').forEach((b) => {
   b.classList.toggle('on', b.dataset.side === side);
   b.addEventListener('click', () => { side = b.dataset.side; document.querySelectorAll('[data-side]').forEach((x) => x.classList.toggle('on', x === b)); rebuildAll(); save(); });
 });
-$('pairBtn').classList.toggle('on', pairOn);
-$('pairBtn').addEventListener('click', () => { pairOn = !pairOn; $('pairBtn').classList.toggle('on', pairOn); rebuildAll(); save(); goView('iso'); });
+const pairBtns = [$('pairBtn'), $('pairTop')];
+pairBtns.forEach((b) => { b.classList.toggle('on', pairOn); b.addEventListener('click', () => { pairOn = !pairOn; pairBtns.forEach((x) => x.classList.toggle('on', pairOn)); rebuildAll(); save(); goView('iso'); }); });
 $('resetCup').addEventListener('click', () => { Object.assign(cup, CUP_DEFAULTS); $('cupCtl').querySelectorAll('.row').forEach((r) => r.sync()); rebuildAll(); drawLogo(); save(); });
 
 // view toggles
@@ -910,7 +910,7 @@ function refreshPair() {
 }
 
 // camera views
-const views = { iso: [170, 70, 230], front: [0, 10, 330], side: [330, 10, 10], top: [0, 360, 30], back: [0, 10, -330] };
+const views = { iso: [170, 70, 230], front: [0, 10, 330], side: [330, 10, 10], top: [0, 360, 30], back: [0, 10, -330], wearer: [-300, 40, 0] };
 let tween = null;
 function goView(k) {
   const c = pairOn ? pairPlaneZ : 0, k2 = pairOn ? 1.7 : 1;
@@ -919,6 +919,7 @@ function goView(k) {
 }
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => goView(b.dataset.view)));
 camera.position.set(...views.iso); orbit.target.set(0, 8, 8);
+if (pairOn) { goView('iso'); while (tween) tween(); }   // frame both cups at start
 
 // ---------- transform gizmo ----------
 const gizmo = new TransformControls(camera, renderer.domElement);
