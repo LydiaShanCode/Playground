@@ -40,7 +40,6 @@ h1{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:clam
 
 .tile canvas{position:absolute;left:-25%;top:-25%;width:150%;height:150%;display:block;
 }
-.mine{position:absolute;font-size:13px;color:var(--accent);text-shadow:0 1px 3px #000c;pointer-events:none;transform:translate(-50%,0)}
 .dot{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid #fff8ee;background:color-mix(in srgb,var(--accent) 70%,transparent);box-shadow:0 0 0 6px rgba(232,176,124,.28),0 0 22px 6px rgba(255,220,170,.45);pointer-events:none;opacity:0;transition:opacity .15s}
 .reading{position:absolute;width:min(300px,70%);padding:12px 14px;background:rgba(28,22,28,.9);border-radius:4px;box-shadow:0 10px 30px -12px #000;pointer-events:none;opacity:0;transition:opacity .15s;z-index:3}
 .stage.live .dot,.stage.live .reading{opacity:1}
@@ -362,22 +361,19 @@ document.getElementById('cols').innerHTML = [3, 2, 1, 0].map((r) => `<div class=
 // Your own paintings, placed on the field where their mood lands (x: dark 0 .. bright 1, y: energetic 0 .. calm 1).
 // They sit on top of the generated moods, feathered in the same way. Golden hour replaces its cell instead.
 const PLACED = [
-  { src: 'clouds.webp', at: [0.52, 0.565], focus: 0.5, label: 'your cloud study' },
-  { src: 'cactus.webp', at: [0.74, 0.3], focus: 0.5, label: 'your desert sunset' },
-  { src: 'moonlit.webp', at: [0.36, 0.17], focus: 0.5, label: 'your moonlit mountains' },
+  { src: 'clouds.webp', at: [0.52, 0.565], focus: 0.5 },
+  { src: 'cactus.webp', at: [0.74, 0.3], focus: 0.5 },
+  { src: 'moonlit.webp', at: [0.36, 0.17], focus: 0.5 },
+  { src: 'musicians.webp', at: [0.42, 0.4], focus: 0.5 },
 ];
 let tiles = '';
 for (let k = 0; k < 4; k++) for (let j = 0; j < 4; j++) {
   const d = moodAt(j, k), i = MOODS.indexOf(d);
   tiles += `<div class="tile" style="left:${j * 25}%;top:${k * 25}%"><canvas ${d.ref ? 'data-ref' : `data-i="${i}"`} aria-hidden="true"></canvas></div>`;
 }
-let labels = '';
 for (const [n, d] of PLACED.entries()) {
   tiles += `<div class="tile" style="left:${d.at[0] * 100 - 12.5}%;top:${d.at[1] * 100 - 12.5}%"><canvas data-placed="${n}" aria-hidden="true"></canvas></div>`;
-  labels += `<span class="mine" style="left:${d.at[0] * 100}%;top:${d.at[1] * 100 - 9}%">${d.label}</span>`;
 }
-labels += `<span class="mine" style="left:62.5%;top:${2 * 25 + 19}%">your painting</span>`;
-tiles += labels;
 field.insertAdjacentHTML('beforeend', tiles);
 
 // Soft colour field under the tiles so feathered seams never show the wall.

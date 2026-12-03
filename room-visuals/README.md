@@ -29,7 +29,8 @@ Golden hour area is the reference painting (`moods/reference.webp`), and other p
 placed anywhere on the field through the `PLACED` list in `moods/index.html` (the cloud study,
 `moods/clouds.webp`, sits between Dusky and Warm, high in Easy; the desert sunset,
 `moods/cactus.webp`, sits between Warm and Bright, high in Driving; the moonlit mountains
-woodcut, `moods/moonlit.webp`, sits in Energetic, between Dark and Dusky).
+woodcut, `moods/moonlit.webp`, sits in Energetic, between Dark and Dusky; the three musicians,
+`moods/musicians.webp`, sits in Driving, in Dusky). The paintings carry no labels.
 
 ## Files
 
