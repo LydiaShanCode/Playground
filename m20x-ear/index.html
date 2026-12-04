@@ -90,7 +90,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
       <option value="swallowtail">Swallowtail (high, on a stalk)</option><option value="batSwept">Bat, swept</option><option value="feather">Angel (feathers)</option>
     </select></div>
     <div class="row sel"><label>Material</label><select id="wingMat"><option value="chrome">Chrome</option><option value="clear">Clear</option></select></div>
-    <div class="row sel"><label>Mount</label><select id="wingMount"><option value="snap">Snap ring</option><option value="velcro">Velcro</option></select></div>
+    <div class="row sel"><label>Mount</label><select id="wingMount"><option value="snap">Snap ring</option><option value="velcro">Velcro + cap</option><option value="direct">Velcro, one piece (no cap)</option></select></div>
     <div class="row" id="liftRow" style="display:none"><label><input type="checkbox" id="liftCap"> Lift cap to show the velcro</label></div>
     <div id="wingCtl"></div>
     <div id="featherCtl"></div>
@@ -106,7 +106,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
     <label class="chk"><input type="checkbox" id="refGhost" checked> Show imported as ghost</label>
     <label class="chk"><input type="checkbox" id="showCup" checked> Show mockup</label>
     <div class="row"><label>Import scale</label><input type="range" id="refScale" min="0.1" max="10" step="0.01" value="1"><output id="refScaleo">1</output></div>
-    <div class="btns"><button id="expPrint" class="on">Angel wing print files (.zip)</button><button id="expVelcro" class="on">Velcro version (.zip)</button></div>
+    <div class="btns"><button id="expPrint" class="on">Angel wing print files (.zip)</button><button id="expVelcro" class="on">Velcro one-piece wings (.zip)</button></div>
     <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + cap STL</button><button id="expWingOnly">Wing STL</button><button id="expCap">Cap STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
   </details>
 </aside>
@@ -522,6 +522,13 @@ function buildPlate() {
   const { r, top: postTop } = postInfo(), d = dims(), clr = 0.35, capT = 2.5, velcro = wing.mount === 'velcro';
   const rIn = r + clr, rOut = r + Math.max(cup.forkGap - clr, clr + 0.6);
   plateMesh = new THREE.Group(); plateMesh.name = 'wingCap';
+  if (wing.mount === 'direct') {   // one-piece: patches only; the wing's own back pad takes the loop side
+    const rp = Math.min(VELCRO.r, r - 2), pt = VELCRO.layer;
+    for (const [nm, mt, z] of [['velcroHook', mats.hook, postTop + pt / 2], ['velcroLoop', mats.loop, postTop + pt * 1.5 + (capLifted ? LIFT : 0)]]) {
+      const m = mesh(new THREE.CylinderGeometry(rp, rp, pt, 96), mt, nm); m.rotation.x = Math.PI / 2; m.position.z = z; m.userData.noExport = true; plateMesh.add(m);
+    }
+    cupGroup.add(plateMesh); return;
+  }
   // velcro: hook patch stuck on the post top, loop patch in a 1 mm pocket under the cap
   const top = postTop + (velcro ? VELCRO.lift : 0);
   if (velcro) {
@@ -730,6 +737,13 @@ function buildMembraneWing(sty) {
     const ring = add(new THREE.TorusGeometry(rr * 2.6, rr * 0.55, 10, 32), 'loop'); ring.position.set(a.x, a.y, zr + rr * 0.8);
   }
 }
+// one-piece velcro: a 56 mm, 2 mm pad in the wing's back plane over the post centre,
+// flush with the flat back, for the loop patch to stick to
+function addVelcroPad() {
+  if (wing.mount !== 'direct') return;
+  const g = new THREE.CylinderGeometry(VELCRO.r + 3, VELCRO.r + 3, 2, 96); g.rotateX(Math.PI / 2); g.translate(0, 0, 1);
+  const pad = mesh(g, wing.flatBack ? [mats.wing, mats.wing, hiddenMat] : mats.wing, 'velcroPad'); wingMesh.add(pad);
+}
 function buildWing() { buildWingOnly(); refreshPair(); }
 function buildWingOnly() {
   wingMesh.traverse((o) => o.geometry && o.geometry.dispose());
@@ -737,10 +751,12 @@ function buildWingOnly() {
   wingGroup.visible = wing.show;
   if (!wing.show) { buildPlate(); return; }
   wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
-  wingMesh.position.z = (wing.cap && wing.mount === 'velcro' && parts.yoke && !parts.fork ? VELCRO.lift + (capLifted ? LIFT : 0) : 0)
+  const onCap = wing.cap && parts.yoke && !parts.fork;
+  wingMesh.position.z = (onCap && wing.mount === 'velcro' ? VELCRO.lift + (capLifted ? LIFT : 0) : 0)
+    + (onCap && wing.mount === 'direct' ? 2 * VELCRO.layer - 2.5 + (capLifted ? LIFT : 0) : 0)   // sits on the two patches, not a 2.5 mm cap
     + (wing.flatBack ? 0.05 : 0);   // a glue line: a flat back exactly on the cap top flickers on screen
   updateMountNote();
-  if (wing.style !== 'feather') { buildMembraneWing(WING_STYLES[wing.style] || WING_STYLES.bat); buildPlate(); return; }
+  if (wing.style !== 'feather') { buildMembraneWing(WING_STYLES[wing.style] || WING_STYLES.bat); addVelcroPad(); buildPlate(); return; }
   // angel wings: two feather fans from the front edge of the post, the upper one
   // larger and longer sweeping up-back, the lower one smaller hanging down-back.
   // Layers rest on each other (no floating gaps): each layer sits one feather
@@ -776,13 +792,15 @@ function buildWingOnly() {
   const hr = S * 0.07, dome = () => { const pts = [new THREE.Vector2(0, 0)]; for (let i = 0; i <= 16; i++) { const t = (i / 16) * Math.PI / 2; pts.push(new THREE.Vector2(hr * Math.cos(t), hr * Math.sin(t))); } const g = new THREE.LatheGeometry(pts, 48); g.rotateX(Math.PI / 2); return g; };
   const hub = mesh(wing.flatBack ? dome() : new THREE.SphereGeometry(hr, 32, 20), mats.wing, 'root');
   hub.scale.z = wing.flatBack ? 0.55 * 1.6 : 0.55; hub.position.set(rx, ry, wing.flatBack ? 0 : wing.thick * 1.6); wingMesh.add(hub);
+  addVelcroPad();
   buildPlate();
 }
 const MOUNT_NOTES = {
   snap: 'The wing sits on a cap over the 60 mm pivot post. A snap ring drops into the gap between the post and the fork, wraps the whole post and clicks over both pivot pins. No magnets or glue, and the cup can still tilt.',
+  direct: 'One printed piece, no cap: the wing has a 56 mm pad on its flat back. Stick a 50 mm round hook patch on the flat top of the post and the loop patch on the pad, then press the wing on. Nothing stops it sliding but the velcro itself, which is strong in shear and weak in peel, so press it on firmly and don\'t pull it off by a feather tip.',
   velcro: 'A 50 mm round hook-and-loop patch: hook side stuck on the flat top of the post, loop side in a 1 mm pocket under the cap. A short lip drops into the post/fork gap with open slots over the pins, so the wing can\'t slide or spin but lifts straight off. Velcro holds well against sliding and poorly against peeling, so keep the lip.',
 };
-function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount === 'velcro' ? '' : 'none'; }
+function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount !== 'snap' ? '' : 'none'; }
 function defaultWingPlace() {
   const d = dims();
   const p = postInfo(), onPost = parts.yoke && !parts.fork;
@@ -1098,7 +1116,7 @@ async function download(blob, name) {
 // in the artifact viewer each zip is an uploaded asset; elsewhere it sits in ./print/
 const PRINT_ZIPS = {
   expPrint: ['/_blob/2bb11cd14e130331ded1fa0a25649f18', 'm20x-angel-wings-print-files.zip'],
-  expVelcro: ['/_blob/d493553153fd29a8959b7a3eadbf5e97', 'm20x-angel-wings-velcro.zip'],
+  expVelcro: ['/_blob/2c9cee2e9916870f5c42aee2201b3ea9', 'm20x-angel-wings-velcro.zip'],
 };
 for (const [id, [blob, file]] of Object.entries(PRINT_ZIPS)) $(id).addEventListener('click', async () => {
   try { const r = await fetch(dlNS ? blob : 'print/' + file); if (!r.ok) throw new Error(r.status); await download(await r.blob(), file); }
@@ -1140,7 +1158,7 @@ const wingPrintFrame = () => { wingMesh.updateMatrixWorld(true); const s = wingM
 $('expCup').addEventListener('click', () => exportSTL(cupGroup.children.filter((c) => c !== plateMesh), `m20x-earcup-${side}.stl`));
 $('expWing').addEventListener('click', () => exportSTL([wingGroup, ...(plateMesh ? [plateMesh] : [])], 'm20x-wing.stl'));
 $('expWingOnly').addEventListener('click', () => exportSTL([wingMesh], `m20x-wing-${wing.style}-${side === 'L' ? 'left' : 'right'}.stl`, { frame: wingPrintFrame() }));
-$('expCap').addEventListener('click', () => plateMesh && exportSTL([plateMesh], `m20x-cap-${wing.mount}.stl`, { flip: true }));
+$('expCap').addEventListener('click', () => wing.mount === 'direct' ? status('The one-piece velcro wing has no cap: use Wing STL.', 4000) : plateMesh && exportSTL([plateMesh], `m20x-cap-${wing.mount}.stl`, { flip: true }));
 $('expGlb').addEventListener('click', async () => {
   const root = new THREE.Group(); root.add(cupGroup.clone(), wingGroup.clone());
   const glb = await new GLTFExporter().parseAsync(root, { binary: true });
