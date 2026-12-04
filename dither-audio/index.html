@@ -22,6 +22,7 @@ body{--fg:#eee;--bgc:#0A0A0A;font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,Co
 #panel button.sw{width:22px;height:18px;padding:0}
 #panel button.sw.on{outline:2px solid var(--fg);outline-offset:2px}
 #panel input[type=range]{flex:1;accent-color:var(--fg)}
+#panel select{font:inherit;color:inherit;background:var(--bgc);border:1px solid currentColor;padding:2px 4px;flex:1;min-width:0;border-radius:0}
 #panel .sep{border-top:1px dashed currentColor;opacity:.4;margin:10px 0}
 #ro{white-space:pre;margin:0}
 #panel .foot{margin-top:8px}
@@ -30,16 +31,19 @@ body{--fg:#eee;--bgc:#0A0A0A;font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,Co
 <body>
 <canvas id="gl"></canvas>
 <canvas id="dbg"></canvas>
-<div id="hint">click to listen (mic) · ctrl+v settings</div>
+<div id="hint">click to listen · f fullscreen · ctrl+v settings</div>
 <div id="panel">
   <div class="row hd"><span>DITHER / PHRASE</span><span class="dim">ctrl+v</span></div>
-  <div class="row"><span class="k">source</span><button id="bMic">mic</button><button id="bUp">upload</button><button id="bDemo">demo</button><input type="file" id="file" accept="audio/*" hidden></div>
+  <div class="row"><span class="k">input</span><select id="dev"><option value="">default input</option></select></div>
+  <div class="row"><span class="k">listen</span><button id="bMic">mic</button><span class="dim" id="lvl"></span></div>
+  <div class="row"><span class="k">gain</span><input type="range" id="gain" min="0.25" max="4" step="0.05" value="1"><span id="gainv">1.0×</span></div>
+  <div class="row"><span class="k">test</span><button id="bUp">file</button><button id="bDemo">demo</button><input type="file" id="file" accept="audio/*" hidden></div>
   <div class="row"><span class="k">bg</span><button class="sw" data-i="0" style="background:#FFFFFF"></button><button class="sw" data-i="1" style="background:#0A0A0A"></button><button class="sw" data-i="2" style="background:#1F3BFF"></button><span class="dim">&nbsp;1 2 3</span></div>
   <div class="row"><span class="k">dither</span><button id="bBay">bayer</button><button id="bDif">diffusion</button></div>
   <div class="row"><span class="k">cell</span><input type="range" id="cell" min="4" max="14" step="1"><span id="cellv"></span></div>
   <div class="sep"></div>
   <pre id="ro"></pre>
-  <div class="dim foot">d debug · 1/2/3 bg · b dither · drop a file</div>
+  <div class="dim foot">f fullscreen · d debug · 1/2/3 bg · b dither</div>
 </div>
 <script>
 'use strict';
@@ -58,7 +62,7 @@ function angDiff(a, b) { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function hash2(x, y) { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 
-const S = { bg: 1, dither: 'bayer', cell: 7, debug: false, panel: false,
+const S = { bg: 1, dither: 'bayer', cell: 7, debug: false, panel: false, device: '', gain: 1,
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches };
 const BGS = [
   { name: 'white', rgb: [255, 255, 255], fg: '#111111' },
@@ -68,14 +72,18 @@ const NOTE = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 let NOW = 0;
 
 /* ============================ AUDIO ============================ */
-let ac = null, an = null, src = null, mic = null, media = null, demo = null, sourceKind = 'none';
+let ac = null, an = null, anF = null, inGain = null, src = null, mic = null, media = null, demo = null, sourceKind = 'none';
 const FFT = 2048, NB = FFT / 2;
-let fdb, pmag, mag, tdom, binPc, binBand, binW;
+let fdb, pmag, mag, tdom, binPc, binBand, binW, fdbF, pmagF, kickBin = 3;
 const chTmp = new Float32Array(12);
 function ensureAC() {
   if (!ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    an = ac.createAnalyser(); an.fftSize = FFT; an.smoothingTimeConstant = 0.8;
+    an = ac.createAnalyser(); an.fftSize = FFT; an.smoothingTimeConstant = 0.8;   // spectral features, key
+    // a second, unsmoothed analyser for transients: smoothing 0.8 blurs attacks by ~100 ms
+    anF = ac.createAnalyser(); anF.fftSize = 1024; anF.smoothingTimeConstant = 0;
+    inGain = ac.createGain(); inGain.gain.value = S.gain; inGain.connect(an); inGain.connect(anF);
+    fdbF = new Float32Array(512); pmagF = new Float32Array(512); kickBin = Math.max(2, Math.round(150 / (ac.sampleRate / 1024)));
     fdb = new Float32Array(NB); pmag = new Float32Array(NB); mag = new Float32Array(NB); tdom = new Float32Array(FFT);
     binPc = new Int8Array(NB); binBand = new Int8Array(NB); binW = new Float32Array(NB);
     const hz = ac.sampleRate / FFT;
@@ -96,20 +104,31 @@ function stopSources() {
   if (media) { media.pause(); media = null; }
   sourceKind = 'none'; syncPanel();
 }
+async function listDevices() {
+  try {
+    const ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const sel = document.getElementById('dev'), cur = S.device;
+    sel.innerHTML = '<option value="">default input</option>' + ds.map(d => `<option value="${d.deviceId}">${(d.label || 'input').replace(/</g, '')}</option>`).join('');
+    sel.value = cur;
+  } catch (e) {}
+}
+let wakeLock = null;
+async function wake() { try { if (!wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.onrelease = () => { wakeLock = null; }; } } catch (e) {} }
 async function startMic() {
   ensureAC(); stopSources();
   try {
-    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    src = ac.createMediaStreamSource(mic); src.connect(an); // analysed only, never monitored (no feedback)
-    sourceKind = 'mic'; hint(null); onSourceChange();
-  } catch (e) { hint('mic blocked — ctrl+v → upload or demo'); }
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: S.device ? { exact: S.device } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    src = ac.createMediaStreamSource(mic); src.connect(inGain); // analysed only, never monitored (no feedback)
+    sourceKind = 'mic'; hint(null); onSourceChange(); listDevices(); wake();
+    mic.getAudioTracks()[0].onended = () => { hint('input lost — reconnecting'); setTimeout(() => { if (sourceKind === 'mic') startMic(); }, 1000); };
+  } catch (e) { hint('mic blocked — allow audio input, then click'); }
   syncPanel();
 }
 function playFile(file) {
   if (!file) return;
   ensureAC(); stopSources();
   media = new Audio(URL.createObjectURL(file)); media.loop = true;
-  src = ac.createMediaElementSource(media); src.connect(an); src.connect(ac.destination);
+  src = ac.createMediaElementSource(media); src.connect(inGain); src.connect(ac.destination);
   media.play(); sourceKind = 'file'; hint(null); onSourceChange(); syncPanel();
 }
 
@@ -117,7 +136,7 @@ function playFile(file) {
    Alternates E major and C minor so the colour rules can be checked. */
 function startDemo() {
   ensureAC(); stopSources();
-  const out = ac.createGain(); out.gain.value = 0.7; out.connect(an); out.connect(ac.destination);
+  const out = ac.createGain(); out.gain.value = 0.7; out.connect(inGain); out.connect(ac.destination);
   const nb = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = nb.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   demo = { out, noise: nb, t0: ac.currentTime + 0.15, step: 0, bpm: 124 };
@@ -154,6 +173,7 @@ function demoStep(i, t, sx) {
   let lev;
   if (sec === 0) lev = 0.25; else if (sec === 1) lev = 0.05 + 0.95 * Math.pow(pos / 8, 1.7);
   else if (sec === 2) lev = 0.28 + 0.72 * Math.sin(Math.PI * pos / 8); else lev = 0.04 + 0.85 * Math.pow(1 - pos / 8, 1.5);
+  if (sec === 1 && b32 % 8 === 7) { if (st % 2 === 0) dHat(t, 0.03 + 0.2 * (st / 16), 0.1); return; } // pre-drop gap: just a riser
   const prog = minor ? [[0, MIN], [8, MAJ], [5, MIN], [7, MAJ]] : [[0, MAJ], [7, MAJ], [9, MIN], [5, MAJ]];
   const [deg, q] = prog[bar % 4], r = root + deg;
   if (st === 0) {
@@ -169,14 +189,14 @@ function demoStep(i, t, sx) {
 /* ---------- per-frame features ---------- */
 const F = { rms: 0, rmsS: 0, rmsN: 0, rmsNS: 0, rmsPeak: 0.02, rmsAvg: 0.02, cenHz: 0, cen: 0.5, cenS: 0.5,
   flux: 0, fluxN: 0, fluxPeak: 1, fluxMean: 0, prevFluxN: 0, low: 0, mid: 0, high: 0, lowS: 0, midS: 0, highS: 0,
-  lowPk: 1e-3, midPk: 1e-3, highPk: 1e-3, chroma: new Float32Array(12), onset: false, lastOnset: 0, active: false };
+  lowPk: 1e-3, midPk: 1e-3, highPk: 1e-3, chroma: new Float32Array(12), onset: false, lastOnset: 0, lastOnsetRaw: -9, active: false,
+  floor: 0.001, quietT: 0, env: 0, pulse: 0, kick: false, lastKick: -9, lfPk: 0.3, lfMean: 0, prevLf: 0 };
+const ar = (a, b, dt, att, rel) => ema(a, b, b > a ? att : rel, dt); // fast attack, slow release
 function analyze(dt, now) {
   F.onset = false;
-  if (!an || sourceKind === 'none') { // idle "screensaver" input so the page is never blank
-    const s = 0.5 + 0.5 * Math.sin(now * 0.33);
-    F.rms = 0.03 + 0.05 * s; F.rmsN = 0.22 + 0.4 * s; F.cen = 0.45 + 0.15 * Math.sin(now * 0.21);
-    F.low = 0.3 + 0.2 * s; F.mid = 0.3; F.high = 0.05; F.fluxN = 0; F.active = false; F.rmsAvg = 0.05;
-    F.onset = Math.random() < dt * 0.8;
+  F.kick = false;
+  if (!an || sourceKind === 'none') { // nothing to listen to: nothing to draw
+    F.rms = 0; F.rmsN = 0; F.low = F.mid = F.high = 0; F.fluxN = 0; F.active = false;
   } else {
     an.getFloatTimeDomainData(tdom);
     let ss = 0; for (let i = 0; i < FFT; i++) { const v = tdom[i]; ss += v * v; }
@@ -186,7 +206,6 @@ function analyze(dt, now) {
     for (let i = 1; i < NB; i++) {
       const db = fdb[i], m = db > -140 ? Math.pow(10, db / 20) : 0;
       num += i * m; den += m;
-      const lm = Math.log1p(m * 1000), d = lm - pmag[i]; if (d > 0) flux += d; pmag[i] = lm;
       const e = m * m, b = binBand[i]; if (b === 0) e0 += e; else if (b === 1) e1 += e; else if (b === 2) e2 += e;
       mag[i] = m;
     }
@@ -201,7 +220,23 @@ function analyze(dt, now) {
       const pc = ((Math.round(12 * Math.log2(fr / 440)) + 69) % 12 + 12) % 12;
       chTmp[pc] += b * binW[i];
     }
-    F.rms = rms; F.active = rms > 0.003;
+    // transients from the unsmoothed analyser: overall flux (onsets) and sub-150 Hz flux (kicks)
+    anF.getFloatFrequencyData(fdbF); let lflux = 0;
+    for (let i = 1; i < 512; i++) {
+      const db = fdbF[i], lm = db > -140 ? Math.log1p(Math.pow(10, db / 20) * 1000) : 0, d = lm - pmagF[i]; pmagF[i] = lm;
+      if (d > 0) { flux += d; if (i <= kickBin) lflux += d; }
+    }
+    F.rms = rms;
+    // presence gate: learn the room / line noise floor only while nothing musical is happening,
+    // and call it music when it is above that floor AND has attacks (or is clearly loud)
+    if (rms < F.floor) F.floor = ema(F.floor, rms, 0.4, dt);
+    else if (!F.active && rms < F.floor * 6) F.floor = ema(F.floor, rms, 2.5, dt);
+    else if (rms < F.floor * 1.6) F.floor = ema(F.floor, rms, 4, dt);
+    const gOn = F.floor * 2.4 + 0.0025, gOff = F.floor * 1.7 + 0.0018;
+    const rhythmic = now - F.lastOnsetRaw < 2;
+    if (rms > gOn && (rhythmic || rms > gOn * 3)) { F.active = true; F.quietT = 0; }
+    else if (rms < gOff || !rhythmic) { F.quietT += dt; if (F.quietT > 0.3) F.active = false; }
+    else F.quietT = 0;
     F.rmsPeak = Math.max(rms, F.rmsPeak * Math.exp(-dt / 25), 0.01); F.rmsN = clamp(rms / F.rmsPeak, 0, 1);
     if (F.active) F.rmsAvg = ema(F.rmsAvg, rms, 8, dt);
     F.cenHz = den > 1e-9 ? num / den * hz : 0;
@@ -214,11 +249,18 @@ function analyze(dt, now) {
     for (let c = 0; c < 12; c++) F.chroma[c] = chTmp[c] / mx;
     F.fluxMean = ema(F.fluxMean, F.fluxN, 0.35, dt);
     const thr = F.fluxMean * 1.35 + 0.1;
-    if (F.active && F.fluxN > thr && F.prevFluxN <= thr && now - F.lastOnset > 0.11) { F.onset = true; F.lastOnset = now; }
+    if (F.fluxN > thr && F.prevFluxN <= thr && now - F.lastOnsetRaw > 0.11) { F.lastOnsetRaw = now; if (F.active) { F.onset = true; F.lastOnset = now; } }
     F.prevFluxN = F.fluxN;
+    F.lfPk = Math.max(lflux, F.lfPk * Math.exp(-dt / 8), 0.3); const lfn = lflux / F.lfPk;
+    F.lfMean = ema(F.lfMean, lfn, 0.3, dt);
+    const kt = F.lfMean * 1.4 + 0.2;
+    if (F.active && lfn > kt && F.prevLf <= kt && now - F.lastKick > 0.18) { F.kick = true; F.lastKick = now; }
+    F.prevLf = lfn;
     if (!F.active) { F.low *= 0.5; F.high *= 0.5; }
   }
   F.rmsS = ema(F.rmsS, F.rms, 0.12, dt); F.rmsNS = ema(F.rmsNS, F.rmsN, 0.1, dt);
+  F.env = ar(F.env, F.active ? F.rmsN : 0, dt, 0.03, 0.3);
+  F.pulse *= Math.exp(-dt / 0.14);
   F.cenS = ema(F.cenS, F.cen, 1.2, dt);
   F.lowS = ema(F.lowS, F.low, 0.15, dt); F.midS = ema(F.midS, F.mid, 0.15, dt); F.highS = ema(F.highS, F.high, 0.2, dt);
 }
@@ -328,7 +370,7 @@ function songChangeHint() { if (NOW - songStart > 25) newSong(NOW, 'tempo'); }
 function newSong(now, why) {
   songStart = now; driftT = 0; keyN = 0; // shorter key window until the 8 s ring refills
   chLong.set(chShort); P.trans = {}; P.barsHist = {}; P.idx = 0; lastSong = why;
-  if (barsSince() >= 1) boundary('s');
+  if (why !== 'silence' && barsSince() >= 1) boundary('s'); // after silence the return itself starts the phrase
 }
 let lastSong = '-';
 function onSourceChange() { songStart = NOW; keyN = 0; P.trans = {}; P.barsHist = {}; P.idx = 0; P.beats = []; P.t0 = NOW; }
@@ -339,11 +381,17 @@ const P = { idx: 0, t0: 0, beats: [], beatSum: 0, beatN: 0, beatClock: 0, live: 
 const barsSince = () => (P.beats.length + P.beatClock * bpm / 60) / 4;
 function predictedBars() { let b = 8, c = 0; for (const k in P.barsHist) if (P.barsHist[k] > c) { c = P.barsHist[k]; b = +k; } return Math.max(2, b); }
 const phraseSecs = () => predictedBars() * 4 * 60 / bpm;
+const BT = { conf: 0, lastPulse: -9 }; // beat prediction: how reliably kicks land on the tempo grid
 function onBeat() {
   const m = P.beatN > 0 ? P.beatSum / P.beatN : 0; P.beatSum = 0; P.beatN = 0;
+  Comp.tb = 0;
+  if (!F.active) return;
+  // live audio has no lookahead, so once the kick is locked, pulse on the predicted beat
+  if (BT.conf > 0.55) { firePulse(); BT.lastPulse = NOW; }
+  if (NOW - F.lastKick > 0.75 * 60 / bpm) BT.conf = Math.max(0, BT.conf - 0.05);
   P.beats.push(m);
   if (sourceKind !== 'none') {
-    if (P.armedB && F.rmsAvg > 0.004 && m < 0.3 * F.rmsAvg && barsSince() >= 1) { P.armedB = false; boundary('b'); return; }
+    if (P.armedB && !Comp.gap && F.rmsAvg > 0.004 && m < 0.3 * F.rmsAvg && barsSince() >= 1) { P.armedB = false; boundary('b', 'GAP'); return; }
     if (m > 0.5 * F.rmsAvg) P.armedB = true;
   }
   if (P.beats.length >= 32) { boundary('c'); return; }
@@ -354,7 +402,7 @@ function onBeat() {
       if (P.pendN >= 2 || (P.live === null && P.beats.length >= 6)) setLive(s);
     } else { P.pend = null; P.pendN = 0; }
   }
-  if (Math.random() < 0.18) spawnSparkle();
+  if (Math.random() < 0.12) spawnSparkle();
 }
 /* fit the RMS envelope (one value per beat) of the phrase so far */
 function classify(b) {
@@ -369,23 +417,25 @@ function classify(b) {
   const sm = i => (b[Math.max(0, i - 1)] + b[i] + b[Math.min(n - 1, i + 1)]) / 3;
   if (n >= 8 && pk >= n / 3 && pk < 2 * n / 3 && pv > sm(0) * 1.25 && pv > sm(n - 1) * 1.2) return 'ARCH';
   if (cv < 0.12 && Math.abs(slope) < 0.1) return 'FLAT';
-  if (slope > 0.1) return 'RISING';
-  if (slope < -0.1) return 'FALLING';
+  const q = Math.max(1, Math.floor(n / 3)); let fm = 0, lm = 0;
+  for (let i = 0; i < q; i++) { fm += b[i]; lm += b[n - 1 - i]; }
+  if (slope > 0.18 && lm > fm * 1.3) return 'RISING';    // a real build, not a wobble
+  if (slope < -0.18 && lm < fm * 0.77) return 'FALLING';
   return 'FLAT';
 }
 function predictShape(prev) {
   const row = []; let tot = 0;
   for (const k in P.trans) if (k.startsWith(prev + '>')) { row.push([k.split('>')[1], P.trans[k]]); tot += P.trans[k]; }
-  if (tot >= 2) { row.sort((a, b) => b[1] - a[1]); return row[0][0]; }
+  if (tot >= 2) { row.sort((a, b) => b[1] - a[1]); if (row[0][0] !== 'GAP') return row[0][0]; }
   const lvl = F.rmsS / Math.max(1e-4, F.rmsAvg);
   if (sourceKind !== 'none' && lvl > 1.15) return 'ARCH';
   if (sourceKind !== 'none' && lvl < 0.55) return 'FLAT';
   return { RISING: 'ARCH', ARCH: 'FLAT', FLAT: 'RISING', FALLING: 'RISING' }[prev] || 'ARCH';
 }
-function boundary(reason) {
-  const fin = P.live || Comp.shape;
+function boundary(reason, forced) {
+  const fin = Comp.shape === 'GAP' ? 'GAP' : (P.live || Comp.shape);
   const bars = P.beats.length / 4, bucket = bars <= 1.5 ? 1 : bars <= 3 ? 2 : bars <= 6 ? 4 : 8;
-  if (reason !== 's' && sourceKind !== 'none') {
+  if (reason !== 's' && !forced && fin !== 'GAP' && sourceKind !== 'none') {
     P.barsHist[bucket] = (P.barsHist[bucket] || 0) + 1;
     const key = P.prevShape + '>' + fin; P.trans[key] = (P.trans[key] || 0) + 1;
   }
@@ -393,9 +443,9 @@ function boundary(reason) {
   boundaries.push({ tick: tickN, reason }); if (boundaries.length > 40) boundaries.shift();
   P.prevShape = fin; P.idx++;
   P.t0 = NOW; P.beats = []; P.beatSum = 0; P.beatN = 0; P.live = null; P.pend = null; P.pendN = 0; P.transforms = 0;
-  newComposition(predictShape(fin));
+  newComposition(forced || predictShape(fin), reason);
 }
-function setLive(s) { P.live = s; P.pend = null; P.pendN = 0; if (s !== Comp.shape && P.transforms < 2) { P.transforms++; transformTo(s); } }
+function setLive(s) { P.live = s; P.pend = null; P.pendN = 0; if (!Comp.gap && s !== Comp.shape && P.transforms < 2) { P.transforms++; transformTo(s); } }
 
 /* ============================ COLOUR ============================ */
 function hsl2rgb(h, s, l) {
@@ -441,18 +491,19 @@ function updateInk(dt) {
 
 /* ============================ GRID / BUFFERS ============================ */
 const glc = document.getElementById('gl'), dbg = document.getElementById('dbg'), dctx = dbg.getContext('2d');
-let W = 0, H = 0, U = 1, WH = 0, dpr = 1, SW = 1; // SW: stroke scale so lines stay fine on big grids
+let W = 0, H = 0, U = 1, UZ = 1, WH = 0, dpr = 1, SW = 1; // SW: stroke scale so lines stay fine on big grids
 let tone, tctx, cur, cur2, ghost, gtmp, lvC, lvG, errB, texData, bay, cellH, colH;
 const BAYER8 = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
   3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
 const TONE = new Float32Array(256); for (let i = 0; i < 256; i++) TONE[i] = Math.pow(i / 255, 1.3);
-const G = { on: false, age: 0, dur: 8, fx: 0, fy: 0, rot: 1 };
+const G = { on: false, age: 0, dur: 8, fx: 0, fy: 0, rot: 1, gp: 1, ink0: [200, 200, 200] };
+const Specks = [];
 function resize() {
   dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = innerWidth, ch = innerHeight;
   glc.width = Math.floor(cw * dpr); glc.height = Math.floor(ch * dpr);
   dbg.width = glc.width; dbg.height = glc.height;
-  W = Math.ceil(cw / S.cell); H = Math.ceil(ch / S.cell); WH = W * H; U = Math.min(W, H); SW = clamp(U / 150, 0.75, 1.5);
+  W = Math.ceil(cw / S.cell); H = Math.ceil(ch / S.cell); WH = W * H; U = Math.min(W, H); UZ = Math.min(U * 1.35, Math.max(W, H) * 0.6); SW = clamp(U / 150, 0.75, 1.5);
   tone = document.createElement('canvas'); tone.width = W; tone.height = H;
   tctx = tone.getContext('2d', { willReadFrequently: true });
   cur = new Float32Array(WH); cur2 = new Float32Array(WH); ghost = new Float32Array(WH); gtmp = new Float32Array(WH);
@@ -479,28 +530,28 @@ function petalPath(c, x, y, a, r0, len, wid) {
 function disc(c, x, y, r) { c.beginPath(); c.arc(x, y, Math.max(0.1, r), 0, TAU); c.fill(); }
 
 class Starburst { // ARCH
-  constructor(x, y, rng) {
-    this.kind = 'burst'; this.x = x; this.y = y; this.y0 = y; this.rng = rng;
+  constructor(x, y, rng, fast) {
+    this.kind = 'burst'; this.bloomT = fast ? 0.3 : 1.4; this.x = x; this.y = y; this.y0 = y; this.rng = rng;
     const n = [32, 40, 48, 56, 64][Math.floor(rng() * 5)], pat = [1, 0.4, 0.68, 0.4];
     this.rays = [];
     for (let i = 0; i < n; i++) { const p = pat[i % 4]; this.rays.push({ a: i / n * TAU + (rng() - 0.5) * 0.03, m: p * (0.85 + 0.3 * rng()), w: p === 1 ? 1.25 : 0.75, al: p === 1 ? 1 : 0.7, bead: p === 1 && rng() < 0.55 ? 0.5 + rng() * 0.4 : 0 }); }
-    this.maxR = U * (0.62 + 0.25 * rng()); this.core = U * (0.018 + 0.008 * rng());
+    this.maxR = UZ * (0.55 + 0.2 * rng()); this.core = UZ * (0.016 + 0.007 * rng());
     this.pet = [6, 8, 10, 12][Math.floor(rng() * 4)]; this.rot = rng() * TAU; this.spin = (rng() < 0.5 ? -1 : 1) * 0.04;
     this.len = 0; this.open = 0; this.bloom = 0; this.lw = 1; this.beads = rng() < 0.6;
   }
   update(dt, A) {
-    this.bloom = Math.min(1, this.bloom + dt / (S.reduced ? 3.5 : 1.4));
+    this.bloom = Math.min(1, this.bloom + dt / (S.reduced ? this.bloomT * 2.5 : this.bloomT));
     const be = 1 - Math.pow(1 - this.bloom, 3);
-    this.len = ema(this.len, this.maxR * (0.3 + 0.75 * A.rmsN) * be, 0.08, dt);          // ray length ← live RMS
+    this.len = ema(this.len, this.maxR * (0.3 + 0.75 * A.env) * be, 0.05, dt);           // ray length ← live RMS
     const openT = Comp.peak > 1e-5 ? Math.pow(clamp(A.rmsS / Comp.peak, 0, 1), 2.2) : 0; // opens at the phrase peak
     this.open = ema(this.open, openT * be, 0.35, dt);
     this.rot += this.spin * dt * (S.reduced ? 0.3 : 1);
     this.lw = ema(this.lw, (0.6 + 1.2 * A.lowS) * SW, 0.1, dt);                           // bass → stroke width
-    const ty = clamp(this.y0 + (0.5 - A.cenS) * H * 0.16, H * 0.15, H * 0.85);           // centroid → height
+    const ty = clamp(this.y0 + (0.5 - A.cenS) * H * 0.08, H * 0.3, H * 0.7);             // centroid → height
     this.y = ema(this.y, ty, 3, dt);
   }
   draw(c) {
-    const { x, y } = this, R = this.len, core = this.core * (0.8 + 0.5 * F.lowS) * Math.min(1, this.bloom * 2);
+    const { x, y } = this, R = this.len * (1 + 0.22 * F.pulse), core = this.core * (0.8 + 0.5 * F.lowS + 0.5 * F.pulse) * Math.min(1, this.bloom * 2); // kick → rays jump
     const g = c.createRadialGradient(x, y, 0, x, y, Math.max(1, R * 0.85));
     g.addColorStop(0, 'rgba(255,255,255,0.14)'); g.addColorStop(0.5, 'rgba(255,255,255,0.04)'); g.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = g; disc(c, x, y, R * 0.85);
@@ -540,6 +591,7 @@ class Vine { // RISING
   constructor(x, y, h, tx, ty, rng) {
     this.kind = 'vine'; this.rng = rng; this.tx = tx; this.ty = ty; this.br = []; this.leaves = [];
     const d = Math.hypot(tx - x, ty - y);
+    this.budget = 10 * SW; this.acc = 0;
     this.addBranch(x, y, h, 0, d * (1.05 + 0.25 * rng()), rng() < 0.5 ? -1 : 1);
   }
   width(depth) { return (depth === 0 ? 0.9 + 2.2 * F.lowS : depth === 1 ? 0.8 + 0.7 * F.lowS : 0.7) * SW; }
@@ -551,8 +603,10 @@ class Vine { // RISING
   update(dt, A) {
     for (const l of this.leaves) l.g = Math.min(1, l.g + dt * 1.2);
     if (Comp.fall >= 0) return;
-    const sp = (2.5 + 34 * A.rmsN) * (S.reduced ? 0.4 : 1), ds = 0.7;       // growth speed ← loudness
-    const steps = Math.min(30, Math.round(sp * dt / ds + this.rng() * 0.9));
+    // growth comes in surges: each kick adds a push (spent fast), loudness adds a slow creep between
+    const k = S.reduced ? 0.4 : 1, burst = Math.min(this.budget, dt * 80 * k); this.budget -= burst;
+    this.acc += (0.8 + 2.5 * A.env) * k * dt + burst;
+    const ds = 0.7, steps = Math.min(40, Math.floor(this.acc / ds)); this.acc -= steps * ds;
     for (let s = 0; s < steps; s++) for (let j = 0; j < this.br.length; j++) { const b = this.br[j]; if (b.state !== 2) this.step(b, ds); }
   }
   step(b, ds) {
@@ -562,11 +616,6 @@ class Vine { // RISING
       let k = Math.sin(b.len * 0.06 + b.ph) * wob;
       if (b.depth === 0) k += angDiff(b.h, Math.atan2(this.ty - y, this.tx - x)) * 0.035; else k += b.side * 0.018;
       b.h += k * ds; b.len += ds;
-      if (b.depth < 2 && b.len > b.next) {
-        b.next += 12 + this.rng() * 16; b.tsd = -b.tsd;
-        const nb = this.addBranch(x, y, b.h + b.tsd * (0.7 + 0.4 * this.rng()), b.depth + 1, (b.depth ? 5 : 9) + this.rng() * (b.depth ? 6 : 16), b.tsd);
-        if (nb && this.rng() < 0.55) this.leaves.push({ x, y, a: b.h - b.tsd * 1.1, s: 1.8 + F.lowS * 1.5 + this.rng() * 1.6, g: 0 });
-      }
       if (b.len >= b.maxLen || (b.depth === 0 && Math.hypot(this.tx - x, this.ty - y) < U * 0.04)) { b.state = 1; b.curlK = b.depth ? 0.12 : 0.06; }
     } else {
       const tight = 0.04 + 0.22 * F.cenS;                     // brighter → tighter scroll
@@ -577,6 +626,15 @@ class Vine { // RISING
     const wt = b.state === 1 ? Math.max(0.6, p[n - 1] * 0.975) : this.width(b.depth);
     p.push(x, y, p[n - 1] + (wt - p[n - 1]) * 0.08);
     if (x < -6 || y < -6 || x > W + 6 || y > H + 6) b.state = 2;
+  }
+  push(n) { this.budget = Math.min(this.budget + n * SW, 50 * SW); }
+  tendril() { // an off-beat attack (hat, snare, stab) curls a short tendril off a growing tip
+    const g = this.br.filter(b => b.state === 0 && b.depth < 2); if (!g.length) return false;
+    const trunk = g.find(b => b.depth === 0), b = trunk && this.rng() < 0.7 ? trunk : g[Math.floor(this.rng() * g.length)];
+    const p = b.pts, n = p.length, x = p[n - 3], y = p[n - 2]; b.tsd = -b.tsd;
+    const nb = this.addBranch(x, y, b.h + b.tsd * (0.8 + 0.4 * this.rng()), b.depth + 1, ((b.depth ? 4 : 7) + this.rng() * (b.depth ? 5 : 12)) * SW, b.tsd);
+    if (nb && this.rng() < 0.5) this.leaves.push({ x, y, a: b.h - b.tsd * 1.1, s: 1.8 + F.lowS * 1.5 + this.rng() * 1.6, g: 0 });
+    return !!nb;
   }
   split() {
     const g = this.br.filter(b => b.state === 0); if (!g.length) return false;
@@ -610,16 +668,16 @@ class Vine { // RISING
 class Rings { // FLAT / sustained
   constructor(x, y, rng) {
     this.kind = 'rings'; this.x = x; this.y = y; this.y0 = y; this.rng = rng;
-    this.lat = rng() < 0.4; this.sp = U * (0.034 + 0.02 * rng()); this.n = 12 + Math.floor(rng() * 6);
+    this.lat = rng() < 0.4; this.sp = UZ * (0.03 + 0.017 * rng()); this.n = 12 + Math.floor(rng() * 6);
     this.sc = [0, 6, 8, 12][Math.floor(rng() * 4)]; this.ph = rng() * 10; this.grow = 0; this.breath = 0.3; this.lw = 1;
-    this.Rmax = U * (0.5 + 0.2 * rng()); this.ros = [6, 8, 12][Math.floor(rng() * 3)];
+    this.Rmax = UZ * (0.5 + 0.15 * rng()); this.ros = [6, 8, 12][Math.floor(rng() * 3)];
   }
   update(dt, A) {
     this.grow = Math.min(1, this.grow + dt / (S.reduced ? 4 : 2));
-    this.breath = ema(this.breath, A.rmsN, 0.25, dt);           // breathes with RMS
+    this.breath = ar(this.breath, A.env + 0.45 * A.pulse, dt, 0.03, 0.3); // breathes with RMS, kicks push it
     this.ph += dt * (0.18 + bpm / 600) * (S.reduced ? 0.35 : 1);
     this.lw = ema(this.lw, (0.8 + 1.8 * A.lowS) * SW, 0.15, dt);
-    this.y = ema(this.y, clamp(this.y0 + (0.5 - A.cenS) * H * 0.14, H * 0.15, H * 0.85), 3, dt);
+    this.y = ema(this.y, clamp(this.y0 + (0.5 - A.cenS) * H * 0.08, H * 0.3, H * 0.7), 3, dt);
   }
   draw(c) {
     const { x, y } = this, ge = 1 - Math.pow(1 - this.grow, 2), R = this.Rmax * ge * (0.85 + 0.3 * this.breath);
@@ -656,6 +714,33 @@ class Rings { // FLAT / sustained
   anchors() { const r = this.Rmax * 0.7, out = [{ x: this.x, y: this.y }]; for (let k = 0; k < 4; k++) { const a = k / 4 * TAU + 0.5 + this.ph * 0.1; out.push({ x: this.x + Math.cos(a) * r, y: this.y + Math.sin(a) * r }); } return out; }
 }
 
+class Gather { // breakdown + riser: streaks pulled in toward the focal point, building to the drop
+  constructor(x, y, rng) {
+    this.kind = 'gather'; this.x = x; this.y = y; this.t = 0; this.rise = 0; this.cen0 = F.cenS; this.R = UZ * 0.62; this.ph = rng() * TAU;
+    this.pr = []; for (let i = 0; i < 72; i++) this.pr.push({ a: i / 72 * TAU + (rng() - 0.5) * 0.06, k: 0.55 + 0.45 * rng(), l: 0.03 + 0.06 * rng() });
+  }
+  update(dt, A) {
+    this.t += dt; const prog = clamp(this.t / (8 * 60 / bpm), 0, 1);
+    const ref = Comp.gap ? Comp.gap.ref : 1e-3;
+    const riser = clamp((A.cenS - this.cen0) * 5 + (A.rmsS / ref) * 0.7 + A.fluxN * 0.25, 0, 1); // brighter + louder = closer to the drop
+    this.rise = ema(this.rise, A.active ? riser : 0, 0.2, dt);
+    this.R = ema(this.R, UZ * 0.62 * (1 - 0.7 * Math.max(prog * 0.5, this.rise)), 0.15, dt);
+    this.ph += dt * (0.2 + this.rise) * (S.reduced ? 0.3 : 1);
+  }
+  draw(c) {
+    const { x, y } = this, al = 0.35 + 0.65 * this.rise;
+    c.lineWidth = (0.9 + 0.7 * this.rise) * SW;
+    for (const p of this.pr) {
+      const a = p.a + this.ph * 0.15, r = this.R * p.k, r2 = r + UZ * p.l * (0.5 + this.rise), ca = Math.cos(a), sa = Math.sin(a);
+      const g = c.createLinearGradient(x + ca * r, y + sa * r, x + ca * r2, y + sa * r2);
+      g.addColorStop(0, `rgba(255,255,255,${al})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.strokeStyle = g; c.beginPath(); c.moveTo(x + ca * r, y + sa * r); c.lineTo(x + ca * r2, y + sa * r2); c.stroke();
+    }
+    c.fillStyle = `rgba(255,255,255,${0.3 + 0.7 * this.rise})`; disc(c, x, y, UZ * 0.008 * (1 + 4 * this.rise));
+  }
+  anchors() { return [{ x: this.x, y: this.y }]; }
+}
+
 class Sparkle { // 4-point glyph accent
   constructor(x, y, s, life) { this.x = x; this.y = y; this.s = s; this.life = life; this.t = 0; this.rot = Math.random() < 0.75 ? 0 : Math.PI / 4; this.vy = S.reduced ? 0 : -(0.8 + Math.random() * 2); }
   update(dt) { this.t += dt; this.y += this.vy * dt; }
@@ -670,7 +755,7 @@ class Sparkle { // 4-point glyph accent
 }
 
 /* ============================ COMPOSITION ============================ */
-const Comp = { elems: [], sp: [], shape: 'ARCH', focal: { x: 0, y: 0 }, rng: Math.random, peak: 0, fall: -1, fallDur: 8 };
+const Comp = { elems: [], sp: [], rip: [], shape: 'ARCH', focal: { x: 0, y: 0 }, rng: Math.random, peak: 0, fall: -1, fallDur: 8, gap: null, tb: 0, fast: false };
 function collectAnchors() { let a = []; for (const e of Comp.elems) a = a.concat(e.anchors()); return a.length ? a : [Comp.focal]; }
 function edgePoint(dir) {
   const cx = W / 2, cy = H / 2, dx = Math.cos(dir), dy = Math.sin(dir);
@@ -680,10 +765,10 @@ function edgePoint(dir) {
 /* every new composition grows out of the anchors (tips, focal points) of what was on screen */
 function spawn(shape, anchors, mid) {
   const rng = Comp.rng, a = anchors[Math.floor(rng() * anchors.length)] || { x: W / 2, y: H / 2 };
-  const cy = H * (0.68 - 0.36 * F.cenS);                      // brighter sound sits higher
+  const cy = H * (0.6 - 0.2 * F.cenS);                        // brighter sound sits higher
   if (shape === 'ARCH') {
-    const x = clamp(lerp(a.x, W / 2, 0.35), W * 0.3, W * 0.7), y = clamp(lerp(a.y, cy, mid ? 0.2 : 0.5), H * 0.28, H * 0.72);
-    Comp.elems.push(new Starburst(x, y, rng)); Comp.focal = { x, y };
+    const x = clamp(lerp(a.x, W / 2, 0.35), W * 0.3, W * 0.7), y = clamp(lerp(a.y, cy, mid ? 0.2 : 0.5), H * 0.35, H * 0.65);
+    Comp.elems.push(new Starburst(x, y, rng, Comp.fast)); Comp.focal = { x, y };
   } else if (shape === 'RISING') {
     let tx = lerp(W / 2, Comp.focal.x, 0.35), ty = cy;
     if (mid) { Comp.elems.push(new Vine(a.x, a.y, Math.atan2(ty - a.y, tx - a.x) + (rng() - 0.5), tx, ty, rng)); }
@@ -698,29 +783,37 @@ function spawn(shape, anchors, mid) {
     }
     Comp.focal = { x: tx, y: ty };
   } else if (shape === 'FLAT') {
-    const x = clamp(lerp(a.x, W / 2, 0.35), W * 0.28, W * 0.72), y = clamp(lerp(a.y, cy, 0.35), H * 0.25, H * 0.75);
+    const x = clamp(lerp(a.x, W / 2, 0.35), W * 0.28, W * 0.72), y = clamp(lerp(a.y, cy, 0.35), H * 0.35, H * 0.65);
     Comp.elems.push(new Rings(x, y, rng)); Comp.focal = { x, y };
   } else if (shape === 'FALLING') startFall();
   while (Comp.elems.length > 4) Comp.elems.shift();
 }
 function startFall() { if (Comp.fall < 0) { Comp.fall = NOW; Comp.fallDur = clamp(phraseSecs(), 4, 16); } }
-function snapshotGhost() {
+function snapshotGhost(dur) {
   const gp = G.on ? clamp(G.age / G.dur, 0, 1) : 1;
   for (let i = 0; i < WH; i++) ghost[i] = Math.max(cur[i], ghost[i] * (1 - gp));
-  G.on = true; G.age = 0; G.dur = clamp(phraseSecs(), 4, 20); G.fx = Comp.focal.x; G.fy = Comp.focal.y; G.rot = Comp.rng() < 0.5 ? -1 : 1;
-  Ink.ghost = Ink.cur.slice();
+  G.on = true; G.age = 0; G.dur = dur || clamp(phraseSecs(), 4, 20); G.fx = Comp.focal.x; G.fy = Comp.focal.y; G.rot = Comp.rng() < 0.5 ? -1 : 1;
+  G.ink0 = Ink.cur.slice(); // the ghost starts in the old ink and drifts into the new one
 }
-function newComposition(shape) {
+function newComposition(shape, reason) {
   const anchors = collectAnchors();
   Comp.rng = mulberry32(((P.idx * 2654435761) ^ ((K.tonic + (K.minor ? 12 : 0) + 1) * 40503)) >>> 0); // phrase + key seed
-  Comp.peak = F.rmsS;
+  Comp.peak = F.rmsS; Comp.gap = null; Comp.rip = [];
+  if (shape === 'GAP') { // breakdown: clear quickly and gather toward the focal point
+    snapshotGhost(2 * 60 / bpm); Comp.elems = []; Comp.fall = -1; Comp.shape = 'GAP';
+    const f = Comp.focal; Comp.elems.push(new Gather(clamp(f.x, W * 0.3, W * 0.7), clamp(f.y, H * 0.35, H * 0.65), Comp.rng));
+    Comp.gap = { ref: Math.max(F.rmsAvg, 1e-4), t0: NOW };
+    return;
+  }
+  const hit = reason === 'drop' || reason === 'start';
   if (shape === 'FALLING' && Comp.elems.length) { Comp.shape = shape; startFall(); }
   else {
-    snapshotGhost(); Comp.elems = []; Comp.fall = -1;
+    snapshotGhost(hit ? 1.2 : undefined); Comp.elems = []; Comp.fall = -1;
     Comp.shape = shape === 'FALLING' ? 'FLAT' : shape;
-    spawn(Comp.shape, anchors, false);
+    Comp.fast = hit; spawn(Comp.shape, anchors, false); Comp.fast = false;
+    if (hit) { F.pulse = 1; Comp.rip.push({ t: 0, x: Comp.focal.x, y: Comp.focal.y }); }
   }
-  commitInk(1.5);
+  commitInk(hit ? 0.5 : 1.5);
 }
 function transformTo(s) {
   Comp.shape = s;
@@ -738,9 +831,26 @@ function spawnSparkle() {
   const r = U * (0.04 + 0.12 * Math.random()), th = Math.random() * TAU;
   Comp.sp.push(new Sparkle(p.x + Math.cos(th) * r, p.y + Math.sin(th) * r, 2.2 + Math.random() * 4.5 + F.highS * 3, 0.6 + Math.random() * 0.9));
 }
+/* musical hooks: kicks pulse (on the predicted beat once locked), off-beat attacks draw detail */
+function firePulse() {
+  F.pulse = 1; if (Comp.gap) return;
+  Comp.rip.push({ t: 0, x: Comp.focal.x, y: Comp.focal.y }); if (Comp.rip.length > 6) Comp.rip.shift();
+  for (const e of Comp.elems) if (e.kind === 'vine') e.push(6 + 16 * F.env);
+}
+function onKick() {
+  // phase-lock the beat clock so its beat lands ~50 ms before the kick is detected (detection lag)
+  const bl = 60 / bpm, ph = P.beatClock, err = (ph < bl / 2 ? ph : ph - bl) - 0.05;
+  if (Math.abs(err) < bl * 0.22) { P.beatClock -= err * 0.35; BT.conf = Math.min(1, BT.conf + 0.12); }
+  else BT.conf = Math.max(0, BT.conf - 0.08);
+  if (NOW - BT.lastPulse > 0.12) firePulse();
+}
 function onOnset() {
   const vines = Comp.elems.filter(e => e.kind === 'vine');
-  if (vines.length && Math.random() < 0.55 && Comp.fall < 0) { if (vines[Math.floor(Math.random() * vines.length)].split()) return; }
+  if (vines.length && Comp.fall < 0) {
+    const v = vines[Math.floor(Math.random() * vines.length)];
+    if (F.fluxN > 0.85 && F.env > 0.6 && v.split()) return;         // strong accent → full branch
+    if (Comp.tb < 2 && v.tendril()) { Comp.tb++; return; }          // hats / snares → tendril curls
+  }
   spawnSparkle();
 }
 
@@ -771,7 +881,8 @@ function quantFS(src, out) { // serpentine Floyd–Steinberg: placement by diffu
 }
 function buildLevels(dt) {
   const img = tctx.getImageData(0, 0, W, H).data;
-  for (let i = 0; i < WH; i++) cur[i] = TONE[img[i * 4]];
+  const gain = Pres * (1 + 0.28 * F.pulse); // silence dissolves everything; kicks swell dot sizes
+  for (let i = 0; i < WH; i++) cur[i] = Math.min(1, TONE[img[i * 4]] * gain);
   // FALLING: columns drip downward at different speeds and dots drop out
   if (Comp.fall >= 0) {
     const fp = clamp((NOW - Comp.fall) / Comp.fallDur, 0, 1), drift = S.reduced ? 0 : Math.pow(fp, 1.4) * H * 0.55;
@@ -785,13 +896,13 @@ function buildLevels(dt) {
   // ghost of the previous phrase: drifts open slightly and thins out through the Bayer threshold
   let gp = 1;
   if (G.on) {
-    G.age += dt; gp = clamp(G.age / G.dur, 0, 1);
+    G.age += dt; gp = clamp(G.age / G.dur, 0, 1); G.gp = gp;
     if (gp >= 1) G.on = false;
     else {
       const z = S.reduced ? 1 : 1 + 0.07 * gp, rot = S.reduced ? 0 : 0.035 * gp * G.rot, cs = Math.cos(rot) / z, sn = Math.sin(rot) / z;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const dx = x - G.fx, dy = y - G.fy, sx = Math.round(G.fx + dx * cs - dy * sn), sy = Math.round(G.fy + dx * sn + dy * cs);
-        gtmp[y * W + x] = (sx >= 0 && sy >= 0 && sx < W && sy < H) ? ghost[sy * W + sx] : 0;
+        gtmp[y * W + x] = (sx >= 0 && sy >= 0 && sx < W && sy < H) ? ghost[sy * W + sx] * Pres : 0;
       }
       if (S.dither === 'diffusion') quantFS(gtmp, lvG); else quantBayer(gtmp, lvG);
     }
@@ -801,9 +912,15 @@ function buildLevels(dt) {
     if (l === 0 && G.on) { const q = lvG[i]; if (q && bay[i] >= gp) { l = q; g = 1; } }
     texData[i * 2] = l * 85; texData[i * 2 + 1] = g ? 255 : 0;
   }
-  // high band → sparse dust
-  const dust = F.highS > 0.15 ? Math.floor(Math.pow(F.highS, 1.5) * WH * 0.005) : 0;
+  // high band → sparse dust (only while music is present)
+  const dust = F.active && F.highS > 0.15 ? Math.floor(Math.pow(F.highS, 1.5) * WH * 0.005 * Pres) : 0;
   for (let k = 0; k < dust; k++) { const i = (Math.random() * WH) | 0; if (texData[i * 2] === 0) { texData[i * 2] = 85; texData[i * 2 + 1] = 0; } }
+  // no music: background static, a few short-lived specks
+  const nS = Math.round(WH * 0.0006 * (1 - Pres));
+  for (let k = Specks.length - 1; k >= 0; k--) { const s = Specks[k]; s.t += dt; if (s.t > s.life) Specks.splice(k, 1); }
+  while (Specks.length > nS) Specks.pop();
+  while (Specks.length < nS) Specks.push({ i: (Math.random() * WH) | 0, t: 0, life: 0.08 + Math.random() * 0.7, l: Math.random() < 0.1 ? 2 : 1 });
+  for (const s of Specks) if (texData[s.i * 2] === 0) { texData[s.i * 2] = s.l * 85; texData[s.i * 2 + 1] = 255; }
 }
 
 /* ============================ WEBGL ============================ */
@@ -841,14 +958,13 @@ function drawGL() {
   gl.uniform1i(UL.T, 0); gl.uniform2f(UL.grid, W, H); gl.uniform2f(UL.res, glc.width, glc.height);
   gl.uniform1f(UL.cell, S.cell * dpr); gl.uniform1f(UL.wipe, wp * 1.05); gl.uniform1f(UL.wdir, Wipe.dir);
   gl.uniform3fv(UL.bgA, Wipe.from.map(v => v / 255)); gl.uniform3fv(UL.bgB, Wipe.to.map(v => v / 255));
-  gl.uniform3fv(UL.ink, Ink.cur.map(v => v / 255)); gl.uniform3fv(UL.gink, Ink.ghost.map(v => v / 255));
+  gl.uniform3fv(UL.ink, Ink.cur.map(v => v / 255)); gl.uniform3fv(UL.gink, G.ink0.map((v, i) => lerp(v, Ink.cur[i], Math.sqrt(G.on ? G.gp : 1)) / 255));
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 function setBg(i) {
   if (i === S.bg) return;
   Wipe.from = BGS[S.bg].rgb; Wipe.to = BGS[i].rgb; Wipe.t0 = NOW; Wipe.dir = Math.random() < 0.5 ? 0 : 1;
   S.bg = i; Ink.from = Ink.cur.slice(); Ink.t0 = NOW; Ink.dur = 0.9;
-  Ink.ghost = inkOn(Ink.hsl, i, 0);
   document.body.style.setProperty('--fg', BGS[i].fg); document.body.style.setProperty('--bgc', `rgb(${BGS[i].rgb})`);
   document.body.style.background = `rgb(${BGS[i].rgb})`; syncPanel();
 }
@@ -865,17 +981,19 @@ function drawDebug() {
   plot(H_nov, '#ffcc33', 1 / 5); c.setLineDash([3, 3]); plot(H_thr, 'rgba(255,204,51,0.6)', 1 / 5); c.setLineDash([]);
   for (const b of boundaries) { const age = tickN - b.tick; if (age > N) continue; const px = x0 + (1 - age / N) * pw; c.strokeStyle = '#ff4d6d'; c.beginPath(); c.moveTo(px, y0 + 4); c.lineTo(px, y0 + ph - 14); c.stroke(); c.fillStyle = '#ff4d6d'; c.fillText(b.reason, px + 2, y0 + 12); }
   c.fillStyle = '#fff'; c.fillText('rms', x0 + 4, y0 + ph - 4); c.fillStyle = 'rgba(255,255,255,.5)'; c.fillText('rms+flux', x0 + 34, y0 + ph - 4); c.fillStyle = '#ffcc33'; c.fillText('novelty / thr', x0 + 94, y0 + ph - 4);
-  c.fillStyle = '#ff4d6d'; c.fillText('boundary a=novelty b=drop c=8 bars s=song', x0 + 190, y0 + ph - 4);
+  c.fillStyle = '#ff4d6d'; c.fillText('boundary a=novelty b=breakdown c=8 bars s=song drop=return start', x0 + 190, y0 + ph - 4);
   const cx = x0 + pw + 14, bw = 13;
   for (let k = 0; k < 12; k++) { const v = K.sum[k] / Math.max(1e-6, Math.max(...K.sum)); c.fillStyle = k === K.tonic ? ik : 'rgba(255,255,255,0.7)'; c.fillRect(cx + k * (bw + 2), y0 + 110 - v * 90, bw, v * 90); c.fillStyle = '#aaa'; c.fillText(NOTE[k], cx + k * (bw + 2), y0 + 124); }
   c.fillStyle = '#fff';
   c.fillText(`${NOTE[K.tonic]} ${K.minor ? 'min' : 'maj'}  conf ${K.conf.toFixed(2)}  ${bpm.toFixed(1)}bpm`, cx, y0 + 142);
   c.fillText(`${Comp.shape}${P.live ? ' (' + P.live + ')' : ''} #${P.idx} bar ${barsSince().toFixed(1)}`, cx, y0 + 156);
-  c.fillText(`fps ${fps.toFixed(0)}  grid ${W}×${H}  last song change: ${lastSong}`, x0 + 4, y0 - 20);
+  c.fillText(`fps ${fps.toFixed(0)}  grid ${W}×${H}  last song change: ${lastSong}  music ${F.active ? 'yes' : 'no'}  floor ${F.floor.toFixed(4)}  beat-lock ${BT.conf.toFixed(2)}`, x0 + 4, y0 - 20);
   c.fillText('phrases ' + P.log.slice(-8).map(l => l.shape + ' ' + l.bars + 'bar/' + l.reason).join('  '), x0 + 4, y0 - 6);
 }
 const ro = document.getElementById('ro'), panel = document.getElementById('panel');
 function readout() {
+  const g = F.floor * 2.4 + 0.0025, m = clamp(Math.round(F.rms / (g * 4) * 10), 0, 10);
+  document.getElementById('lvl').textContent = sourceKind === 'none' ? '' : `${'▮'.repeat(m)}${'▯'.repeat(10 - m)} ${F.active ? 'music' : 'quiet'}`;
   const conf = K.conf, bar = '▮'.repeat(Math.round(conf * 10)) + '▯'.repeat(10 - Math.round(conf * 10));
   ro.textContent =
 `key    ${K.conf > 0.02 ? NOTE[K.tonic] + (K.minor ? ' minor' : ' major') : '—'}
@@ -905,6 +1023,11 @@ document.querySelectorAll('.sw').forEach(b => b.onclick = e => { e.stopPropagati
 document.getElementById('bBay').onclick = () => { S.dither = 'bayer'; syncPanel(); };
 document.getElementById('bDif').onclick = () => { S.dither = 'diffusion'; syncPanel(); };
 document.getElementById('cell').oninput = e => { S.cell = +e.target.value; resize(); syncPanel(); };
+document.getElementById('gain').oninput = e => { S.gain = +e.target.value; if (inGain) inGain.gain.value = S.gain; document.getElementById('gainv').textContent = S.gain.toFixed(1) + '×'; };
+document.getElementById('dev').onchange = e => { S.device = e.target.value; if (sourceKind === 'mic') startMic(); };
+if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', listDevices);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && sourceKind !== 'none') wake(); });
+let mouseT = 0; addEventListener('mousemove', () => { mouseT = performance.now(); document.body.style.cursor = ''; });
 panel.addEventListener('click', e => e.stopPropagation());
 addEventListener('click', () => { if (sourceKind === 'none') startMic(); });
 addEventListener('keydown', e => {
@@ -914,6 +1037,7 @@ addEventListener('keydown', e => {
   if (k === '1' || k === '2' || k === '3') setBg(+k - 1);
   else if (k === 'd') { S.debug = !S.debug; dbg.style.display = S.debug ? 'block' : 'none'; }
   else if (k === 'b') { S.dither = S.dither === 'bayer' ? 'diffusion' : 'bayer'; syncPanel(); }
+  else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
 });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) playFile(f); });
@@ -921,7 +1045,7 @@ addEventListener('resize', resize);
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', e => S.reduced = e.matches);
 
 /* ============================ LOOP ============================ */
-let last = performance.now() / 1000, fps = 60;
+let last = performance.now() / 1000, fps = 60, Pres = 0, absentT = 99, wasActive = false;
 const T = { draw: 0, dither: 0, gl: 0, n: 0 };
 function frame(ts) {
   const now = ts / 1000, dt = clamp(now - last, 0.001, 0.1); last = now; NOW = now; fps = ema(fps, 1 / dt, 0.5, dt);
@@ -930,8 +1054,19 @@ function frame(ts) {
   P.beatSum += F.rms * dt; P.beatN += dt; P.beatClock += dt;
   const bl = 60 / bpm; while (P.beatClock >= bl) { P.beatClock -= bl; onBeat(); }
   Comp.peak = Math.max(Comp.peak * Math.exp(-dt / 30), F.rmsS);
-  if (F.onset) onOnset();
   songWatch(dt, now);
+  // presence: music arriving after a gap is a hit; long silence wipes the slate
+  Pres = ar(Pres, F.active ? 1 : 0, dt, 0.06, 0.35);
+  if (F.active && !wasActive && absentT > 0.4) boundary(absentT > 2.5 ? 'start' : 'drop', 'ARCH');
+  if (F.active) absentT = 0; else {
+    absentT += dt;
+    if (absentT > 2.5 && Comp.elems.length) { Comp.elems = []; Comp.sp = []; Comp.rip = []; G.on = false; Comp.gap = null; Comp.fall = -1; Comp.focal = { x: W / 2, y: H / 2 }; }
+  }
+  wasActive = F.active;
+  if (Comp.gap && F.active && (F.kick || F.onset) && F.rmsS > 0.5 * Comp.gap.ref && now - Comp.gap.t0 > 0.25) boundary('drop', 'ARCH'); // the drop lands
+  if (F.active) { if (F.kick) onKick(); else if (F.onset) onOnset(); }
+  if (ac && ac.state === 'suspended' && sourceKind !== 'none' && tickN % 120 === 0) ac.resume();
+  if (!S.panel && performance.now() - mouseT > 2500) document.body.style.cursor = 'none';
   updateInk(dt);
   const t0 = performance.now();
   for (const e of Comp.elems) e.update(dt, F);
@@ -941,6 +1076,12 @@ function frame(ts) {
   c.globalCompositeOperation = 'lighter';
   for (const e of Comp.elems) e.draw(c);
   for (const s of Comp.sp) s.draw(c);
+  for (const r of Comp.rip) { // kick ripples from the focal point
+    r.t += dt; const k = r.t / 0.9; if (k >= 1) continue;
+    c.strokeStyle = `rgba(255,255,255,${0.8 * Math.pow(1 - k, 1.6)})`; c.lineWidth = (0.8 + 1.4 * F.lowS) * SW;
+    c.beginPath(); c.arc(r.x, r.y, UZ * (0.03 + 0.6 * Math.pow(k, 0.7)), 0, TAU); c.stroke();
+  }
+  Comp.rip = Comp.rip.filter(r => r.t < 0.9);
   const t1 = performance.now();
   buildLevels(dt);
   const t2 = performance.now();
@@ -952,7 +1093,7 @@ function frame(ts) {
 }
 resize(); syncPanel();
 if (new URLSearchParams(location.search).has('demo')) addEventListener('pointerdown', () => { if (sourceKind === 'none') startDemo(); }, { once: true });
-window.__dp = { T, S, F, K, P, Comp, startDemo, setBg, get bpm() { return bpm; }, get ink() { return Ink.cur; } };
+window.__dp = { T, S, F, K, P, Comp, BT, startDemo, setBg, get pres() { return Pres; }, get bpm() { return bpm; }, get ink() { return Ink.cur; } };
 requestAnimationFrame(t => { last = t / 1000; frame(t); });
 </script>
 </body>
