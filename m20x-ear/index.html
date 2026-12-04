@@ -106,7 +106,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
     <label class="chk"><input type="checkbox" id="refGhost" checked> Show imported as ghost</label>
     <label class="chk"><input type="checkbox" id="showCup" checked> Show mockup</label>
     <div class="row"><label>Import scale</label><input type="range" id="refScale" min="0.1" max="10" step="0.01" value="1"><output id="refScaleo">1</output></div>
-    <div class="btns"><button id="expPrint" class="on">Angel wing print files (.zip)</button></div>
+    <div class="btns"><button id="expPrint" class="on">Angel wing print files (.zip)</button><button id="expVelcro" class="on">Velcro version (.zip)</button></div>
     <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + cap STL</button><button id="expWingOnly">Wing STL</button><button id="expCap">Cap STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
   </details>
 </aside>
@@ -1095,10 +1095,13 @@ async function download(blob, name) {
   try { await dlNS.save({ filename: fname, data }); status('Saved ' + fname, 3000); }
   catch (e) { status(SAVE_ERR[e && e.code] || 'Download isn\'t available here.', 5000); }
 }
-$('expPrint').addEventListener('click', async () => {
-  // in the artifact viewer the zip is an uploaded asset; elsewhere it sits in ./print/
-  const src = dlNS ? '/_blob/2bb11cd14e130331ded1fa0a25649f18' : 'print/m20x-angel-wings-print-files.zip';
-  try { const r = await fetch(src); if (!r.ok) throw new Error(r.status); await download(await r.blob(), 'm20x-angel-wings-print-files.zip'); }
+// in the artifact viewer each zip is an uploaded asset; elsewhere it sits in ./print/
+const PRINT_ZIPS = {
+  expPrint: ['/_blob/2bb11cd14e130331ded1fa0a25649f18', 'm20x-angel-wings-print-files.zip'],
+  expVelcro: ['/_blob/d493553153fd29a8959b7a3eadbf5e97', 'm20x-angel-wings-velcro.zip'],
+};
+for (const [id, [blob, file]] of Object.entries(PRINT_ZIPS)) $(id).addEventListener('click', async () => {
+  try { const r = await fetch(dlNS ? blob : 'print/' + file); if (!r.ok) throw new Error(r.status); await download(await r.blob(), file); }
   catch { status('Print files not found next to this page (they are in the print folder).', 5000); }
 });
 // frame: optional Matrix4 whose local space is the print space; flip: turn the part
