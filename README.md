@@ -3,6 +3,7 @@
 Static experiments, no build step.
 
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
+- `dither-audio/` — Dither Phrase: mic, file or demo audio → live ornamental dot-matrix dither driven by phrase shape, tempo and key.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 
 ## Run locally
