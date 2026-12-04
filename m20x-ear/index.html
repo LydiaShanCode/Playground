@@ -90,7 +90,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
       <option value="swallowtail">Swallowtail (high, on a stalk)</option><option value="batSwept">Bat, swept</option><option value="feather">Angel (feathers)</option>
     </select></div>
     <div class="row sel"><label>Material</label><select id="wingMat"><option value="chrome">Chrome</option><option value="clear">Clear</option></select></div>
-    <div class="row sel"><label>Mount</label><select id="wingMount"><option value="snap">Snap ring</option><option value="velcro">Velcro + cap</option><option value="disc">Velcro disc cap (no clips)</option><option value="direct">Velcro, one piece (no cap)</option></select></div>
+    <div class="row sel"><label>Mount</label><select id="wingMount"><option value="ring">Snap cap — thin full ring (0.8 mm)</option><option value="snap">Snap cap — thin clips</option><option value="velcro">Velcro cap — thin clips</option><option value="disc">Velcro disc cap (no clips)</option><option value="direct">Velcro, one piece (no cap)</option></select></div>
     <div class="row" id="liftRow" style="display:none"><label><input type="checkbox" id="liftCap"> Lift cap to show the velcro</label></div>
     <div id="wingCtl"></div>
     <div id="featherCtl"></div>
@@ -519,6 +519,7 @@ const LIFT = 28;
 // clips: radial wall (mm), material beside the hole each side (mm), and how far the pin
 // pushes past the entry each side (mm): 0.35 is a light click that pulls off by hand
 const CLIP = { wall: 1.2, side: 2, snap: 0.35 };
+const RING_WALL = 0.8;   // thin full ring: two 0.4 mm nozzle widths
 function buildPlate() {
   if (plateMesh) { plateMesh.traverse((o) => o.geometry?.dispose()); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
   if (!(wing.show && wing.cap && parts.yoke && !parts.fork)) return;
@@ -561,7 +562,11 @@ function buildPlate() {
     const holeTop = (t) => { const sv = sOff(t); return Math.abs(sv) < hole ? pinZ + Math.sqrt(hole * hole - sv * sv) : -1e9; };
     // one clip per pin, just wider than the hole; a bridge joins it to the disc over the post top
     const hw = (hole + CLIP.side) / r, M = 96;
-    for (const p of pins) {
+    if (wing.mount === 'ring') {   // thin full ring: one 0.8 mm wall all the way round, slotted at the pins
+      const N = 720, ths = Array.from({ length: N }, (_, i) => (2 * Math.PI * i) / N), ro = rIn + RING_WALL;
+      plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + capT, Math.max(bot, holeTop(t))), () => top + capT, rIn, ro, true), mats.plate, 'capRing'));
+      plateMesh.add(mesh(bandGeo(ths, () => top, () => top + capT, discR - 1.5, rIn + 0.05, true), mats.plate, 'capRing'));
+    } else for (const p of pins) {
       const ths = Array.from({ length: M + 1 }, (_, i) => p - hw + (2 * hw * i) / M);
       plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + capT, Math.max(bot, holeTop(t))), () => top + capT, rIn, rOut, false), mats.plate, 'capRing'));
       plateMesh.add(mesh(bandGeo(ths, () => top, () => top + capT, discR - 1.5, rIn + 0.05, false), mats.plate, 'capRing'));
@@ -571,7 +576,7 @@ function buildPlate() {
     if (!velcro && bot < pinZ - Math.sqrt(hole * hole - slot * slot)) for (const p of pins) for (const sg of [-1, 1]) {
       const a0 = p + (sg * slot) / r, a1 = p + (sg * (hole + 0.6)) / r, fth = [];   // overlap 0.6 mm into the clip so the finger is solidly joined
       for (let k = 0; k <= 24; k++) fth.push(a0 + ((a1 - a0) * k) / 24);
-      plateMesh.add(mesh(bandGeo(fth, () => bot, (t) => { const sv = sOff(t); return Math.max(bot + 0.2, pinZ - Math.sqrt(Math.max(0, hole * hole - sv * sv))); }, rIn, rOut, false), mats.plate, 'snapFinger'));
+      plateMesh.add(mesh(bandGeo(fth, () => bot, (t) => { const sv = sOff(t); return Math.max(bot + 0.2, pinZ - Math.sqrt(Math.max(0, hole * hole - sv * sv))); }, rIn, wing.mount === 'ring' ? rIn + RING_WALL : rOut, false), mats.plate, 'snapFinger'));
     }
   }
   if (velcro && capLifted) for (const o of plateMesh.children) if (o.name === 'capDisc' || o.name === 'capRing') o.position.z += LIFT;
@@ -809,9 +814,10 @@ const MOUNT_NOTES = {
   snap: 'The wing sits on a cap over the 60 mm pivot post. The cap stays inside the post edge; two thin clips drop into the post/fork gap only at the pivot pins and click lightly over them. The cup tilts about those pins, so the clips never block it, and the cap pulls off by hand.',
   direct: 'One printed piece, no cap: the wing has a 56 mm pad on its flat back. Stick a 50 mm round hook patch on the flat top of the post and the loop patch on the pad, then press the wing on. Nothing stops it sliding but the velcro itself, which is strong in shear and weak in peel, so press it on firmly and don\'t pull it off by a feather tip.',
   disc: 'Just the round disc on top of the post: nothing goes down the sides, so nothing touches the fork arms. A 50 mm velcro patch holds it: hook side on the post top, loop side in the 1 mm pocket under the disc. It can rotate or slide only as far as the velcro lets it.',
+  ring: 'The cap has a full cylinder side again, but only 0.8 mm thick (two nozzle widths) instead of the old thick ring. It wraps the whole post inside the 2.5 mm post/fork gap, leaving about 1.3 mm clear to the fork arms, and clicks lightly over the pivot pins (0.35 mm a side), so it pulls off by hand. The cup tilts about the pins, so the ring never blocks it.',
   velcro: 'A 50 mm round hook-and-loop patch: hook side stuck on the flat top of the post, loop side in a 1 mm pocket under the cap. Two thin clips drop into the post/fork gap at the pivot pins with open slots, so the wing can\'t slide or spin but lifts straight off, and the cup still tilts freely.',
 };
-function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount !== 'snap' ? '' : 'none'; }
+function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount !== 'snap' && wing.mount !== 'ring' ? '' : 'none'; }
 function defaultWingPlace() {
   const d = dims();
   const p = postInfo(), onPost = parts.yoke && !parts.fork;
@@ -1126,7 +1132,7 @@ async function download(blob, name) {
 }
 // in the artifact viewer each zip is an uploaded asset; elsewhere it sits in ./print/
 const PRINT_ZIPS = {
-  expPrint: ['/_blob/50dc94df062ce6ddde9a54f9a76d5691', 'm20x-angel-wings-print-files.zip'],
+  expPrint: ['/_blob/a06b295372baaf799d13d8f14639cb9c', 'm20x-angel-wings-print-files.zip'],
   expVelcro: ['/_blob/2c9cee2e9916870f5c42aee2201b3ea9', 'm20x-angel-wings-velcro.zip'],
 };
 for (const [id, [blob, file]] of Object.entries(PRINT_ZIPS)) $(id).addEventListener('click', async () => {
