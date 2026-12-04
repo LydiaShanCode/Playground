@@ -569,7 +569,7 @@ function buildPlate() {
     // snap fingers: material under each hole, either side of the entry slot
     // velcro: plain locating lip, slots open at the bottom so the cap lifts straight off
     if (!velcro && bot < pinZ - Math.sqrt(hole * hole - slot * slot)) for (const p of pins) for (const sg of [-1, 1]) {
-      const a0 = p + (sg * slot) / r, a1 = p + (sg * hole) / r, fth = [];
+      const a0 = p + (sg * slot) / r, a1 = p + (sg * (hole + 0.6)) / r, fth = [];   // overlap 0.6 mm into the clip so the finger is solidly joined
       for (let k = 0; k <= 24; k++) fth.push(a0 + ((a1 - a0) * k) / 24);
       plateMesh.add(mesh(bandGeo(fth, () => bot, (t) => { const sv = sOff(t); return Math.max(bot + 0.2, pinZ - Math.sqrt(Math.max(0, hole * hole - sv * sv))); }, rIn, rOut, false), mats.plate, 'snapFinger'));
     }
@@ -1125,7 +1125,7 @@ async function download(blob, name) {
 }
 // in the artifact viewer each zip is an uploaded asset; elsewhere it sits in ./print/
 const PRINT_ZIPS = {
-  expPrint: ['/_blob/c8b3ec48703794f86597ca1a4134c114', 'm20x-angel-wings-print-files.zip'],
+  expPrint: ['/_blob/98cfffbe0493b32c513151e96005024b', 'm20x-angel-wings-print-files.zip'],
   expVelcro: ['/_blob/2c9cee2e9916870f5c42aee2201b3ea9', 'm20x-angel-wings-velcro.zip'],
 };
 for (const [id, [blob, file]] of Object.entries(PRINT_ZIPS)) $(id).addEventListener('click', async () => {
