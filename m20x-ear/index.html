@@ -566,6 +566,12 @@ function buildPlate() {
       const N = 720, ths = Array.from({ length: N }, (_, i) => (2 * Math.PI * i) / N), ro = rIn + RING_WALL;
       plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + capT, Math.max(bot, holeTop(t))), () => top + capT, rIn, ro, true), mats.plate, 'capRing'));
       plateMesh.add(mesh(bandGeo(ths, () => top, () => top + capT, discR - 1.5, rIn + 0.05, true), mats.plate, 'capRing'));
+      // pull tab: a small rounded lip off the top edge, on the side away from the fork arch,
+      // so a thumbnail can lever the ring up. It lies in the top face, so it prints flat.
+      const tw = 4, tr = ro + 1, tab = new THREE.Shape();
+      tab.moveTo(rIn, -tw); tab.lineTo(tr, -tw); tab.absarc(tr, 0, tw, -Math.PI / 2, Math.PI / 2, false); tab.lineTo(rIn, tw); tab.closePath();
+      const tm = mesh(new THREE.ExtrudeGeometry(tab, { depth: capT, bevelEnabled: false, curveSegments: 24 }), mats.plate, 'capRing');
+      tm.rotation.z = fa - Math.PI / 2; tm.position.z = top; plateMesh.add(tm);
     } else for (const p of pins) {
       const ths = Array.from({ length: M + 1 }, (_, i) => p - hw + (2 * hw * i) / M);
       plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + capT, Math.max(bot, holeTop(t))), () => top + capT, rIn, rOut, false), mats.plate, 'capRing'));
@@ -814,7 +820,7 @@ const MOUNT_NOTES = {
   snap: 'The wing sits on a cap over the 60 mm pivot post. The cap stays inside the post edge; two thin clips drop into the post/fork gap only at the pivot pins and click lightly over them. The cup tilts about those pins, so the clips never block it, and the cap pulls off by hand.',
   direct: 'One printed piece, no cap: the wing has a 56 mm pad on its flat back. Stick a 50 mm round hook patch on the flat top of the post and the loop patch on the pad, then press the wing on. Nothing stops it sliding but the velcro itself, which is strong in shear and weak in peel, so press it on firmly and don\'t pull it off by a feather tip.',
   disc: 'Just the round disc on top of the post: nothing goes down the sides, so nothing touches the fork arms. A 50 mm velcro patch holds it: hook side on the post top, loop side in the 1 mm pocket under the disc. It can rotate or slide only as far as the velcro lets it.',
-  ring: 'The cap has a full cylinder side again, but only 0.8 mm thick (two nozzle widths) instead of the old thick ring. It wraps the whole post inside the 2.5 mm post/fork gap, leaving about 1.3 mm clear to the fork arms, and clicks lightly over the pivot pins (0.35 mm a side), so it pulls off by hand. The cup tilts about the pins, so the ring never blocks it.',
+  ring: 'The cap has a full cylinder side again, but only 0.8 mm thick (two nozzle widths) instead of the old thick ring. It wraps the whole post inside the 2.5 mm post/fork gap, leaving about 1.3 mm clear to the fork arms, and clicks lightly over the pivot pins (0.35 mm a side), so it pulls off by hand. A small rounded tab sticks out 5 mm from the top edge on the side away from the fork arch: push it up with a thumbnail to pop the ring off. The cup tilts about the pins, so the ring never blocks it.',
   velcro: 'A 50 mm round hook-and-loop patch: hook side stuck on the flat top of the post, loop side in a 1 mm pocket under the cap. Two thin clips drop into the post/fork gap at the pivot pins with open slots, so the wing can\'t slide or spin but lifts straight off, and the cup still tilts freely.',
 };
 function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount !== 'snap' && wing.mount !== 'ring' ? '' : 'none'; }
@@ -1132,7 +1138,7 @@ async function download(blob, name) {
 }
 // in the artifact viewer each zip is an uploaded asset; elsewhere it sits in ./print/
 const PRINT_ZIPS = {
-  expPrint: ['/_blob/a06b295372baaf799d13d8f14639cb9c', 'm20x-angel-wings-print-files.zip'],
+  expPrint: ['/_blob/db1177353d6e1298f82fcca09cd16f7c', 'm20x-angel-wings-print-files.zip'],
   expVelcro: ['/_blob/2c9cee2e9916870f5c42aee2201b3ea9', 'm20x-angel-wings-velcro.zip'],
 };
 for (const [id, [blob, file]] of Object.entries(PRINT_ZIPS)) $(id).addEventListener('click', async () => {

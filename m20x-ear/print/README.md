@@ -7,7 +7,7 @@ Open them in Bambu Studio as they are: you don't need to rotate, repair or add s
 |---|---|---|
 | `angel-wing-left.stl` | 116 × 175 × 8 | Flat back on the bed, feathers facing up |
 | `angel-wing-right.stl` | 116 × 175 × 8 | Exact mirror of the left |
-| `cap-snap-thin-ring.stl` | 62 × 62 × 16.5 | Snap mount with a full cylinder side, only 0.8 mm thick (two nozzle widths). Clicks lightly over the pivot pins, printed top-down. |
+| `cap-snap-thin-ring.stl` | 62 × 67 × 16.5 | Snap mount with a full cylinder side, only 0.8 mm thick (two nozzle widths). Clicks lightly over the pivot pins and has a small pull tab to lever it off. Printed top-down. |
 | `cap-snap-clips.stl` | 63 × 59 × 16.5 | Snap mount: two thin clips click over the pivot pins, printed top-down |
 | `cap-velcro.stl` | 63 × 59 × 18.5 | Velcro mount, printed top-down (pocket for a 50 mm round patch) |
 | `cap-velcro-disc.stl` | 59 × 59 × 2.5 | Disc only, no clips: nothing touches the fork arms. Held by a 50 mm velcro patch in its 1 mm pocket. Printed top-down. |
