@@ -3,6 +3,7 @@
 Static experiments, no build step.
 
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
+- `crossbook/` — Crossbook: prototype tax tool for global spend (VAT recovery, taxable benefits, work locations), sample data.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 
 ## Run locally
