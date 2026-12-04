@@ -45,10 +45,10 @@ footer{max-width:1500px;margin:0 auto;padding:0 24px 40px;color:var(--dim)}
 <body>
 <header>
   <h1>Dither Phrase · Interaction patterns</h1>
-  <p>Every way the visual can answer the music, each running live on its own dot grid. "In the tool" patterns are what <a href="/dither-audio/">Dither Phrase</a> does today; "idea" patterns are candidates. All tiles share one signal: a simulated DJ groove (build → gap → drop → decay → silence), your mic, or the trigger buttons.</p>
+  <p>Every way the visual can answer the music, each running live on its own dot grid. "In the tool" patterns are what <a href="/dither-audio/">Dither Phrase</a> does today; "idea" patterns are candidates. All tiles share one signal: a simulated DJ groove (build → gap → drop → decay → silence), a soft ambient melody, your mic, or the trigger buttons.</p>
 </header>
 <div id="bar"><div class="in">
-  <div class="grp"><span class="k">signal</span><button id="bSim" class="on">groove ▶</button><button id="bMic">mic</button></div>
+  <div class="grp"><span class="k">signal</span><button id="bSim" class="on">groove ▶</button><button id="bAmb">ambient</button><button id="bMic">mic</button></div>
   <div class="grp"><span class="k">fire</span><button data-ev="kick" title="K">kick</button><button data-ev="hat" title="H">hat</button><button data-ev="accent" title="A">accent</button></div>
   <div class="grp"><span class="k">jump</span><button data-jump="4">build</button><button data-jump="7">gap</button><button data-jump="8">drop</button><button data-jump="12">decay</button><button data-jump="14">silence</button></div>
   <div class="grp"><span class="k">bpm</span><input type="range" id="bpm" min="80" max="175" value="124"><span id="bpmv">124</span></div>
@@ -95,7 +95,7 @@ const NOTE = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 /* ---------------- shared signal ---------------- */
 const ST = { bg: 1, dither: 'bayer', bpm: 124, play: true, src: 'sim' };
 const A = { t: 0, dt: 0, env: 0, pulse: 0, hatP: 0, accP: 0, kick: false, hat: false, accent: false, low: 0, mid: 0, high: 0, cen: .5,
-  chroma: new Float32Array(12), section: 'groove', sectionT: 0, changed: false, beat: 0, step: 0, stepChanged: false, silent: false, rise: 0 };
+  chroma: new Float32Array(12), pitch: .5, note: false, calm: 0, rate: 0, charge: 0, tension: 0, release: false, section: 'groove', sectionT: 0, changed: false, beat: 0, step: 0, stepChanged: false, silent: false, rise: 0 };
 const manual = { kick: false, hat: false, accent: false };
 // 16-bar loop, as a DJ set would phrase it
 const LOOP = ['groove', 'groove', 'groove', 'groove', 'build', 'build', 'build', 'gap', 'drop', 'drop', 'drop', 'drop', 'decay', 'decay', 'silence', 'groove'];
@@ -119,9 +119,24 @@ function simulate(dt) {
   else env = 0;
   const chord = [[4, 8, 11], [11, 3, 6], [1, 4, 8], [9, 1, 4]][bar % 4];
   for (let i = 0; i < 12; i++) A.chroma[i] = ema(A.chroma[i], (chord.includes(i) ? .8 + .2 * Math.random() : .1 * Math.random()) * (env > .05 ? 1 : 0), .25, dt);
-  return { env, cen, kick, hat, accent, sec, prog, step, stepNew };
+  // a simple lead line: one note per beat in groove/drop, held notes in decay
+  let note = false; if (stepNew && env > .1 && sec !== 'gap' && (sec === 'decay' ? step % 8 === 0 : step % 4 === 2)) note = true;
+  return { env, cen, kick, hat, accent, sec, prog, step, stepNew, note };
+}
+/* soft, atmospheric source: slow swells and a long melody line, no drums */
+const AMB = { nextNote: 0, deg: 4, t: 0 }, SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+function simulateAmbient(dt) {
+  AMB.t += dt; simBeats += dt / (60 / 72);
+  const env = .3 + .14 * Math.sin(AMB.t * .45) + .06 * Math.sin(AMB.t * 1.3);
+  let note = false;
+  if (AMB.t >= AMB.nextNote) { note = true; AMB.deg = clamp(AMB.deg + [-2, -1, -1, 1, 1, 2, 0][(Math.random() * 7) | 0], 0, SCALE.length - 1); AMB.nextNote = AMB.t + [.45, .7, .9, 1.4, 2.2][(Math.random() * 5) | 0]; }
+  const pc = (4 + SCALE[AMB.deg]) % 12;
+  for (let i = 0; i < 12; i++) A.chroma[i] = ema(A.chroma[i], i === pc ? 1 : [4, 11, 8].includes(i) ? .55 : .05, .3, dt);
+  const step = Math.floor(simBeats * 4) % 16, stepNew = step !== lastStep; lastStep = step;
+  return { env, cen: .3 + .3 * AMB.deg / SCALE.length, kick: false, hat: false, accent: false, sec: 'ambient', prog: 0, step, stepNew, note, pitch: AMB.deg / (SCALE.length - 1) };
 }
 /* ---- mic analysis (compact version of the tool's) ---- */
+const MEL = { cur: -1, cand: -1, candT: 0, pitch: .5 };
 let ac, an, anF, fdb, fdbF, pF, tdom, micStream;
 const M = { floor: .001, active: false, quietT: 0, peak: .02, avg: .02, fPk: 1, fMean: 0, pf: 0, lPk: .3, lMean: 0, pl: 0, hPk: .3, hMean: 0, ph: 0, lastOn: -9, lastK: -9, lastH: -9, gapT: 0, sec: 'silence', secT: 0, beatPh: 0 };
 async function startMic() {
@@ -170,10 +185,13 @@ function analyseMic(dt, now) {
   const cen = clamp(Math.log2(Math.max(den > 0 ? num / den : 1, 1) / 150) / Math.log2(40), 0, 1);
   const step = Math.floor(M.beatPh * 4) % 16, stepNew = step !== lastStep; lastStep = step;
   A.low = ema(A.low, Math.min(1, Math.sqrt(e0) * 20), .1, dt); A.high = ema(A.high, Math.min(1, Math.sqrt(e2) * 60), .15, dt);
-  return { env, cen, kick, hat: hat || (onset && !kick && !accent), accent, sec, prog: clamp(M.secT / (8 * spb), 0, 1), step, stepNew, beat: M.beatPh };
+  // dominant pitch 150–1500 Hz → melody note events
+  let note = false, bi = -1, bv = -200; for (let i = Math.ceil(150 / hz); i < 1500 / hz; i++) if (fdb[i] > bv) { bv = fdb[i]; bi = i; }
+  if (M.active && bi > 0 && bv > -75) { const midi = Math.round(69 + 12 * Math.log2(bi * hz / 440)); if (midi !== MEL.cur) { if (midi === MEL.cand) { MEL.candT += dt; if (MEL.candT > .08) { MEL.cur = midi; note = true; MEL.pitch = clamp((midi - 50) / 36, 0, 1); } } else { MEL.cand = midi; MEL.candT = 0; } } }
+  return { env, cen, kick, hat: hat || (onset && !kick && !accent), accent, sec, prog: clamp(M.secT / (8 * spb), 0, 1), step, stepNew, beat: M.beatPh, note, pitch: MEL.pitch };
 }
 function updateSignal(dt, now) {
-  const r = ST.src === 'mic' && an ? analyseMic(dt, now) : simulate(dt);
+  const r = ST.src === 'mic' && an ? analyseMic(dt, now) : ST.src === 'ambient' ? simulateAmbient(dt) : simulate(dt);
   A.t = now; A.dt = dt;
   A.kick = r.kick || manual.kick; A.hat = r.hat || manual.hat; A.accent = r.accent || manual.accent;
   manual.kick = manual.hat = manual.accent = false;
@@ -187,6 +205,15 @@ function updateSignal(dt, now) {
   A.changed = r.sec !== A.section; if (A.changed) A.sectionT = 0; else A.sectionT += dt;
   A.section = r.sec; A.rise = r.prog; A.silent = r.sec === 'silence';
   A.step = r.step; A.stepChanged = r.stepNew; A.beat = r.beat != null ? r.beat : simBeats;
+  A.note = !!r.note; if (r.pitch != null) A.pitch = ema(A.pitch, r.pitch, .12, dt); else if (A.note) A.pitch = clamp(A.pitch + (Math.random() - .5) * .3, .15, .85);
+  // energy rise: hit density + brightness + loudness, and whether it is climbing
+  const hits = (A.kick ? 1 : 0) + (A.hat ? 1 : 0) + (A.accent ? 1 : 0);
+  A.rate = A.rate * Math.exp(-dt / 1) + hits;                       // ≈ hits per second
+  A.calm = ema(A.calm, 1 - clamp(A.rate / 5, 0, 1), .8, dt);       // sustained, un-percussive sound
+  const prevC = A.charge; A.charge = ema(A.charge, clamp(.45 * clamp(A.rate / 9, 0, 1) + .3 * A.cen + .25 * A.env, 0, 1), 1, dt);
+  const climbing = ST.src === 'mic' ? (A.charge - prevC) / dt > .02 : (A.section === 'build' || A.section === 'gap');
+  A.release = A.changed && A.section === 'drop';
+  A.tension = A.release ? 0 : ar(A.tension, climbing ? Math.max(A.charge, ST.src === 'mic' ? 0 : A.rise) : 0, dt, .25, ST.src === 'mic' ? 1.5 : .5);
 }
 
 /* ---------------- drawing helpers (white tone on black, at 1 px per dot cell) ---------------- */
@@ -296,10 +323,10 @@ const PATTERNS = [
   { name: 'Chroma rosette', use: 0, trig: '12-bin chroma (pitch-class energy)', resp: 'Twelve petals on the circle of fifths; each grows with its pitch class, so chords show as a shape and key changes rotate the bloom.',
     init(s) { s.v = new Float32Array(12); }, update(s) { for (let i = 0; i < 12; i++) s.v[i] = ema(s.v[i], A.chroma[(i * 7) % 12], .15, A.dt); },
     draw(c, s) { for (let i = 0; i < 12; i++) { petal(c, CX, CY, i / 12 * TAU - Math.PI / 2, 2.5, 3 + 18 * s.v[i], 1 + 2.5 * s.v[i]); c.fillStyle = `rgba(255,255,255,${.1 + .3 * s.v[i]})`; c.fill(); c.strokeStyle = `rgba(255,255,255,${.4 + .6 * s.v[i]})`; c.lineWidth = .9; c.stroke(); } c.fillStyle = '#fff'; disc(c, CX, CY, 2); } },
-  { name: 'Band lattice', use: 0, trig: 'Low / mid / high band energy', resp: 'A standing-wave lattice split into three registers: bass swells big slow dots at the bottom, mids breathe the middle, highs twinkle the top.',
+  { name: 'Band lattice', use: 0, fit: 'deep house / techno: repetitive, bass-led loops; the grid repeats as the groove does', trig: 'Low / mid / high band energy', resp: 'A standing-wave lattice split into three registers: bass swells big slow dots at the bottom, mids breathe the middle, highs twinkle the top.',
     init(s) { s.ph = 0; }, update(s) { s.ph += A.dt; },
     draw(c, s) { for (let gy = 0; gy < 8; gy++) for (let gx = 0; gx < 12; gx++) { const x = 3 + gx * 6, y = 3 + gy * 6, band = gy < 3 ? A.high : gy < 5 ? A.mid : A.low, w = Math.cos(gx * .9 + s.ph * (gy < 3 ? 6 : gy < 5 ? 2 : 1)) * Math.cos(gy * .7 - s.ph); c.fillStyle = '#fff'; disc(c, x, y, (.3 + 2.2 * Math.abs(w) * band) * (gy < 3 ? .6 : gy < 5 ? .9 : 1.3)); } } },
-  { name: 'Step ring', use: 0, trig: 'Beat clock (16th steps) + kick / hat hits', resp: 'Sixteen dots around a ring act like a sequencer: the current step is lit, and steps where hits land stay marked, revealing the groove pattern.',
+  { name: 'Step ring', use: 0, fit: '4/4 grooves where the drum pattern is the hook', trig: 'Beat clock (16th steps) + kick / hat hits', resp: 'Sixteen dots around a ring act like a sequencer: the current step is lit, and steps where hits land stay marked, revealing the groove pattern.',
     init(s) { s.h = new Float32Array(16); }, update(s) { for (let i = 0; i < 16; i++) s.h[i] *= Math.exp(-A.dt / 3); if (A.kick) s.h[A.step] = Math.max(s.h[A.step], 1); else if (A.hat) s.h[A.step] = Math.max(s.h[A.step], .55); },
     draw(c, s) { ring(c, CX, CY, 18, .25, .8); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU - Math.PI / 2, x = CX + Math.cos(a) * 18, y = CY + Math.sin(a) * 18; c.fillStyle = '#fff'; disc(c, x, y, .7 + 2.2 * s.h[i] + (i === A.step ? 1.2 : 0)); } c.fillStyle = '#fff'; disc(c, CX, CY, 1 + 3 * A.pulse); } },
   { name: 'Echo stamps', use: 0, trig: 'Accent or kick', resp: 'Each hit stamps the motif; copies scale outward and thin away, leaving a decaying trail of the rhythm.',
@@ -308,7 +335,7 @@ const PATTERNS = [
   { name: 'Brightness horizon', use: 0, trig: 'Spectral centroid over the last few seconds', resp: 'A scrolling horizon: brighter sound lifts the line, so builds read as climbing terrain and filtered breakdowns as valleys.',
     init(s) { s.h = new Float32Array(GW); s.acc = 0; }, update(s) { s.acc += A.dt; while (s.acc > .05) { s.acc -= .05; s.h.copyWithin(0, 1); s.h[GW - 1] = A.cen * (.3 + .7 * A.env); } },
     draw(c, s) { for (let x = 0; x < GW; x++) { const y = GH - 4 - s.h[x] * (GH - 10); const g = c.createLinearGradient(0, y, 0, GH); g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(x, y, 1, GH - y); c.fillStyle = '#fff'; c.fillRect(x, y, 1, 1); } } },
-  { name: 'Bass terrain', use: 0, trig: 'Low-band energy history', resp: 'A mirrored waveform of the bass scrolls past; kicks print as tall spikes, rolling basslines as ridges.',
+  { name: 'Bass terrain', use: 0, fit: 'bass-heavy tracks (dub, deep house)', trig: 'Low-band energy history', resp: 'A mirrored waveform of the bass scrolls past; kicks print as tall spikes, rolling basslines as ridges.',
     init(s) { s.h = new Float32Array(GW); s.acc = 0; }, update(s) { s.acc += A.dt; while (s.acc > .033) { s.acc -= .033; s.h.copyWithin(0, 1); s.h[GW - 1] = A.low; } },
     draw(c, s) { for (let x = 0; x < GW; x++) { const a = s.h[x] * 20; c.fillStyle = `rgba(255,255,255,${.25 + .6 * s.h[x]})`; c.fillRect(x, CY - a, 1, a * 2 + .5); } } },
   { name: 'Mandala pen', use: 0, trig: 'Mids steer a pen, centroid sets its radius, kicks reverse its turn', resp: 'The pen trail is mirrored eight ways into a kaleidoscopic ornament that slowly fades, drawn by the music.',
@@ -320,8 +347,48 @@ const PATTERNS = [
   { name: 'Tempo orbit', use: 0, trig: 'Beat clock (phase-locked to kicks)', resp: 'Three moons orbit at beat, half-bar and bar speed. When the lock is good they line up on the downbeat.',
     init() {}, update() {},
     draw(c) { const b = A.beat; for (const [r, per, sz] of [[8, 1, 1.4], [14, 2, 1.8], [20, 4, 2.4]]) { ring(c, CX, CY, r, .2, .7); const a = (b / per) % 1 * TAU - Math.PI / 2; c.fillStyle = '#fff'; disc(c, CX + Math.cos(a) * r, CY + Math.sin(a) * r, sz * (1 + .4 * A.pulse)); for (let k = 1; k < 6; k++) { c.fillStyle = `rgba(255,255,255,${.5 - k * .08})`; const ak = a - k * .12; disc(c, CX + Math.cos(ak) * r, CY + Math.sin(ak) * r, sz * .6); } } c.fillStyle = '#fff'; disc(c, CX, CY, 1.5); } },
-  { name: 'Vine on the clock', use: 0, trig: 'Loudness only, no beat (the old behaviour, for comparison)', resp: 'Growth follows smoothed loudness and tendrils sprout by distance. Compare with "Vine surge" to see why it felt disconnected.',
-    init(s) { vineInit(s, 11); s.d = 0; }, update(s) { const hat = A.hat, acc = A.accent; A.hat = false; A.accent = false; vineUpdate(s, false); A.hat = hat; A.accent = acc; s.d += A.dt * 12 * A.env; if (s.d > 10) { s.d = 0; vineTendril(s); } }, draw(c, s) { vineDraw(c, s); } },
+
+  /* ---- builds: energy rise should take over the frame, not just a line ---- */
+  { name: 'Density flood', use: 0, fit: 'builds and risers (EDM, house, techno)', group: 'build', trig: 'Rise in energy (hit density + brightness + loudness, while climbing)', resp: 'Grain spreads from the edges until the whole frame is dense with dots; the drop wipes it clean and the burst takes over. Coverage of the screen is the meter.',
+    init(s) { s.ph = 0; s.flash = 0; }, update(s) { s.ph += A.dt * (.5 + 3 * A.tension); if (A.release) s.flash = 1; s.flash *= Math.exp(-A.dt / .25); },
+    draw(c, s) { const T = A.tension; if (T > .01) { const im = c.createImageData(GW, GH), d = im.data; for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { const edge = Math.max(Math.abs(x - CX) / CX, Math.abs(y - CY) / CY), reach = 1 - T * 1.15, n = .5 + .5 * Math.sin(x * .55 + s.ph * 1.3) * Math.sin(y * .6 - s.ph) * Math.sin((x + y) * .21 + s.ph * .7); let v = edge > reach ? clamp((edge - reach) * 4, 0, 1) * (.35 + .65 * n) * (.5 + .5 * T) : 0; v = Math.min(1, v * (1 + .5 * A.hatP)); const o = (y * GW + x) * 4; d[o] = d[o + 1] = d[o + 2] = v * 255; d[o + 3] = 255; } c.putImageData(im, 0, 0); }
+      if (s.flash > .02) { rays(c, CX, CY, 48, 34 * (1.2 - s.flash * .2), 1.2); c.fillStyle = `rgba(255,255,255,${s.flash})`; disc(c, CX, CY, 4 + 10 * s.flash); } else if (T < .05) { c.fillStyle = 'rgba(255,255,255,.5)'; disc(c, CX, CY, 1.2 + A.pulse); } } },
+  { name: 'Motif multiply', use: 0, fit: 'builds with snare rolls that double', group: 'build', trig: 'Rise in energy, quantised to bars', resp: 'One motif becomes 2, 4, 8, 16, 32 as the build climbs, the way snare rolls double. Each copy flickers on hats; the drop collapses them back into one big bloom.',
+    init(s) { s.n = 0; s.b = 0; }, update(s) { const lv = Math.min(5, Math.floor(A.tension * 6)); s.n = lv; if (A.release) s.b = 1; s.b *= Math.exp(-A.dt / .5); },
+    draw(c, s) { if (s.b > .05 || s.n === 0) { rosette(c, CX, CY, 10, 6 + 14 * s.b, .5 + .5 * s.b, 0, .2); if (s.b > .05) rays(c, CX, CY, 40, 30 * s.b, 1); return; }
+      const cols = [1, 2, 2, 4, 4, 8][s.n], rows = [1, 1, 2, 2, 4, 4][s.n], w = GW / cols, h = GH / rows, r = Math.min(w, h) * .42;
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { const k = ((x * 7 + y * 13 + A.step) % 5) / 5; c.fillStyle = '#fff'; star(c, (x + .5) * w, (y + .5) * h, r * (.65 + .35 * (A.hatP > k ? 1 : .6)), A.beat * .25); } } },
+  { name: 'Wind-up spiral', use: 0, fit: 'long tension builds before a drop', group: 'build', trig: 'Rise in energy', resp: 'Spiral arms multiply, wind tighter and spin faster as tension builds, like a spring being wound. On the drop it unwinds into a starburst.',
+    init(s) { s.rot = 0; s.un = 0; }, update(s) { const T = A.tension; s.rot += A.dt * (.2 + 7 * T * T); if (A.release) s.un = 1; s.un *= Math.exp(-A.dt / .4); },
+    draw(c, s) { const T = A.tension, arms = 2 + Math.round(T * 5), turns = .6 + 1.6 * T + 1.2 * s.un; c.lineWidth = .8 + .5 * T; c.strokeStyle = '#fff';
+      for (let a = 0; a < arms; a++) { c.beginPath(); for (let k = 0; k <= 60; k++) { const u = k / 60, ang = a / arms * TAU + s.rot + u * turns * TAU * (1 - s.un) , r = 2 + u * (10 + 18 * Math.max(T, s.un)); k ? c.lineTo(CX + Math.cos(ang) * r, CY + Math.sin(ang) * r) : c.moveTo(CX + Math.cos(ang) * r, CY + Math.sin(ang) * r); } c.stroke(); }
+      c.fillStyle = '#fff'; disc(c, CX, CY, 1.5 + 2 * T + 3 * s.un); } },
+  { name: 'Rush tunnel', use: 0, fit: "fast builds, drum'n'bass, techno peaks", group: 'build', trig: 'Hit rate + rise in energy', resp: 'Each hit launches a ring from the centre; as the build speeds up the rings come faster and accelerate, so the frame fills and feels like forward motion. Silence on the drop, then one big ring.',
+    init(s) { s.r = []; }, update(s) { const T = A.tension; if ((A.hat || A.kick) && T > .05) s.r.push({ z: .05, w: A.kick ? 1.6 : 1 }); if (A.release) { s.r = [{ z: .05, w: 3 }]; } for (const q of s.r) q.z *= Math.exp(A.dt * (1 + 3.5 * T + (q.w > 2 ? 1.5 : 0))); s.r = s.r.filter(q => q.z < 1.3).slice(-40); },
+    draw(c, s) { for (const q of s.r) { const r = q.z * 44; ring(c, CX, CY, r, Math.min(1, q.z * 2.5), q.w * (.5 + 1.8 * q.z), 6, q.z * 2, q.z * 3); } c.fillStyle = '#fff'; disc(c, CX, CY, 1 + 2 * A.tension); } },
+
+  /* ---- soft, melodic music: the vine follows the melody ---- */
+  { name: 'Melody vine', use: 0, fit: 'slow, soft, atmospheric songs with a long melody line', group: 'soft', trig: 'Sustained, un-percussive sound (low hit rate) + melody notes (dominant pitch)', resp: 'One long line that drifts across the frame: higher notes steer it up, lower notes down. Each new note curls a tendril or unfolds a leaf, so phrases read as a continuous stem. Try the "ambient" signal; on the groove it barely moves.',
+    init(s) { s.p = [[2, CY]]; s.h = 0; s.off = 0; s.curls = []; s.side = 1; s.t = 0; },
+    update(s) {
+      const grow = A.env * (.15 + .85 * A.calm) * 16 * A.dt; s.t += A.dt;
+      const tgt = -(A.pitch - .5) * .9 + .2 * Math.sin(s.t * .7);
+      s.h = ema(s.h, tgt, .5, A.dt);
+      let n = Math.ceil(grow / .5); const ds = n ? grow / n : 0;
+      while (n-- > 0) { const [x, y] = s.p[s.p.length - 1]; let h = s.h; if (y < 10) h = Math.min(h, -.25); if (y > GH - 10) h = Math.max(h, .25); s.p.push([x + Math.cos(h) * ds, y + Math.sin(-h) * ds]); }
+      if (A.note && A.env > .05 && A.calm > .3) { const [x, y] = s.p[s.p.length - 1]; s.side = -s.side; s.curls.push({ x, y, a: -s.h + s.side * 1.2, side: s.side, g: 0, leaf: Math.random() < .45, size: 6 + 6 * A.env }); }
+      for (const q of s.curls) q.g = Math.min(1, q.g + A.dt * 1.4);
+      const hx = s.p[s.p.length - 1][0]; s.off = Math.max(s.off, hx - (GW - 16));
+      while (s.p.length > 2 && s.p[0][0] < s.off - 2) s.p.shift(); s.curls = s.curls.filter(q => q.x > s.off - 10);
+      if (s.p.length > 3000) { s.p = s.p.slice(-1500); }
+    },
+    draw(c, s) {
+      const o = s.off; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#fff'; c.lineWidth = 1.1 + .8 * (1 - A.pitch);
+      c.beginPath(); s.p.forEach(([x, y], i) => i ? c.lineTo(x - o, y) : c.moveTo(x - o, y)); c.stroke();
+      for (const q of s.curls) { const x = q.x - o; if (q.leaf) { petal(c, x, q.y, q.a, .3, q.size * q.g, q.size * .38 * q.g); c.fillStyle = 'rgba(255,255,255,.22)'; c.fill(); c.lineWidth = .7; c.stroke(); }
+        else { c.lineWidth = .7; c.beginPath(); let a = q.a, px = x, py = q.y, k = .18; c.moveTo(px, py); const steps = Math.floor(28 * q.g); for (let i = 0; i < steps; i++) { a += q.side * k; k *= 1.07; px += Math.cos(a) * .55 * q.size / 6; py += Math.sin(a) * .55 * q.size / 6; c.lineTo(px, py); } c.stroke(); } }
+      const [hx, hy] = s.p[s.p.length - 1]; c.fillStyle = '#fff'; disc(c, hx - o, hy, 1 + .8 * A.env);
+    } },
 ];
 
 /* ---------------- tiles: tone → dither → hard-edged dots ---------------- */
@@ -348,8 +415,8 @@ class Tile {
   constructor(p, host) {
     this.p = p; this.s = {}; p.init(this.s, this); this.visible = false; this.bay = BAY;
     const el = document.createElement('div'); el.className = 'card';
-    el.innerHTML = `<canvas></canvas><div class="hd"><b></b><span class="chip ${p.use ? '' : 'idea'}">${p.use ? 'in the tool' : 'idea'}</span></div><dl><dt>trigger</dt><dd></dd><dt>response</dt><dd></dd></dl><div class="live"></div>`;
-    el.querySelector('b').textContent = p.name; const dd = el.querySelectorAll('dd'); dd[0].textContent = p.trig; dd[1].textContent = p.resp;
+    el.innerHTML = `<canvas></canvas><div class="hd"><b></b><span class="chip ${p.use ? '' : 'idea'}">${p.use ? 'in the tool' : 'idea'}</span></div><dl><dt>trigger</dt><dd></dd><dt>response</dt><dd></dd>${p.fit ? '<dt>best for</dt><dd></dd>' : ''}</dl><div class="live"></div>`;
+    el.querySelector('b').textContent = p.name; const dd = el.querySelectorAll('dd'); dd[0].textContent = p.trig; dd[1].textContent = p.resp; if (p.fit) dd[2].textContent = p.fit;
     this.live = el.querySelector('.live'); this.cv = el.querySelector('canvas'); this.ctx = this.cv.getContext('2d');
     this.tone = document.createElement('canvas'); this.tone.width = GW; this.tone.height = GH; this.tc = this.tone.getContext('2d', { willReadFrequently: true });
     this.t = new Float32Array(GW * GH); this.lv = new Uint8Array(GW * GH); host.appendChild(el);
@@ -380,16 +447,18 @@ const tiles = PATTERNS.map(p => new Tile(p, document.getElementById(p.use ? 'gUs
 function syncBar() {
   document.getElementById('bSim').classList.toggle('on', ST.src === 'sim' && ST.play); document.getElementById('bSim').textContent = ST.play ? 'groove ▶' : 'groove ❚❚';
   document.getElementById('bMic').classList.toggle('on', ST.src === 'mic');
+  document.getElementById('bAmb').classList.toggle('on', ST.src === 'ambient');
   document.querySelectorAll('[data-bg]').forEach(b => b.classList.toggle('on', +b.dataset.bg === ST.bg));
   document.getElementById('bBay').classList.toggle('on', ST.dither === 'bayer'); document.getElementById('bDif').classList.toggle('on', ST.dither === 'diffusion');
   const r = document.documentElement.style; r.setProperty('--bg', `rgb(${BGS[ST.bg]})`); r.setProperty('--fg', FG[ST.bg]);
   r.setProperty('--dim', ST.bg === 0 ? 'rgba(17,17,17,.55)' : ST.bg === 1 ? 'rgba(237,235,230,.55)' : 'rgba(244,235,208,.7)');
   r.setProperty('--line', ST.bg === 0 ? 'rgba(17,17,17,.2)' : ST.bg === 1 ? 'rgba(237,235,230,.22)' : 'rgba(244,235,208,.35)');
 }
-document.getElementById('bSim').onclick = () => { if (ST.src === 'mic') stopMic(); else ST.play = !ST.play; syncBar(); };
+document.getElementById('bSim').onclick = () => { if (ST.src === 'mic') stopMic(); if (ST.src === 'ambient') { ST.src = 'sim'; ST.play = true; } else ST.play = !ST.play; syncBar(); };
+document.getElementById('bAmb').onclick = () => { if (ST.src === 'mic') stopMic(); ST.src = ST.src === 'ambient' ? 'sim' : 'ambient'; syncBar(); };
 document.getElementById('bMic').onclick = () => ST.src === 'mic' ? stopMic() : startMic();
 document.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { manual[b.dataset.ev] = true; });
-document.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => { if (ST.src === 'mic') stopMic(); ST.play = true; simBeats = +b.dataset.jump * 4; syncBar(); });
+document.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => { if (ST.src === 'mic') stopMic(); ST.src = 'sim'; ST.play = true; simBeats = +b.dataset.jump * 4; syncBar(); });
 document.querySelectorAll('[data-bg]').forEach(b => b.onclick = () => { ST.bg = +b.dataset.bg; syncBar(); });
 document.getElementById('bBay').onclick = () => { ST.dither = 'bayer'; syncBar(); };
 document.getElementById('bDif').onclick = () => { ST.dither = 'diffusion'; syncBar(); };
@@ -408,7 +477,7 @@ function loop(now) {
   updateSignal(dt, now / 1000);
   const ink = inkOn(defaultInk, ST.bg);
   for (const t of tiles) t.frame(ink);
-  document.getElementById('sec').textContent = `${ST.src === 'mic' ? 'mic' : 'sim'} · ${A.section}${A.section === 'build' || A.section === 'gap' ? ' ' + Math.round(A.rise * 100) + '%' : ''}`;
+  document.getElementById('sec').textContent = `${ST.src === 'sim' ? 'groove' : ST.src} · ${A.section}${A.section === 'build' || A.section === 'gap' ? ' ' + Math.round(A.rise * 100) + '%' : ''}`;
   document.getElementById('mEnv').style.width = (A.env * 100) + '%'; document.getElementById('mLow').style.width = (A.low * 100) + '%'; document.getElementById('mHigh').style.width = (A.high * 100) + '%';
   requestAnimationFrame(loop);
 }
