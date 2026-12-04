@@ -90,7 +90,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
       <option value="swallowtail">Swallowtail (high, on a stalk)</option><option value="batSwept">Bat, swept</option><option value="feather">Angel (feathers)</option>
     </select></div>
     <div class="row sel"><label>Material</label><select id="wingMat"><option value="chrome">Chrome</option><option value="clear">Clear</option></select></div>
-    <div class="row sel"><label>Mount</label><select id="wingMount"><option value="snap">Snap ring</option><option value="velcro">Velcro + cap</option><option value="direct">Velcro, one piece (no cap)</option></select></div>
+    <div class="row sel"><label>Mount</label><select id="wingMount"><option value="snap">Snap ring</option><option value="velcro">Velcro + cap</option><option value="disc">Velcro disc cap (no clips)</option><option value="direct">Velcro, one piece (no cap)</option></select></div>
     <div class="row" id="liftRow" style="display:none"><label><input type="checkbox" id="liftCap"> Lift cap to show the velcro</label></div>
     <div id="wingCtl"></div>
     <div id="featherCtl"></div>
@@ -522,7 +522,7 @@ const CLIP = { wall: 1.2, side: 2, snap: 0.35 };
 function buildPlate() {
   if (plateMesh) { plateMesh.traverse((o) => o.geometry?.dispose()); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
   if (!(wing.show && wing.cap && parts.yoke && !parts.fork)) return;
-  const { r, top: postTop } = postInfo(), d = dims(), clr = 0.35, capT = 2.5, velcro = wing.mount === 'velcro';
+  const { r, top: postTop } = postInfo(), d = dims(), clr = 0.35, capT = 2.5, velcro = wing.mount === 'velcro' || wing.mount === 'disc';
   // The disc stays inside the post's edge, so the fork arms can swing past it. The only
   // parts in the post/fork gap are two thin clips at the pivot pins: the cup tilts about
   // the pins, so clips there move with it and never block the tilt.
@@ -552,7 +552,7 @@ function buildPlate() {
     const disc = mesh(new THREE.CylinderGeometry(discR - 0.6, discR, capT, 120), mats.plate, 'capDisc');
     disc.rotation.x = Math.PI / 2; disc.position.z = top + capT / 2; plateMesh.add(disc);
   }
-  const depth = Math.min(wing.skirt, postTop - d.faceZ(0) - 1) + (top - postTop);
+  const depth = wing.mount === 'disc' ? 0 : Math.min(wing.skirt, postTop - d.faceZ(0) - 1) + (top - postTop);   // disc cap: no clips at all
   if (depth > 0) {
     const bot = top - depth, pinZ = d.faceZ(0) + cup.pivotH / 2, hole = cup.pinD / 2 + (velcro ? 0.5 : 0.2), slot = cup.pinD / 2 - CLIP.snap;   // slot: half-width of the entry
     const fa = (cup.forkAngle * Math.PI) / 180, pins = [fa, fa + Math.PI];
@@ -762,7 +762,7 @@ function buildWingOnly() {
   if (!wing.show) { buildPlate(); return; }
   wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
   const onCap = wing.cap && parts.yoke && !parts.fork;
-  wingMesh.position.z = (onCap && wing.mount === 'velcro' ? VELCRO.lift + (capLifted ? LIFT : 0) : 0)
+  wingMesh.position.z = (onCap && (wing.mount === 'velcro' || wing.mount === 'disc') ? VELCRO.lift + (capLifted ? LIFT : 0) : 0)
     + (onCap && wing.mount === 'direct' ? 2 * VELCRO.layer - 2.5 + (capLifted ? LIFT : 0) : 0)   // sits on the two patches, not a 2.5 mm cap
     + (wing.flatBack ? 0.05 : 0);   // a glue line: a flat back exactly on the cap top flickers on screen
   updateMountNote();
@@ -808,6 +808,7 @@ function buildWingOnly() {
 const MOUNT_NOTES = {
   snap: 'The wing sits on a cap over the 60 mm pivot post. The cap stays inside the post edge; two thin clips drop into the post/fork gap only at the pivot pins and click lightly over them. The cup tilts about those pins, so the clips never block it, and the cap pulls off by hand.',
   direct: 'One printed piece, no cap: the wing has a 56 mm pad on its flat back. Stick a 50 mm round hook patch on the flat top of the post and the loop patch on the pad, then press the wing on. Nothing stops it sliding but the velcro itself, which is strong in shear and weak in peel, so press it on firmly and don\'t pull it off by a feather tip.',
+  disc: 'Just the round disc on top of the post: nothing goes down the sides, so nothing touches the fork arms. A 50 mm velcro patch holds it: hook side on the post top, loop side in the 1 mm pocket under the disc. It can rotate or slide only as far as the velcro lets it.',
   velcro: 'A 50 mm round hook-and-loop patch: hook side stuck on the flat top of the post, loop side in a 1 mm pocket under the cap. Two thin clips drop into the post/fork gap at the pivot pins with open slots, so the wing can\'t slide or spin but lifts straight off, and the cup still tilts freely.',
 };
 function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount !== 'snap' ? '' : 'none'; }
@@ -1125,7 +1126,7 @@ async function download(blob, name) {
 }
 // in the artifact viewer each zip is an uploaded asset; elsewhere it sits in ./print/
 const PRINT_ZIPS = {
-  expPrint: ['/_blob/98cfffbe0493b32c513151e96005024b', 'm20x-angel-wings-print-files.zip'],
+  expPrint: ['/_blob/50dc94df062ce6ddde9a54f9a76d5691', 'm20x-angel-wings-print-files.zip'],
   expVelcro: ['/_blob/2c9cee2e9916870f5c42aee2201b3ea9', 'm20x-angel-wings-velcro.zip'],
 };
 for (const [id, [blob, file]] of Object.entries(PRINT_ZIPS)) $(id).addEventListener('click', async () => {
