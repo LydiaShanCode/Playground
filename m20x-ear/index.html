@@ -516,11 +516,17 @@ const VELCRO = { r: 25, layer: 1.5, pocket: 1 };     // mm: patch radius, each l
 VELCRO.lift = 2 * VELCRO.layer - VELCRO.pocket;       // how far the cap sits above the post top
 let capLifted = false;                                 // view only: raise cap + loop patch + wing
 const LIFT = 28;
+// clips: radial wall (mm), material beside the hole each side (mm), and how far the pin
+// pushes past the entry each side (mm): 0.35 is a light click that pulls off by hand
+const CLIP = { wall: 1.2, side: 2, snap: 0.35 };
 function buildPlate() {
   if (plateMesh) { plateMesh.traverse((o) => o.geometry?.dispose()); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
   if (!(wing.show && wing.cap && parts.yoke && !parts.fork)) return;
   const { r, top: postTop } = postInfo(), d = dims(), clr = 0.35, capT = 2.5, velcro = wing.mount === 'velcro';
-  const rIn = r + clr, rOut = r + Math.max(cup.forkGap - clr, clr + 0.6);
+  // The disc stays inside the post's edge, so the fork arms can swing past it. The only
+  // parts in the post/fork gap are two thin clips at the pivot pins: the cup tilts about
+  // the pins, so clips there move with it and never block the tilt.
+  const discR = r - 0.3, rIn = r + clr, rOut = Math.min(rIn + CLIP.wall, r + cup.forkGap - 0.6);
   plateMesh = new THREE.Group(); plateMesh.name = 'wingCap';
   if (wing.mount === 'direct') {   // one-piece: patches only; the wing's own back pad takes the loop side
     const rp = Math.min(VELCRO.r, r - 2), pt = VELCRO.layer;
@@ -539,28 +545,32 @@ function buildPlate() {
     loopP.rotation.x = Math.PI / 2; loopP.position.z = postTop + pt * 1.5 + (capLifted ? LIFT : 0); loopP.userData.noExport = true; plateMesh.add(loopP);
     // cap disc with the pocket on its underside
     const pr = rp + 0.3, pk = postTop + 2 * pt - top;   // pocket depth
-    const prof = [[0, capT], [rOut - 0.6, capT], [rOut, 0], [pr, 0], [pr, pk], [0, pk]].map(([x, y]) => new THREE.Vector2(x, y));
+    const prof = [[0, capT], [discR - 0.6, capT], [discR, 0], [pr, 0], [pr, pk], [0, pk]].map(([x, y]) => new THREE.Vector2(x, y));
     const disc = mesh(new THREE.LatheGeometry(prof, 120), mats.plate, 'capDisc');
     disc.rotation.x = Math.PI / 2; disc.position.z = top; plateMesh.add(disc);
   } else {
-    const disc = mesh(new THREE.CylinderGeometry(rOut - 0.6, rOut, capT, 120), mats.plate, 'capDisc');
+    const disc = mesh(new THREE.CylinderGeometry(discR - 0.6, discR, capT, 120), mats.plate, 'capDisc');
     disc.rotation.x = Math.PI / 2; disc.position.z = top + capT / 2; plateMesh.add(disc);
   }
   const depth = Math.min(wing.skirt, postTop - d.faceZ(0) - 1) + (top - postTop);
   if (depth > 0) {
-    const bot = top - depth, pinZ = d.faceZ(0) + cup.pivotH / 2, hole = cup.pinD / 2 + (velcro ? 0.5 : 0.2), slot = cup.pinD * 0.4;
+    const bot = top - depth, pinZ = d.faceZ(0) + cup.pivotH / 2, hole = cup.pinD / 2 + (velcro ? 0.5 : 0.2), slot = cup.pinD / 2 - CLIP.snap;   // slot: half-width of the entry
     const fa = (cup.forkAngle * Math.PI) / 180, pins = [fa, fa + Math.PI];
     // arc distance from the nearest pin centre line, signed
     const sOff = (t) => { let best = 1e9; for (const p of pins) { let a = Math.atan2(Math.sin(t - p), Math.cos(t - p)); if (Math.abs(a * r) < Math.abs(best)) best = a * r; } return best; };
     const holeTop = (t) => { const sv = sOff(t); return Math.abs(sv) < hole ? pinZ + Math.sqrt(hole * hole - sv * sv) : -1e9; };
-    const N = 1080, ths = Array.from({ length: N }, (_, i) => (i / N) * Math.PI * 2);
-    // upper ring: full circle; above each keyhole its lower edge follows the hole
-    plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + 0.2, Math.max(bot, holeTop(t))), () => top + 0.2, rIn, rOut, true), mats.plate, 'capRing'));
+    // one clip per pin, just wider than the hole; a bridge joins it to the disc over the post top
+    const hw = (hole + CLIP.side) / r, M = 96;
+    for (const p of pins) {
+      const ths = Array.from({ length: M + 1 }, (_, i) => p - hw + (2 * hw * i) / M);
+      plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + capT, Math.max(bot, holeTop(t))), () => top + capT, rIn, rOut, false), mats.plate, 'capRing'));
+      plateMesh.add(mesh(bandGeo(ths, () => top, () => top + capT, discR - 1.5, rIn + 0.05, false), mats.plate, 'capRing'));
+    }
     // snap fingers: material under each hole, either side of the entry slot
     // velcro: plain locating lip, slots open at the bottom so the cap lifts straight off
     if (!velcro && bot < pinZ - Math.sqrt(hole * hole - slot * slot)) for (const p of pins) for (const sg of [-1, 1]) {
-      const a0 = p + (sg * slot) / r, a1 = p + (sg * hole) / r, M = 24, fth = [];
-      for (let k = 0; k <= M; k++) fth.push(a0 + ((a1 - a0) * k) / M);
+      const a0 = p + (sg * slot) / r, a1 = p + (sg * hole) / r, fth = [];
+      for (let k = 0; k <= 24; k++) fth.push(a0 + ((a1 - a0) * k) / 24);
       plateMesh.add(mesh(bandGeo(fth, () => bot, (t) => { const sv = sOff(t); return Math.max(bot + 0.2, pinZ - Math.sqrt(Math.max(0, hole * hole - sv * sv))); }, rIn, rOut, false), mats.plate, 'snapFinger'));
     }
   }
@@ -796,9 +806,9 @@ function buildWingOnly() {
   buildPlate();
 }
 const MOUNT_NOTES = {
-  snap: 'The wing sits on a cap over the 60 mm pivot post. A snap ring drops into the gap between the post and the fork, wraps the whole post and clicks over both pivot pins. No magnets or glue, and the cup can still tilt.',
+  snap: 'The wing sits on a cap over the 60 mm pivot post. The cap stays inside the post edge; two thin clips drop into the post/fork gap only at the pivot pins and click lightly over them. The cup tilts about those pins, so the clips never block it, and the cap pulls off by hand.',
   direct: 'One printed piece, no cap: the wing has a 56 mm pad on its flat back. Stick a 50 mm round hook patch on the flat top of the post and the loop patch on the pad, then press the wing on. Nothing stops it sliding but the velcro itself, which is strong in shear and weak in peel, so press it on firmly and don\'t pull it off by a feather tip.',
-  velcro: 'A 50 mm round hook-and-loop patch: hook side stuck on the flat top of the post, loop side in a 1 mm pocket under the cap. A short lip drops into the post/fork gap with open slots over the pins, so the wing can\'t slide or spin but lifts straight off. Velcro holds well against sliding and poorly against peeling, so keep the lip.',
+  velcro: 'A 50 mm round hook-and-loop patch: hook side stuck on the flat top of the post, loop side in a 1 mm pocket under the cap. Two thin clips drop into the post/fork gap at the pivot pins with open slots, so the wing can\'t slide or spin but lifts straight off, and the cup still tilts freely.',
 };
 function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount !== 'snap' ? '' : 'none'; }
 function defaultWingPlace() {
@@ -880,7 +890,7 @@ $('wingMount').value = wing.mount;
 $('wingMount').addEventListener('change', (e) => { wing.mount = e.target.value; buildWing(); save(); });
 $('liftCap').addEventListener('change', (e) => { capLifted = e.target.checked; buildWing(); });
 $('wingMat').addEventListener('change', (e) => { wing.material = e.target.value; applyColors(); save(); });
-sliders($('wingCtl'), wing, [['span', 'Size', 40, 240, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Ring / lip depth', 0, 20, 0.5]], buildWing);
+sliders($('wingCtl'), wing, [['span', 'Size', 40, 240, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Clip depth', 0, 20, 0.5]], buildWing);
 sliders($('featherCtl'), wing, [
   ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
   ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['lowerSize', 'Lower wing size', 0.25, 0.9, 0.01], ['lowerAngle', 'Lower wing angle', -45, 40, 1],
@@ -1115,7 +1125,7 @@ async function download(blob, name) {
 }
 // in the artifact viewer each zip is an uploaded asset; elsewhere it sits in ./print/
 const PRINT_ZIPS = {
-  expPrint: ['/_blob/2bb11cd14e130331ded1fa0a25649f18', 'm20x-angel-wings-print-files.zip'],
+  expPrint: ['/_blob/c8b3ec48703794f86597ca1a4134c114', 'm20x-angel-wings-print-files.zip'],
   expVelcro: ['/_blob/2c9cee2e9916870f5c42aee2201b3ea9', 'm20x-angel-wings-velcro.zip'],
 };
 for (const [id, [blob, file]] of Object.entries(PRINT_ZIPS)) $(id).addEventListener('click', async () => {

@@ -7,10 +7,10 @@ Open them in Bambu Studio as they are: you don't need to rotate, repair or add s
 |---|---|---|
 | `angel-wing-left.stl` | 116 × 175 × 8 | Flat back on the bed, feathers facing up |
 | `angel-wing-right.stl` | 116 × 175 × 8 | Exact mirror of the left |
-| `cap-snap-ring.stl` | 64 × 64 × 16.5 | Snap-ring mount, printed top-down |
-| `cap-velcro.stl` | 64 × 64 × 18.5 | Velcro mount, printed top-down (pocket for a 50 mm round patch) |
+| `cap-snap-clips.stl` | 63 × 59 × 16.5 | Snap mount: two thin clips click over the pivot pins, printed top-down |
+| `cap-velcro.stl` | 63 × 59 × 18.5 | Velcro mount, printed top-down (pocket for a 50 mm round patch) |
 
-Print **one cap per wing**, either the snap ring or the velcro cap. All four parts fit on one 256 mm plate.
+Print **one cap per wing**, either the snap cap or the velcro cap. All four parts fit on one 256 mm plate.
 
 ## What makes them printable
 
@@ -20,7 +20,9 @@ These files come straight from the 3D page with **Print-ready flat back** on (th
 - **Printable tips:** feather tips are at least 0.9 mm wide, two widths of a 0.4 mm nozzle, so they don't vanish in the slicer.
 - **Solid geometry:** every piece is closed and correctly oriented. The right wing used to export inside-out because it's mirrored; that's fixed.
 - **Thin base:** the wing has a 0.4 mm base in its own outline, so feathers that only meet at an edge are still joined into one piece.
-- **Caps:** printed top-down on their flat face. No supports, about 1.8 mm walls on the lip, and 0.35 mm clearance around the 60 mm post.
+- **Caps don't limit tilt:** the cap disc stays inside the edge of the 60 mm post, so the yoke arms swing past it. The only parts in the gap between the post and the fork are two thin clips (1.2 mm), one at each pivot pin. The cup tilts around those pins, so the clips never block the movement.
+- **Caps pull off by hand:** on the snap cap, each pin pushes past the clip entry by only 0.35 mm a side, a light click. The velcro cap's clips have open slots and lift straight off.
+- **Caps print top-down** on their flat face, with no supports.
 
 ## Suggested settings (Bambu Lab X1-Carbon)
 
