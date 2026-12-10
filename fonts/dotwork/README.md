@@ -26,8 +26,8 @@ Draw or edit glyphs in `glyphs.py`. Each glyph is a small `#`/`.` bitmap.
 
 ## Versions
 
-- `versions/v1-sans/` — frozen snapshot of the sans (rounded capitals, open
-  corners). It has its own copy of the fonts and `glyphs.py`.
+- `versions/v1-sans/`: frozen snapshot of the sans with open corners (bars float one dot away from stems).
+- `versions/v2-sans-connected/`: frozen snapshot of the sans with every bar joined to its stem. This is the current `dist/` version.
 - **Dotwork Serif**: `python3 build.py --serif` writes to `dist-serif/`. It
   starts from the same glyphs, and `serif.py` adds dotted slab serifs to stroke
   ends on the baseline, cap height, x-height and descender. Lowercase tops get a
