@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dotwork — specimen</title>
+<style>
+  @font-face { font-family: Dotwork; src: url(dist/Dotwork-Light.woff2) format("woff2"); font-weight: 300; }
+  @font-face { font-family: Dotwork; src: url(dist/Dotwork-LightItalic.woff2) format("woff2"); font-weight: 300; font-style: italic; }
+  @font-face { font-family: Dotwork; src: url(dist/Dotwork-Regular.woff2) format("woff2"); font-weight: 400; }
+  @font-face { font-family: Dotwork; src: url(dist/Dotwork-Italic.woff2) format("woff2"); font-weight: 400; font-style: italic; }
+  @font-face { font-family: Dotwork; src: url(dist/Dotwork-Bold.woff2) format("woff2"); font-weight: 700; }
+  @font-face { font-family: Dotwork; src: url(dist/Dotwork-BoldItalic.woff2) format("woff2"); font-weight: 700; font-style: italic; }
+  @font-face { font-family: Dotwork; src: url(dist/Dotwork-Black.woff2) format("woff2"); font-weight: 900; }
+  @font-face { font-family: Dotwork; src: url(dist/Dotwork-BlackItalic.woff2) format("woff2"); font-weight: 900; font-style: italic; }
+  body { margin: 0; background: #f4f2ec; color: #111; font-family: Dotwork, monospace; }
+  header { background: #111; color: #f4f2ec; padding: 48px 56px 40px; }
+  header h1 { font-size: 132px; line-height: 1; margin: 0; font-weight: 400; }
+  header p { font-size: 22px; margin: 24px 0 0; font-weight: 300; }
+  section { padding: 28px 56px; border-bottom: 1px solid #1113; }
+  .label { font: 12px/1 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; opacity: .55; margin-bottom: 12px; }
+  .w { font-size: 64px; line-height: 1.15; white-space: nowrap; overflow: hidden; }
+  .set { font-size: 36px; line-height: 1.35; word-break: break-all; }
+  .para { font-size: 20px; line-height: 1.5; max-width: 980px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dotwork</h1>
+  <p>Dot-matrix family &middot; 4 weights + italics</p>
+</header>
+<section><div class="label">Light 300</div><div class="w" style="font-weight:300">Thermal Receipt <i>No. 0428</i></div></section>
+<section><div class="label">Regular 400</div><div class="w" style="font-weight:400">Industrial Survey <i>Grid 7&times;6</i></div></section>
+<section><div class="label">Bold 700</div><div class="w" style="font-weight:700">Risograph Toner <i>12% Left</i></div></section>
+<section><div class="label">Black 900</div><div class="w" style="font-weight:900">SIGNAL LOST <i>Retry?</i></div></section>
+<section><div class="label">Character set</div>
+  <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789 .,:;!?'"`-_+=/\()[]{}&lt;&gt;|*#%&amp;@$^~</div></section>
+<section><div class="label">Text 20px</div>
+  <p class="para">The quick brown fox jumps over the lazy dog. Every letter is built from round dots on a tall grid; horizontal strokes fuse into bars, verticals stay as stacked dots. <i>Pack my box with five dozen liquor jugs (1234567890).</i> <b>Sphinx of black quartz, judge my vow!</b></p></section>
+</body>
+</html>
