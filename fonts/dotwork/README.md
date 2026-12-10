@@ -23,3 +23,12 @@ python3 build.py
 ```
 
 Draw or edit glyphs in `glyphs.py`. Each glyph is a small `#`/`.` bitmap.
+
+## Versions
+
+- `versions/v1-sans/` — frozen snapshot of the sans (rounded capitals, open
+  corners). It has its own copy of the fonts and `glyphs.py`.
+- **Dotwork Serif**: `python3 build.py --serif` writes to `dist-serif/`. It
+  starts from the same glyphs, and `serif.py` adds dotted slab serifs to stroke
+  ends on the baseline, cap height, x-height and descender. Lowercase tops get a
+  left serif only. Preview it in `alphabet-serif.html`.

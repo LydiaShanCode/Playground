@@ -16,10 +16,17 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.t2CharStringPen import T2CharStringPen
 
+import sys
 from glyphs import G
 
+SERIF = "--serif" in sys.argv
+FAMILY = "Dotwork Serif" if SERIF else "Dotwork"
+if SERIF:
+    from serif import serifize
+    G = serifize(G)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "dist")
+OUT = os.path.join(HERE, "dist-serif" if SERIF else "dist")
 
 UPM = 2000
 PX, PY = 140, 200          # grid pitch: columns, rows
@@ -134,13 +141,13 @@ def build_font(style, wclass, d, italic):
         charstrings[name] = cs
         metrics[name] = (adv, 0)
 
-    ps_name = "Dotwork-" + full_style.replace(" ", "")
+    ps_name = FAMILY.replace(" ", "") + "-" + full_style.replace(" ", "")
     if style in ("Regular", "Bold"):
-        family, sub = "Dotwork", full_style
+        family, sub = FAMILY, full_style
     else:
-        family = "Dotwork " + style
+        family = FAMILY + " " + style
         sub = "Italic" if italic else "Regular"
-    fb.setupCFF(ps_name, {"FullName": "Dotwork " + full_style}, charstrings, {})
+    fb.setupCFF(ps_name, {"FullName": FAMILY + " " + full_style}, charstrings, {})
     cs_tbl = fb.font["CFF "].cff.topDictIndex[0].CharStrings
     hm = {}
     for n in order:
@@ -154,11 +161,11 @@ def build_font(style, wclass, d, italic):
     names = {
         "familyName": family,
         "styleName": sub,
-        "uniqueFontIdentifier": f"Dotwork {full_style} {VERSION}",
-        "fullName": "Dotwork " + full_style,
+        "uniqueFontIdentifier": f"{FAMILY} {full_style} {VERSION}",
+        "fullName": FAMILY + " " + full_style,
         "psName": ps_name,
         "version": "Version " + VERSION,
-        "typographicFamily": "Dotwork",
+        "typographicFamily": FAMILY,
         "typographicSubfamily": full_style,
     }
     fb.setupNameTable(names)
