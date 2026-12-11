@@ -39,8 +39,8 @@ button[aria-pressed=true]{background:#2a2622;color:#fff;border-color:#2a2622}
 <iframe id="viz" src="../dither-audio/index.html" title="Screen visualizer" allow="autoplay; microphone" tabindex="-1" aria-hidden="true"></iframe>
 
 <select class="pill" id="objSel" aria-label="Object">
-  <option value="pendant">Wire-wrapped pendant</option>
   <option value="bag-charm">Norigae bag charm</option>
+  <option value="pendant">Wire-wrapped pendant</option>
 </select>
 
 <aside id="panel" hidden aria-label="Properties">
@@ -73,7 +73,7 @@ button[aria-pressed=true]{background:#2a2622;color:#fff;border-color:#2a2622}
     <label class="file">Track<input type="file" id="fileIn" accept="audio/*"></label>
     <button id="playBtn" type="button" disabled>Play</button>
   </div>
-  <div id="status">Idle · click the scene to play the demo</div>
+  <div id="status">Idle · tap the scene to listen</div>
   <h3>Motion</h3>
   <label class="check"><input type="checkbox" id="rotChk" checked>Auto-rotate</label>
   <label class="check"><input type="checkbox" id="swingChk" checked>Swing</label>
@@ -554,7 +554,7 @@ function fitCamera(o) {
   controls.update();
 }
 function setObject(name) {
-  if (!OBJECTS[name]) name = 'pendant';
+  if (!OBJECTS[name]) name = 'bag-charm';
   if (name === current) return;
   current = name;
   for (const k in OBJECTS) OBJECTS[k].obj.visible = k === name;
@@ -638,11 +638,18 @@ $('fileIn').addEventListener('change', e => {
   syncSound();
 });
 playBtn.addEventListener('click', () => { const m = media(); if (!m) return; unlock(); m.paused ? m.play().catch(err => status('Could not play: ' + err.message)) : m.pause(); });
-// with no source yet, a click (not a drag) on the scene starts the built-in demo track
+// with no source yet, a tap (not a drag) on the scene starts listening
 let downAt = null;
 cv.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY }; unlock(); });
 cv.addEventListener('pointerup', e => {
-  if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 6 && viz && source() === 'none') { viz.startDemo(); syncSound(); }
+  // a tap (not a drag) with no source yet: listen through the mic; fall back to the demo track if the mic is blocked
+  if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 6 && viz && source() === 'none') {
+    status('Asking for the microphone…');
+    Promise.resolve(viz.startMic()).then(() => {
+      if (source() !== 'mic') { viz.startDemo(); syncSound(); status('Mic blocked · playing the demo instead (allow the mic in your browser settings)'); }
+      else syncSound();
+    });
+  }
   downAt = null;
 });
 addEventListener('keydown', unlock);
@@ -657,7 +664,7 @@ function syncSound() {
     : k === 'demo' ? 'Demo track' + bpm
     : k === 'mic' ? 'Listening to the mic' + bpm
     : k === 'file' ? (m && m.paused ? 'Paused · ' : 'Playing · ') + trackName + bpm
-    : 'Idle · click the scene to play the demo');
+    : 'Idle · tap the scene to listen');
 }
 setInterval(() => { if (!panel.hidden) syncSound(); }, 500);
 vizFrame.addEventListener('load', vizReady);
