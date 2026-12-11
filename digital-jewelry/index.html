@@ -29,13 +29,13 @@ button:disabled{opacity:.45;cursor:default}
 .file input{display:none}
 #status{margin-top:6px;color:#8b8178;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button[aria-pressed=true]{background:#2a2622;color:#fff;border-color:#2a2622}
-#viz{position:fixed;left:0;top:0;width:320px;height:320px;border:0;opacity:0;pointer-events:none;z-index:-1}
+#viz{position:fixed;left:0;top:0;width:128px;height:64px;border:0;opacity:0;pointer-events:none;z-index:-1}
 .check{display:flex;align-items:center;gap:8px;margin:4px 0;cursor:pointer}
 </style>
 </head>
 <body>
 <div id="stage"></div>
-<!-- the real visualizer (dither-audio) runs here at the ESP32's 320×320; its canvas is copied onto the 3D screen -->
+<!-- the real visualizer (dither-audio) runs here on a 128×64 grid, the OLED's resolution; its dot levels drive the 3D screen -->
 <iframe id="viz" src="../dither-audio/index.html" title="Screen visualizer" allow="autoplay; microphone" tabindex="-1" aria-hidden="true"></iframe>
 
 <select class="pill" id="objSel" aria-label="Object">
@@ -45,11 +45,16 @@ button[aria-pressed=true]{background:#2a2622;color:#fff;border-color:#2a2622}
 
 <aside id="panel" hidden aria-label="Properties">
   <header><h2>Properties</h2><button id="closeBtn" type="button">Close</button></header>
-  <h3>Screen background</h3>
+  <h3>OLED</h3>
   <div class="seg">
-    <label><input type="radio" name="bg" value="0" checked>White</label>
-    <label><input type="radio" name="bg" value="1">Black</label>
-    <label><input type="radio" name="bg" value="2">Blue</label>
+    <label><input type="radio" name="oled" value="white" checked>White</label>
+    <label><input type="radio" name="oled" value="blue">Blue</label>
+    <label><input type="radio" name="oled" value="duo">Yellow/Blue</label>
+  </div>
+  <h3>Board</h3>
+  <div class="seg">
+    <label><input type="radio" name="pcb" value="blue" checked>Blue</label>
+    <label><input type="radio" name="pcb" value="black">Black</label>
   </div>
   <h3>Dither</h3>
   <div class="seg">
@@ -132,22 +137,38 @@ const cyanRim = new THREE.DirectionalLight(0x8fe6ff, 0.6); cyanRim.position.set(
 const METALS = { silver: 0xdcdde2, gold: 0xd9b46c };
 const metal = new THREE.MeshStandardMaterial({ color: METALS.silver, metalness: 1, roughness: 0.22 });
 const gold = new THREE.MeshStandardMaterial({ color: METALS.gold, metalness: 1, roughness: 0.25 });
-const steel = new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 1, roughness: 0.35 });
 const cord = new THREE.MeshStandardMaterial({ color: 0x3f0812, roughness: 0.78, metalness: 0 });
-const boardMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.6, metalness: 0, envMapIntensity: 0.35 });
-const chipMat = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.4, metalness: 0.3 });
 const caseMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.06, transparent: true, opacity: 0.3,
   clearcoat: 1, clearcoatRoughness: 0.04, depthWrite: false, envMapIntensity: 1.0 });
 // hex values are sRGB; r128 treats material colours as linear, so convert
-[metal, gold, steel, cord, boardMat, chipMat].forEach(m => m.color.convertSRGBToLinear());
+[metal, gold, cord].forEach(m => m.color.convertSRGBToLinear());
 
-/* ---------- screen texture (shared): a copy of the dither-audio canvas ---------- */
-const scr = document.createElement('canvas'); scr.width = scr.height = 640;   // 320×320 screen at up to 2× density
-const sx = scr.getContext('2d');
-sx.imageSmoothingEnabled = false; sx.fillStyle = '#fff'; sx.fillRect(0, 0, 640, 640);
+/* ---------- screen texture (shared): the 128×64 OLED, 4 texels per pixel with a dark gap between pixels ---------- */
+const SUB = 4, scr = document.createElement('canvas'); scr.width = 128 * SUB; scr.height = 64 * SUB;
+const sx = scr.getContext('2d'), scrImg = sx.createImageData(scr.width, scr.height);
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
+const OLED_COLORS = { white: [[226, 240, 255]], blue: [[70, 186, 255]], duo: [[255, 214, 64], [70, 186, 255]] };  // duo: rows 0–15 yellow
+let oledColor = 'white';
 const screenTex = new THREE.CanvasTexture(scr);
 screenTex.encoding = THREE.sRGBEncoding;
 screenTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const OFF = [6, 5, 9];
+// levels: the visualizer's 128×64 dot levels (0–3); ordered-dither them to 1 bit, like the SSD1306 would show
+function drawOled(levels) {
+  const d = scrImg.data, W = scr.width, pal = OLED_COLORS[oledColor];
+  let lit = 0;
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) {
+    const l = levels ? levels[(y * 128 + x) * 2] / 85 : 0, on = l / 3 > BAYER4[(y & 3) * 4 + (x & 3)];
+    const c = on ? pal[pal.length > 1 && y >= 16 ? 1 : 0] : OFF; lit += on;
+    for (let j = 0; j < SUB; j++) for (let i = 0; i < SUB; i++) {
+      const k = ((y * SUB + j) * W + x * SUB + i) * 4, gap = i === SUB - 1 || j === SUB - 1;
+      d[k] = gap ? OFF[0] : c[0]; d[k + 1] = gap ? OFF[1] : c[1]; d[k + 2] = gap ? OFF[2] : c[2]; d[k + 3] = 255;
+    }
+  }
+  sx.putImageData(scrImg, 0, 0); screenTex.needsUpdate = true;
+  return lit / (128 * 64);
+}
+drawOled(null);
 const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false });
 
 /* ---------- geometry helpers ---------- */
@@ -183,65 +204,142 @@ function rimPath(h, r, gap, n) {
   return p.getSpacedPoints(n);
 }
 
-/* ---------- shared wrapped case ---------- */
+/* ---------- wire layout ---------- */
 const H = 0.79;                     // rim half-size (just outside the case edge at 0.76)
 const TW0 = H + 0.08, TW1 = H + 0.30; // twist start / end
 const BAIL_R = 0.13, BAIL_Y = TW1 + BAIL_R;
 const screenLights = [];
 
+/* ---------- 0.96" SSD1306 I2C OLED module (128×64), modelled in mm ---------- */
+const MM = 1.3 / 27.3;                               // the 27.3 mm module is 1.3 units across
+const mm = v => v * MM;
+const OLED = { w: 128, h: 64, aaW: mm(21.74), aaH: mm(10.86), aaY: mm(0.32), z: mm(3.1) };   // active area, glass front
+const pcbMat = new THREE.MeshPhysicalMaterial({ color: 0x1240b0, roughness: 0.32, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25 });
+const fr4Mat = new THREE.MeshStandardMaterial({ color: 0xcfc8a4, roughness: 0.7 });
+const tinMat = new THREE.MeshStandardMaterial({ color: 0xe4e6ea, metalness: 1, roughness: 0.18 });
+const polMat = new THREE.MeshStandardMaterial({ color: 0x0b0910, roughness: 0.3, metalness: 0, envMapIntensity: 0.25 });
+const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xcfe3e2, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.25, clearcoat: 1, depthWrite: false });
+const tapeMat = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.55 });
+const fpcMat = new THREE.MeshStandardMaterial({ color: 0xc8761c, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide });
+const itoMat = new THREE.MeshStandardMaterial({ color: 0x7d838c, metalness: 0.7, roughness: 0.4 });
+const smdMat = new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.5 });
+const capMat = new THREE.MeshStandardMaterial({ color: 0x9a7f5c, roughness: 0.55 });
+[pcbMat, fr4Mat, tinMat, polMat, glassMat, tapeMat, fpcMat, itoMat, smdMat, capMat].forEach(m => m.color.convertSRGBToLinear());
+// glossy reflection over the pixels that only adds light, so unlit pixels stay black
+const coverMat = new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.04, clearcoat: 1, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, envMapIntensity: 0.45 });
+const PCB_COLORS = { blue: 0x1240b0, black: 0x141416 };
+
+function rrect(sh, cx, cy, hw, hh, r) {
+  sh.moveTo(cx - hw + r, cy - hh); sh.lineTo(cx + hw - r, cy - hh); sh.quadraticCurveTo(cx + hw, cy - hh, cx + hw, cy - hh + r);
+  sh.lineTo(cx + hw, cy + hh - r); sh.quadraticCurveTo(cx + hw, cy + hh, cx + hw - r, cy + hh); sh.lineTo(cx - hw + r, cy + hh);
+  sh.quadraticCurveTo(cx - hw, cy + hh, cx - hw, cy + hh - r); sh.lineTo(cx - hw, cy - hh + r); sh.quadraticCurveTo(cx - hw, cy - hh, cx - hw + r, cy - hh);
+  return sh;
+}
+const silkTex = (() => {               // white silkscreen labels under the header
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = 'bold 40px "Arial Narrow", Arial, sans-serif';
+  const px = v => 512 + v / 27.3 * 1024;
+  [['GND', -3.81], ['VCC', -1.27], ['SCL', 1.27], ['SDA', 3.81]].forEach(([t, xm]) => x.fillText(t, px(xm), px(-8.9)));
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
+})();
+
+function makeOledModule() {
+  const g = new THREE.Group();
+  const zPF = mm(1.4), zPB = mm(-0.2);                // PCB front / back
+  // PCB with four plated mounting holes
+  const holeC = mm(13.65 - 2.4), pcb = rrect(new THREE.Shape(), 0, 0, mm(13.65), mm(13.65), mm(0.6));
+  for (const sx_ of [-1, 1]) for (const sy of [-1, 1]) { const h = new THREE.Path(); h.absarc(sx_ * holeC, sy * holeC, mm(1.4), 0, TAU, true); pcb.holes.push(h); }
+  const pg = new THREE.ExtrudeGeometry(pcb, { depth: zPF - zPB, bevelEnabled: false, curveSegments: 20 }); pg.translate(0, 0, zPB);
+  g.add(new THREE.Mesh(pg, [pcbMat, fr4Mat]));
+  const ring = new THREE.RingGeometry(mm(1.4), mm(2.25), 32);
+  for (const sx_ of [-1, 1]) for (const sy of [-1, 1]) for (const z of [zPF + 0.0008, zPB - 0.0008]) {
+    const r = new THREE.Mesh(ring, tinMat); r.position.set(sx_ * holeC, sy * holeC, z); if (z < 0) r.rotation.y = PI; g.add(r);
+  }
+  const silk = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), new THREE.MeshStandardMaterial({ map: silkTex, transparent: true, roughness: 0.6, depthWrite: false }));
+  silk.position.z = zPF + 0.0006; g.add(silk);
+  // 4-pin header: solder joints + pin stubs on the front, black plastic body on the back
+  const pinGeo = new THREE.BoxGeometry(mm(0.64), mm(0.64), 1), solder = new THREE.CylinderGeometry(mm(0.55), mm(1.05), mm(0.9), 20);
+  solder.rotateX(PI / 2);
+  const pinY = mm(13.65 - 2.6);
+  for (let i = 0; i < 4; i++) {
+    const x = mm((i - 1.5) * 2.54);
+    const pin = new THREE.Mesh(pinGeo, tinMat); pin.scale.z = mm(1.5 + 0.2 + 2.5 + 0.6); pin.position.set(x, pinY, mm((1.4 + 1.5 + -0.2 - 3.3) / 2)); g.add(pin);
+    const sj = new THREE.Mesh(solder, tinMat); sj.position.set(x, pinY, zPF + mm(0.45)); g.add(sj);
+  }
+  const hdr = new THREE.Mesh(new THREE.BoxGeometry(mm(10.16), mm(2.54), mm(2.5)), tapeMat); hdr.position.set(0, pinY, zPB - mm(1.25)); g.add(hdr);
+  // a few SMD parts on the back (regulator, resistors, caps)
+  [[-6, 4, 2.9, 1.6, 1.1, smdMat], [5, 3, 1.6, 0.8, 0.5, smdMat], [5, 1, 1.6, 0.8, 0.5, smdMat], [-5, -2, 1.6, 0.8, 0.8, capMat],
+   [-2, -2, 1.6, 0.8, 0.8, capMat], [2, -4, 2, 1.25, 0.9, capMat], [6, -6, 1, 0.5, 0.35, smdMat]].forEach(([x, y, w, h, d, m]) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(mm(w), mm(h), mm(d)), m); b.position.set(mm(x), mm(y), zPB - mm(d / 2)); g.add(b);
+  });
+  // glass panel: clear glass edge + ledge, black polarizer, active area
+  const gT = mm(7.85), gB = mm(-11.41), gZ0 = mm(1.7), gZ1 = OLED.z;
+  const pol = { hw: mm(13.0), t: mm(7.5), b: mm(-7.4) };
+  const gs = rrect(new THREE.Shape(), 0, (gT + gB) / 2, mm(13.35), (gT - gB) / 2, mm(0.3));
+  gs.holes.push(rrect(new THREE.Path(), 0, (pol.t + pol.b) / 2, pol.hw, (pol.t - pol.b) / 2, mm(0.1)));
+  const gg = new THREE.ExtrudeGeometry(gs, { depth: gZ1 - gZ0, bevelEnabled: false }); gg.translate(0, 0, gZ0);
+  const glass = new THREE.Mesh(gg, glassMat); glass.renderOrder = 1; g.add(glass);
+  const pb = new THREE.Mesh(new THREE.BoxGeometry(pol.hw * 2, pol.t - pol.b, gZ1 - gZ0 + mm(0.05)), polMat);
+  pb.position.set(0, (pol.t + pol.b) / 2, (gZ0 + gZ1 + mm(0.05)) / 2); g.add(pb);
+  const aa = new THREE.Mesh(new THREE.PlaneGeometry(OLED.aaW, OLED.aaH), screenMat); aa.position.set(0, OLED.aaY, gZ1 + mm(0.051)); g.add(aa);
+  const cover = new THREE.Mesh(new THREE.PlaneGeometry(pol.hw * 2, pol.t - pol.b), coverMat);
+  cover.position.set(0, (pol.t + pol.b) / 2, gZ1 + mm(0.06)); cover.renderOrder = 3; g.add(cover);
+  // glass ledge: ITO traces either side, black tape over the driver chip
+  [[-9.2, 5.5], [9.2, 5.5]].forEach(([x, w]) => { const t = new THREE.Mesh(new THREE.BoxGeometry(mm(w), mm(3.3), mm(0.05)), itoMat); t.position.set(mm(x), mm(-9.5), gZ0 + mm(0.05)); g.add(t); });
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(mm(10), mm(3.9), mm(0.12)), tapeMat); tape.position.set(0, mm(-9.45), gZ1 + mm(0.06)); g.add(tape);
+  // flex ribbon folding round the glass's bottom edge and back to the PCB, black stiffener tape over it
+  const bendR = (gZ1 - zPF) / 2, bendZ = (gZ1 + zPF) / 2;
+  const fold = (r, w, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 24, 1, true, 0, PI), m); c.rotation.z = PI / 2; c.rotation.y = PI; c.position.set(0, gB, bendZ); return c; };
+  g.add(fold(bendR, mm(12), fpcMat), fold(bendR + mm(0.12), mm(9), tapeMat));
+  return g;
+}
+
+/* ---------- shared wrapped case ---------- */
+const CZ = 0.18;                      // case half-depth (glass front 0.148, header body behind the PCB)
+const RZ = CZ - 0.02, FZ = CZ + 0.015; // rim wire depth, decorative wires in front / behind
+
 function makeWrappedCase() {
   const g = new THREE.Group();
-  // board + screen + usb
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.3, 0.08), boardMat));
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), screenMat);
-  screen.position.z = 0.0405; g.add(screen);
-  const usb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.06), steel); usb.position.set(0, -0.63, -0.005); g.add(usb);
-  const slot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.03, 0.02), chipMat); slot.position.set(0, -0.665, -0.005); g.add(slot);
-  [[0.15, 0.1, 0.36, 0.3], [-0.25, -0.2, 0.18, 0.18], [-0.3, 0.3, 0.12, 0.08]].forEach(([x, y, w, hh]) => {
-    const c = new THREE.Mesh(new THREE.BoxGeometry(w, hh, 0.02), chipMat); c.position.set(x, y, -0.05); g.add(c);
-  });
-  // clear printed case: rounded-square frame with a window over the display, plus a thin back plate
-  const rr = (sh, hs, cr) => {
-    sh.moveTo(-hs + cr, -hs); sh.lineTo(hs - cr, -hs); sh.quadraticCurveTo(hs, -hs, hs, -hs + cr);
-    sh.lineTo(hs, hs - cr); sh.quadraticCurveTo(hs, hs, hs - cr, hs); sh.lineTo(-hs + cr, hs);
-    sh.quadraticCurveTo(-hs, hs, -hs, hs - cr); sh.lineTo(-hs, -hs + cr); sh.quadraticCurveTo(-hs, -hs, -hs + cr, -hs);
-    return sh;
-  };
-  const frame = rr(new THREE.Shape(), 0.73, 0.16); frame.holes.push(rr(new THREE.Path(), 0.575, 0.05));
-  const cg = new THREE.ExtrudeGeometry(frame, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 4, curveSegments: 16 });
-  cg.translate(0, 0, -0.06);
-  const bg = new THREE.ExtrudeGeometry(rr(new THREE.Shape(), 0.73, 0.16), { depth: 0.02, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.03, bevelSegments: 2, curveSegments: 16 });
-  bg.translate(0, 0, -0.082);
+  g.add(makeOledModule());
+  // clear printed case: rounded-square frame with a window over the glass, plus a thin back plate
+  const frame = rrect(new THREE.Shape(), 0, 0, 0.73, 0.73, 0.16);
+  frame.holes.push(rrect(new THREE.Path(), 0, -0.1075, 0.625, 0.4925, 0.04));
+  const cg = new THREE.ExtrudeGeometry(frame, { depth: CZ * 2 - 0.06, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 4, curveSegments: 16 });
+  cg.translate(0, 0, -CZ + 0.03);
+  const bg = new THREE.ExtrudeGeometry(rrect(new THREE.Shape(), 0, 0, 0.73, 0.73, 0.16), { depth: 0.02, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.03, bevelSegments: 2, curveSegments: 16 });
+  bg.translate(0, 0, -CZ + 0.008);
   [cg, bg].forEach(geo => { const m = new THREE.Mesh(geo, caseMat); m.renderOrder = 2; g.add(m); });
 
-  // rim wires, front and back; their ends rise to meet at the twist
+  // rim wires, front and back; their ends rise and pinch together to meet at the twist
   const rp = rimPath(H, 0.22, 0.1, 140);
-  for (const z of [0.07, -0.07]) {
+  for (const z of [RZ, -RZ]) {
     const sz = Math.sign(z);
-    const pts = [new V3(-0.012, H + 0.075, sz * 0.028), new V3(-0.05, H + 0.03, z), ...rp.map(p => new V3(p.x, p.y, z)),
-                 new V3(0.05, H + 0.03, z), new V3(0.012, H + 0.075, sz * 0.028)];
+    const pts = [new V3(-0.012, H + 0.075, sz * 0.028), new V3(-0.03, H + 0.05, z * 0.45), new V3(-0.06, H + 0.02, z), ...rp.map(p => new V3(p.x, p.y, z)),
+                 new V3(0.06, H + 0.02, z), new V3(0.03, H + 0.05, z * 0.45), new V3(0.012, H + 0.075, sz * 0.028)];
     g.add(tube(pts, 0.018, metal, 420));
   }
-  // coil wraps binding the two rims (left, right, bottom with a gap for USB)
-  const Z = new V3(0, 0, 1);
-  g.add(coil(new V3(-H, -0.3, 0), new V3(-H, 0.3, 0), new V3(-1, 0, 0), Z, 0.032, 0.1, 13, 0.011));
-  g.add(coil(new V3(H, -0.3, 0), new V3(H, 0.3, 0), new V3(1, 0, 0), Z, 0.032, 0.1, 13, 0.011));
-  g.add(coil(new V3(-0.46, -H, 0), new V3(-0.18, -H, 0), new V3(0, -1, 0), Z, 0.032, 0.1, 6, 0.011));
-  g.add(coil(new V3(0.18, -H, 0), new V3(0.46, -H, 0), new V3(0, -1, 0), Z, 0.032, 0.1, 6, 0.011));
+  // coil wraps binding the two rims (left, right, bottom with a gap for the jump ring)
+  const Z = new V3(0, 0, 1), cb = RZ + 0.03;
+  g.add(coil(new V3(-H, -0.3, 0), new V3(-H, 0.3, 0), new V3(-1, 0, 0), Z, 0.032, cb, 13, 0.011));
+  g.add(coil(new V3(H, -0.3, 0), new V3(H, 0.3, 0), new V3(1, 0, 0), Z, 0.032, cb, 13, 0.011));
+  g.add(coil(new V3(-0.46, -H, 0), new V3(-0.18, -H, 0), new V3(0, -1, 0), Z, 0.032, cb, 6, 0.011));
+  g.add(coil(new V3(0.18, -H, 0), new V3(0.46, -H, 0), new V3(0, -1, 0), Z, 0.032, cb, 6, 0.011));
 
-  // decorative front sweeps ending in spirals
-  const fz = 0.105;
-  g.add(tube([new V3(H, 0.5, 0.07), new V3(0.74, 0.48, fz), new V3(0.6, 0.42, fz), new V3(0.48, 0.26, fz),
-              new V3(0.54, 0.08, fz), new V3(0.63, -0.06, fz), ...spiral(0.5, -0.2, 0.12, 1.7, 0, -1, fz)], 0.014, metal, 360));
-  g.add(tube([new V3(-H, -0.24, 0.07), new V3(-0.74, -0.3, fz), new V3(-0.6, -0.48, fz), new V3(-0.38, -0.6, fz),
+  // decorative front sweeps ending in spirals, kept off the active area
+  const fz = FZ;
+  g.add(tube([new V3(H, 0.5, RZ), new V3(0.74, 0.48, fz), new V3(0.6, 0.42, fz), new V3(0.56, 0.3, fz),
+              new V3(0.6, 0.12, fz), new V3(0.66, -0.04, fz), new V3(0.68, -0.2, fz), ...spiral(0.58, -0.36, 0.1, 1.7, 0, -1, fz)], 0.014, metal, 360));
+  g.add(tube([new V3(-H, -0.24, RZ), new V3(-0.74, -0.3, fz), new V3(-0.6, -0.48, fz), new V3(-0.38, -0.6, fz),
               new V3(-0.14, -0.61, fz), ...spiral(0.02, -0.5, 0.1, 1.7, -PI / 2, 1, fz)], 0.014, metal, 360));
-  g.add(tube([new V3(-H, 0.12, 0.07), new V3(-0.73, 0.14, fz), new V3(-0.6, 0.24, fz), ...spiral(-0.6, 0.38, 0.13, 1.5, -PI / 2, -1, fz).slice(1)], 0.012, metal, 260));
+  g.add(tube([new V3(-H, 0.12, RZ), new V3(-0.73, 0.14, fz), new V3(-0.62, 0.3, fz), ...spiral(-0.6, 0.45, 0.11, 1.5, -PI / 2, -1, fz).slice(1)], 0.012, metal, 260));
 
   // crossing wires on the back
   for (const sx_ of [1, -1]) {
     const dz = sx_ > 0 ? 0 : -0.024;
-    g.add(tube([new V3(-H * sx_, 0.42, -0.07), new V3(-0.72 * sx_, 0.39, -0.105), new V3(0, 0, -0.11 + dz),
-                new V3(0.72 * sx_, -0.39, -0.105), new V3(H * sx_, -0.42, -0.07)], 0.014, metal, 160));
+    g.add(tube([new V3(-H * sx_, 0.42, -RZ), new V3(-0.72 * sx_, 0.39, -FZ), new V3(0, 0, -FZ - 0.005 + dz),
+                new V3(0.72 * sx_, -0.39, -FZ), new V3(H * sx_, -0.42, -RZ)], 0.014, metal, 160));
   }
 
   // top: two-strand twist then a double bail loop (in the y-z plane)
@@ -350,9 +448,9 @@ const tassels = [];
               new V3(0.042, B + 0.02, 0), new V3(0.06, B + 0.16, 0), new V3(0.03, D - DH + 0.03, 0)], CR, cord, 80));
 
   // jump ring under the case, hooking both rims
-  const JR = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 10, 36), metal);
-  JR.position.set(0, -0.86, 0); JR.rotation.y = PI / 2; c.add(JR);
-  const jb = -0.96 + 0.014 + CR, K = -1.3;
+  const jr = []; for (let i = 0; i < 48; i++) { const a = i / 48 * TAU; jr.push(new V3(0, -0.85 + 0.1 * Math.cos(a), (RZ + 0.04) * Math.sin(a))); }
+  c.add(tube(jr, 0.014, metal, 96, true));
+  const jb = -0.95 + 0.014 + CR, K = -1.3;
   c.add(tube([new V3(-0.03, K + 0.1, 0), new V3(-0.05, jb - 0.08, 0), new V3(-0.035, jb - 0.015, 0), new V3(0, jb, 0),
               new V3(0.035, jb - 0.015, 0), new V3(0.05, jb - 0.08, 0), new V3(0.03, K + 0.1, 0)], CR, cord, 60));
   // small knot
@@ -455,11 +553,14 @@ $('swingChk').addEventListener('change', e => { swing = e.target.checked; });
 
 /* ---------- the visualizer (dither-audio in a same-origin iframe) ---------- */
 const vizFrame = $('viz');
-let viz = null, vizGl = null;              // its window and WebGL canvas (preserveDrawingBuffer: true)
+let viz = null;                            // its window
 function vizReady() {
   try {
     const w = vizFrame.contentWindow;
-    if (w && w.__dp && w.document.getElementById('gl')) { viz = w; vizGl = w.document.getElementById('gl'); }
+    if (w && w.__dp && w.document.getElementById('gl')) {
+      viz = w;
+      w.__dp.S.cell = 1; w.resize();       // one dither cell per OLED pixel: a 128×64 grid
+    }
   } catch (e) { /* not same-origin (e.g. opened from file://): screen stays blank */ }
   syncSound();
 }
@@ -469,7 +570,8 @@ const media = () => vizEval('media');
 // a gesture here also unlocks the iframe's AudioContext if the browser left it suspended
 const unlock = () => vizEval('ac && ac.state === "suspended" && ac.resume()');
 
-document.querySelectorAll('input[name=bg]').forEach(r => r.addEventListener('change', () => { viz && viz.__dp.setBg(+r.value); }));
+document.querySelectorAll('input[name=oled]').forEach(r => r.addEventListener('change', () => { oledColor = r.value; }));
+document.querySelectorAll('input[name=pcb]').forEach(r => r.addEventListener('change', () => { pcbMat.color.setHex(PCB_COLORS[r.value]).convertSRGBToLinear(); }));
 document.querySelectorAll('input[name=dither]').forEach(r => r.addEventListener('change', () => { if (viz) { viz.__dp.S.dither = r.value; viz.syncPanel(); } }));
 
 const playBtn = $('playBtn'), status = t => { $('status').textContent = t; };
@@ -511,14 +613,14 @@ if (vizFrame.contentDocument && vizFrame.contentDocument.readyState === 'complet
 
 /* ---------- loop ---------- */
 const ease = (v, target, att, rel) => v + (target - v) * (target > v ? att : rel);
-const clock = new THREE.Clock(), WHITE = new THREE.Color(1, 1, 1);
+const clock = new THREE.Clock();
 let swingT = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (vizGl && vizGl.width) { sx.drawImage(vizGl, 0, 0, 640, 640); screenTex.needsUpdate = true; }
-  if (viz) {                             // screen glow follows the visualizer's loudness, kicks and ink colour
-    const F = viz.__dp.F, ink = viz.__dp.ink;
-    for (const pl of screenLights) { pl.intensity = 0.15 + F.env * 0.6 + F.pulse * 1.2; pl.color.setRGB(ink[0] / 255, ink[1] / 255, ink[2] / 255).lerp(WHITE, 0.5); }
+  if (viz && viz.eval('W') === 128 && viz.eval('H') === 64) {
+    const lit = drawOled(viz.eval('texData'));
+    const c = OLED_COLORS[oledColor][OLED_COLORS[oledColor].length - 1];
+    for (const pl of screenLights) { pl.intensity = lit * 2.5 + viz.__dp.F.pulse * 0.4; pl.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255); }
   }
   const amp = swing ? 1 : 0;
   swingT += dt * amp;
