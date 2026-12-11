@@ -28,11 +28,15 @@ button:disabled{opacity:.45;cursor:default}
 .row{display:flex;gap:8px;align-items:center}
 .file input{display:none}
 #status{margin-top:6px;color:#8b8178;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button[aria-pressed=true]{background:#2a2622;color:#fff;border-color:#2a2622}
+#viz{position:fixed;left:0;top:0;width:320px;height:320px;border:0;opacity:0;pointer-events:none;z-index:-1}
 .check{display:flex;align-items:center;gap:8px;margin:4px 0;cursor:pointer}
 </style>
 </head>
 <body>
 <div id="stage"></div>
+<!-- the real visualizer (dither-audio) runs here at the ESP32's 320×320; its canvas is copied onto the 3D screen -->
+<iframe id="viz" src="../dither-audio/index.html" title="Screen visualizer" allow="autoplay; microphone" tabindex="-1" aria-hidden="true"></iframe>
 
 <select class="pill" id="objSel" aria-label="Object">
   <option value="pendant">Wire-wrapped pendant</option>
@@ -41,11 +45,16 @@ button:disabled{opacity:.45;cursor:default}
 
 <aside id="panel" hidden aria-label="Properties">
   <header><h2>Properties</h2><button id="closeBtn" type="button">Close</button></header>
-  <h3>Screen pattern</h3>
+  <h3>Screen background</h3>
   <div class="seg">
-    <label><input type="radio" name="pattern" value="filigree" checked>Filigree</label>
-    <label><input type="radio" name="pattern" value="spectrum">Spectrum</label>
-    <label><input type="radio" name="pattern" value="rings">Rings</label>
+    <label><input type="radio" name="bg" value="0" checked>White</label>
+    <label><input type="radio" name="bg" value="1">Black</label>
+    <label><input type="radio" name="bg" value="2">Blue</label>
+  </div>
+  <h3>Dither</h3>
+  <div class="seg">
+    <label><input type="radio" name="dither" value="bayer" checked>Bayer</label>
+    <label><input type="radio" name="dither" value="diffusion">Diffusion</label>
   </div>
   <h3>Frame metal</h3>
   <div class="seg">
@@ -54,10 +63,12 @@ button:disabled{opacity:.45;cursor:default}
   </div>
   <h3>Sound</h3>
   <div class="row">
-    <label class="file">Load a track<input type="file" id="fileIn" accept="audio/*"></label>
+    <button id="demoBtn" type="button">Demo</button>
+    <button id="micBtn" type="button">Mic</button>
+    <label class="file">Track<input type="file" id="fileIn" accept="audio/*"></label>
     <button id="playBtn" type="button" disabled>Play</button>
   </div>
-  <div id="status">Simulated beat · 124 BPM</div>
+  <div id="status">Idle · click the scene to play the demo</div>
   <h3>Motion</h3>
   <label class="check"><input type="checkbox" id="rotChk" checked>Auto-rotate</label>
   <label class="check"><input type="checkbox" id="swingChk" checked>Swing</label>
@@ -130,9 +141,10 @@ const caseMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, 
 // hex values are sRGB; r128 treats material colours as linear, so convert
 [metal, gold, steel, cord, boardMat, chipMat].forEach(m => m.color.convertSRGBToLinear());
 
-/* ---------- screen canvas texture (shared) ---------- */
-const scr = document.createElement('canvas'); scr.width = scr.height = 320;
+/* ---------- screen texture (shared): a copy of the dither-audio canvas ---------- */
+const scr = document.createElement('canvas'); scr.width = scr.height = 640;   // 320×320 screen at up to 2× density
 const sx = scr.getContext('2d');
+sx.imageSmoothingEnabled = false; sx.fillStyle = '#fff'; sx.fillRect(0, 0, 640, 640);
 const screenTex = new THREE.CanvasTexture(scr);
 screenTex.encoding = THREE.sRGBEncoding;
 screenTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -434,189 +446,80 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 8) { clearTimeout(lp.t); lp = null; } });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => cv.addEventListener(ev, () => { if (lp) { clearTimeout(lp.t); lp = null; } }));
 
-let pattern = 'filigree', swing = !reduceMotion;
-document.querySelectorAll('input[name=pattern]').forEach(r => r.addEventListener('change', () => { pattern = r.value; }));
+let swing = !reduceMotion;
 document.querySelectorAll('input[name=metal]').forEach(r => r.addEventListener('change', () => { metal.color.setHex(METALS[r.value]).convertSRGBToLinear(); }));
 $('rotChk').checked = controls.autoRotate;
 $('swingChk').checked = swing;
 $('rotChk').addEventListener('change', e => { controls.autoRotate = e.target.checked; });
 $('swingChk').addEventListener('change', e => { swing = e.target.checked; });
 
-/* ---------- audio ---------- */
-const L = { bass: 0, mid: 0, high: 0 };
-const bands = new Float32Array(24), peaks = new Float32Array(24);
-let actx = null, analyser = null, freq = null, audioEl = null, fileMode = false;
-let beatFlag = false, lastBeat = 0, bassAvg = 0.2, simBeatIdx = -1;
-const status = t => { $('status').textContent = t; };
-const playBtn = $('playBtn');
+/* ---------- the visualizer (dither-audio in a same-origin iframe) ---------- */
+const vizFrame = $('viz');
+let viz = null, vizGl = null;              // its window and WebGL canvas (preserveDrawingBuffer: true)
+function vizReady() {
+  try {
+    const w = vizFrame.contentWindow;
+    if (w && w.__dp && w.document.getElementById('gl')) { viz = w; vizGl = w.document.getElementById('gl'); }
+  } catch (e) { /* not same-origin (e.g. opened from file://): screen stays blank */ }
+  syncSound();
+}
+const vizEval = code => { try { return viz ? viz.eval(code) : undefined; } catch (e) { return undefined; } };
+const source = () => vizEval('sourceKind') || 'none';
+const media = () => vizEval('media');
+// a gesture here also unlocks the iframe's AudioContext if the browser left it suspended
+const unlock = () => vizEval('ac && ac.state === "suspended" && ac.resume()');
 
+document.querySelectorAll('input[name=bg]').forEach(r => r.addEventListener('change', () => { viz && viz.__dp.setBg(+r.value); }));
+document.querySelectorAll('input[name=dither]').forEach(r => r.addEventListener('change', () => { if (viz) { viz.__dp.S.dither = r.value; viz.syncPanel(); } }));
+
+const playBtn = $('playBtn'), status = t => { $('status').textContent = t; };
+let trackName = '';
+$('demoBtn').addEventListener('click', () => { if (!viz) return; source() === 'demo' ? viz.stopSources() : viz.startDemo(); syncSound(); });
+$('micBtn').addEventListener('click', async () => { if (!viz) return; if (source() === 'mic') viz.stopSources(); else await viz.startMic(); syncSound(); });
 $('fileIn').addEventListener('change', e => {
-  const f = e.target.files[0];
-  if (!f) return;
-  if (!actx) {
-    actx = new (window.AudioContext || window.webkitAudioContext)();
-    audioEl = new Audio(); audioEl.loop = true; audioEl.crossOrigin = 'anonymous';
-    analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.smoothingTimeConstant = 0.6;
-    freq = new Uint8Array(analyser.frequencyBinCount);
-    actx.createMediaElementSource(audioEl).connect(analyser);
-    analyser.connect(actx.destination);
-    audioEl.addEventListener('play', () => { playBtn.textContent = 'Pause'; status('Playing · ' + audioEl.dataset.name); });
-    audioEl.addEventListener('pause', () => { playBtn.textContent = 'Play'; status('Paused · ' + audioEl.dataset.name); });
-  }
-  if (audioEl.src) URL.revokeObjectURL(audioEl.src);
-  audioEl.src = URL.createObjectURL(f); audioEl.dataset.name = f.name;
-  fileMode = true; playBtn.disabled = false;
-  actx.resume().then(() => audioEl.play()).catch(() => status('Loaded · ' + f.name + ' (press Play)'));
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f || !viz) return;
+  trackName = f.name; viz.playFile(f); unlock();
+  const m = media(); if (m) { m.onplay = m.onpause = syncSound; }
+  syncSound();
 });
-playBtn.addEventListener('click', () => {
-  if (!audioEl) return;
-  actx.resume();
-  if (audioEl.paused) audioEl.play().catch(err => status('Could not play: ' + err.message)); else audioEl.pause();
+playBtn.addEventListener('click', () => { const m = media(); if (!m) return; unlock(); m.paused ? m.play().catch(err => status('Could not play: ' + err.message)) : m.pause(); });
+// with no source yet, a click (not a drag) on the scene starts the built-in demo track
+let downAt = null;
+cv.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY }; unlock(); });
+cv.addEventListener('pointerup', e => {
+  if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 6 && viz && source() === 'none') { viz.startDemo(); syncSound(); }
+  downAt = null;
 });
+addEventListener('keydown', unlock);
 
-const ease = (v, target, att = 0.5, rel = 0.08) => v + (target - v) * (target > v ? att : rel);
-function updateAudio(t) {
-  let b, m, h, raw = new Float32Array(24);
-  beatFlag = false;
-  if (fileMode && audioEl && !audioEl.paused) {
-    analyser.getByteFrequencyData(freq);
-    const avg = (a, z) => { let s = 0; for (let i = a; i < z; i++) s += freq[i]; return s / ((z - a) * 255); };
-    b = Math.min(1, avg(1, 4) * 1.15); m = Math.min(1, avg(4, 32) * 1.4); h = Math.min(1, avg(32, 160) * 2.2);
-    for (let i = 0; i < 24; i++) {
-      const lo = Math.floor(Math.pow(200, i / 24)), hi = Math.max(lo + 1, Math.floor(Math.pow(200, (i + 1) / 24)));
-      raw[i] = Math.min(1, avg(lo, hi) * (1 + i / 24));
-    }
-    bassAvg += (b - bassAvg) * 0.02;
-    if (b > bassAvg * 1.3 && b > 0.32 && t - lastBeat > 0.28) { beatFlag = true; lastBeat = t; }
-  } else {                                        // simulated 124 BPM
-    const P = 60 / 124, ph = (t % P) / P, idx = Math.floor(t / P);
-    if (idx !== simBeatIdx) { simBeatIdx = idx; beatFlag = true; }
-    const snare = idx % 2 ? Math.exp(-ph * 7) : 0;
-    b = 0.12 + 0.88 * Math.exp(-ph * 5.5);
-    m = 0.3 + 0.18 * Math.sin(t * 1.7) + 0.4 * snare;
-    h = 0.22 + 0.55 * Math.exp(-((t * 2 / P) % 1) * 9) + 0.1 * Math.sin(t * 5.3);
-    for (let i = 0; i < 24; i++) {
-      const n = 0.75 + 0.25 * Math.sin(t * (3 + i * 0.37) + i * 1.9);
-      raw[i] = Math.min(1, (i < 6 ? b * (1 - i / 9) : i < 15 ? m * 1.1 : h * (1.15 - (i - 15) / 14)) * n);
-    }
-  }
-  L.bass = ease(L.bass, b, 0.55, 0.09); L.mid = ease(L.mid, m, 0.4, 0.07); L.high = ease(L.high, h, 0.6, 0.12);
-  for (let i = 0; i < 24; i++) { bands[i] = ease(bands[i], raw[i], 0.55, 0.1); peaks[i] = Math.max(peaks[i] - 0.008, bands[i]); }
+function syncSound() {
+  const k = viz ? source() : 'none', m = k === 'file' ? media() : null;
+  $('demoBtn').setAttribute('aria-pressed', k === 'demo');
+  $('micBtn').setAttribute('aria-pressed', k === 'mic');
+  playBtn.disabled = !m; playBtn.textContent = m && !m.paused ? 'Pause' : 'Play';
+  const bpm = viz && viz.__dp.F.active ? ' · ' + Math.round(viz.__dp.bpm) + ' bpm' : '';
+  status(!viz ? 'Visualizer unavailable (serve over http)'
+    : k === 'demo' ? 'Demo track' + bpm
+    : k === 'mic' ? 'Listening to the mic' + bpm
+    : k === 'file' ? (m && m.paused ? 'Paused · ' : 'Playing · ') + trackName + bpm
+    : 'Idle · click the scene to play the demo');
 }
-
-/* ---------- screen visualizer ---------- */
-const archW = y => y >= 130 ? 128 : 128 * Math.sqrt(Math.max(0, (y - 18) / 112));
-function arch(c, inset = 0, lw = 2) {
-  c.lineWidth = lw; c.beginPath();
-  c.moveTo(-128 + inset, 304); c.lineTo(-128 + inset, 130 + inset * 0.3);
-  c.quadraticCurveTo(-128 + inset, 40 + inset, 0, 18 + inset * 1.4); c.stroke();
-}
-function mirrored(c, fn) { for (const s of [1, -1]) { c.save(); c.translate(160, 0); c.scale(s, 1); fn(); c.restore(); } }
-function drawSpiral(c, x, y, r, rot, dir) {
-  c.beginPath();
-  for (let a = 0; a <= 3 * PI; a += 0.15) { const rr = r * (1 - a / (3.4 * PI)); c.lineTo(x + rr * Math.cos(rot + dir * a), y + rr * Math.sin(rot + dir * a)); }
-  c.stroke();
-}
-function leaf(c, x, y, len, ang) {
-  c.save(); c.translate(x, y); c.rotate(ang); c.beginPath();
-  c.moveTo(0, 0); c.quadraticCurveTo(len * 0.5, -len * 0.38, len, 0); c.quadraticCurveTo(len * 0.5, len * 0.38, 0, 0);
-  c.moveTo(0, 0); c.lineTo(len * 0.8, 0); c.stroke(); c.restore();
-}
-function filigree(c, t) {
-  const { bass: b, mid: m, high: h } = L;
-  mirrored(c, () => {
-    c.globalAlpha = 1; arch(c, 0, 2.2); c.globalAlpha = 0.7; arch(c, 14 + b * 10, 1.2); c.globalAlpha = 1;
-    // vine with scrolling spirals and leaves
-    const vx = y => -62 + 16 * Math.sin(y * 0.035 + t * 0.8);
-    c.lineWidth = 1.6; c.beginPath();
-    for (let y = 300; y >= 70; y -= 6) c.lineTo(vx(y), y);
-    c.stroke();
-    const sp = 58, off = (t * 16) % sp;
-    for (let i = 0; i < 5; i++) {
-      const y = 296 - i * sp + off - sp * 0.5;
-      if (y < 80 || y > 296) continue;
-      c.globalAlpha = Math.min(1, (y - 80) / 30, (296 - y) / 30);
-      const side = i % 2 ? 1 : -1, r = 9 + m * 13;
-      c.lineWidth = 1.4;
-      drawSpiral(c, vx(y) + side * (r + 3), y, r, t * 1.4 * side + i, side);
-      leaf(c, vx(y + sp / 2), y + sp / 2, 9 + h * 16, (side > 0 ? -PI * 0.85 : -PI * 0.15) + Math.sin(t * 2 + i) * 0.25);
-    }
-    c.globalAlpha = 1;
-    // centre stem growing with mids, bud with bass
-    const top = 300 - (110 + m * 120);
-    c.lineWidth = 1.8; c.beginPath(); c.moveTo(0, 304); c.lineTo(0, top); c.stroke();
-    for (let k = 0; k < 3; k++) { const y = 290 - k * 40; if (y > top + 10) leaf(c, 0, y, 10 + h * 12 + k * 2, -PI * 0.8 + Math.sin(t * 1.5 + k) * 0.15); }
-    c.beginPath(); c.arc(0, top - 6, 3 + b * 7, 0, TAU); c.stroke();
-  });
-}
-function spectrum(c) {
-  mirrored(c, () => arch(c, 0, 2));
-  c.fillStyle = '#fff';
-  for (let i = 0; i < 24; i++) {
-    const y = 292 - i * 10.4, maxW = archW(y - 4) - 12, w = Math.max(1.5, maxW * bands[i]);
-    c.globalAlpha = 0.55 + 0.45 * bands[i];
-    c.fillRect(160 - w, y - 3.5, w * 2, 6);
-    const pw = maxW * peaks[i];
-    c.globalAlpha = 0.8; c.fillRect(160 - pw - 2, y - 3.5, 2, 6); c.fillRect(160 + pw, y - 3.5, 2, 6);
-  }
-  c.globalAlpha = 1;
-}
-const rings = [];
-function ringsViz(c, t) {
-  const { bass: b, mid: m } = L;
-  if (beatFlag) rings.push({ r: 18 + b * 10 });
-  c.save(); c.translate(160, 160);
-  for (let i = rings.length - 1; i >= 0; i--) {
-    const R = rings[i]; R.r += 2.2 + R.r * 0.012;
-    if (R.r > 165) { rings.splice(i, 1); continue; }
-    c.globalAlpha = 1 - R.r / 165; c.lineWidth = 2 - R.r / 120;
-    c.beginPath(); c.arc(0, 0, R.r, 0, TAU); c.stroke();
-  }
-  c.globalAlpha = 0.5; c.lineWidth = 1; c.beginPath(); c.arc(0, 0, 140, 0, TAU); c.stroke();
-  c.globalAlpha = 1; c.lineWidth = 1.6;
-  for (let i = 0; i < 8; i++) {
-    c.save(); c.rotate(t * 0.5 + i * PI / 4);
-    c.beginPath(); c.ellipse(0, -(34 + m * 26), 8 + m * 6, 22 + m * 18, 0, 0, TAU); c.stroke();
-    c.restore();
-  }
-  const s = 12 + b * 20;
-  c.rotate(t * -0.3);
-  c.lineWidth = 2; c.strokeRect(-s / 2, -s / 2, s, s);
-  c.rotate(PI / 4); c.globalAlpha = 0.6; c.strokeRect(-s * 0.35, -s * 0.35, s * 0.7, s * 0.7);
-  c.restore(); c.globalAlpha = 1;
-}
-const sparkles = Array.from({ length: 28 }, () => ({ x: 20 + Math.random() * 280, y: 20 + Math.random() * 280, p: Math.random() * TAU, s: 2 + Math.random() * 4 }));
-function drawSparkles(c, t) {
-  const h = L.high;
-  c.lineWidth = 1;
-  for (const s of sparkles) {
-    const a = h * Math.pow(0.5 + 0.5 * Math.sin(t * s.s + s.p), 4);
-    if (a < 0.03) continue;
-    const r = 1.5 + h * 5 * a;
-    c.globalAlpha = Math.min(1, a * 1.4);
-    c.beginPath(); c.moveTo(s.x - r, s.y); c.lineTo(s.x + r, s.y); c.moveTo(s.x, s.y - r); c.lineTo(s.x, s.y + r); c.stroke();
-  }
-  c.globalAlpha = 1;
-}
-function drawScreen(t) {
-  const c = sx;
-  c.globalAlpha = 1; c.shadowBlur = 0;
-  c.fillStyle = '#000'; c.fillRect(0, 0, 320, 320);
-  c.strokeStyle = '#fff'; c.lineCap = 'round'; c.lineJoin = 'round';
-  c.shadowColor = 'rgba(255,255,255,0.9)'; c.shadowBlur = 3 + L.bass * 16;
-  if (pattern === 'spectrum') spectrum(c); else if (pattern === 'rings') ringsViz(c, t); else filigree(c, t);
-  drawSparkles(c, t);
-  screenTex.needsUpdate = true;
-}
+setInterval(() => { if (!panel.hidden) syncSound(); }, 500);
+vizFrame.addEventListener('load', vizReady);
+if (vizFrame.contentDocument && vizFrame.contentDocument.readyState === 'complete' && vizFrame.contentWindow.__dp) vizReady();
 
 /* ---------- loop ---------- */
-const clock = new THREE.Clock();
+const ease = (v, target, att, rel) => v + (target - v) * (target > v ? att : rel);
+const clock = new THREE.Clock(), WHITE = new THREE.Color(1, 1, 1);
 let swingT = 0;
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-  updateAudio(t);
-  drawScreen(t);
-  for (const pl of screenLights) pl.intensity = 0.15 + L.bass * 1.4;
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (vizGl && vizGl.width) { sx.drawImage(vizGl, 0, 0, 640, 640); screenTex.needsUpdate = true; }
+  if (viz) {                             // screen glow follows the visualizer's loudness, kicks and ink colour
+    const F = viz.__dp.F, ink = viz.__dp.ink;
+    for (const pl of screenLights) { pl.intensity = 0.15 + F.env * 0.6 + F.pulse * 1.2; pl.color.setRGB(ink[0] / 255, ink[1] / 255, ink[2] / 255).lerp(WHITE, 0.5); }
+  }
   const amp = swing ? 1 : 0;
   swingT += dt * amp;
   const s = swingT;
