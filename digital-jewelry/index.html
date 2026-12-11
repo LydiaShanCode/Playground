@@ -139,8 +139,8 @@ const metal = new THREE.MeshStandardMaterial({ color: METALS.silver, metalness: 
 const gold = new THREE.MeshStandardMaterial({ color: METALS.gold, metalness: 1, roughness: 0.25 });
 const cord = new THREE.MeshStandardMaterial({ color: 0x3f0812, roughness: 0.78, metalness: 0 });
 // white translucent 3D print (frosted PETG / resin look): see-through enough to glimpse the parts inside
-const caseMat = new THREE.MeshPhysicalMaterial({ color: 0xf8f6f1, metalness: 0, roughness: 0.55, transparent: true, opacity: 0.62,
-  clearcoat: 0.25, clearcoatRoughness: 0.5, depthWrite: false });
+const caseMat = new THREE.MeshPhysicalMaterial({ color: 0xf2f5f8, metalness: 0, roughness: 0.45, transparent: true, opacity: 0.86,
+  clearcoat: 0.4, clearcoatRoughness: 0.35, depthWrite: false });
 const layerTex = (() => {               // 0.2 mm print layers, as a bump map on the walls
   const c = document.createElement('canvas'); c.width = 4; c.height = 8;
   const x = c.getContext('2d'); for (let i = 0; i < 8; i++) { x.fillStyle = `rgb(${[255, 230, 170, 120, 110, 140, 200, 245][i]},0,0)`; x.fillRect(0, i, 4, 1); }
@@ -225,7 +225,7 @@ const pcbMat = new THREE.MeshPhysicalMaterial({ color: 0x1240b0, roughness: 0.32
 const fr4Mat = new THREE.MeshStandardMaterial({ color: 0xcfc8a4, roughness: 0.7 });
 const tinMat = new THREE.MeshStandardMaterial({ color: 0xe4e6ea, metalness: 1, roughness: 0.18 });
 const polMat = new THREE.MeshStandardMaterial({ color: 0x0b0910, roughness: 0.3, metalness: 0, envMapIntensity: 0.25 });
-const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xcfe3e2, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.25, clearcoat: 1, depthWrite: false });
+const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xcfe3e2, roughness: 0.2, metalness: 0, transparent: true, opacity: 0.25, clearcoat: 1, clearcoatRoughness: 0.2, depthWrite: false });
 const tapeMat = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.55 });
 const fpcMat = new THREE.MeshStandardMaterial({ color: 0xc8761c, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide });
 const itoMat = new THREE.MeshStandardMaterial({ color: 0x7d838c, metalness: 0.7, roughness: 0.4 });
@@ -233,8 +233,8 @@ const smdMat = new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.5 
 const capMat = new THREE.MeshStandardMaterial({ color: 0x9a7f5c, roughness: 0.55 });
 [pcbMat, fr4Mat, tinMat, polMat, glassMat, tapeMat, fpcMat, itoMat, smdMat, capMat].forEach(m => m.color.convertSRGBToLinear());
 // glossy reflection over the pixels that only adds light, so unlit pixels stay black
-const coverMat = new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.04, clearcoat: 1, transparent: true, depthWrite: false,
-  blending: THREE.AdditiveBlending, envMapIntensity: 0.45 });
+const coverMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.32, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, envMapIntensity: 0.18 });
 const PCB_COLORS = { blue: 0x1240b0, black: 0x141416 };
 
 function rrect(sh, cx, cy, hw, hh, r) {
