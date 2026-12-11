@@ -3,6 +3,7 @@
 Static experiments, no build step.
 
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
+- `digital-jewelry/` — Digital jewelry: 3D mock-up of a wearable music visualizer (wire-wrapped pendant, norigae bag charm). Ctrl/Cmd+V or long-press opens the properties panel.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 
 ## Run locally
