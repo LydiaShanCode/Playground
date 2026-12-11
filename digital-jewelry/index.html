@@ -138,8 +138,15 @@ const METALS = { silver: 0xdcdde2, gold: 0xd9b46c };
 const metal = new THREE.MeshStandardMaterial({ color: METALS.silver, metalness: 1, roughness: 0.22 });
 const gold = new THREE.MeshStandardMaterial({ color: METALS.gold, metalness: 1, roughness: 0.25 });
 const cord = new THREE.MeshStandardMaterial({ color: 0x3f0812, roughness: 0.78, metalness: 0 });
-const caseMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.06, transparent: true, opacity: 0.3,
-  clearcoat: 1, clearcoatRoughness: 0.04, depthWrite: false, envMapIntensity: 1.0 });
+// white translucent 3D print (frosted PETG / resin look): see-through enough to glimpse the parts inside
+const caseMat = new THREE.MeshPhysicalMaterial({ color: 0xf8f6f1, metalness: 0, roughness: 0.55, transparent: true, opacity: 0.62,
+  clearcoat: 0.25, clearcoatRoughness: 0.5, depthWrite: false });
+const layerTex = (() => {               // 0.2 mm print layers, as a bump map on the walls
+  const c = document.createElement('canvas'); c.width = 4; c.height = 8;
+  const x = c.getContext('2d'); for (let i = 0; i < 8; i++) { x.fillStyle = `rgb(${[255, 230, 170, 120, 110, 140, 200, 245][i]},0,0)`; x.fillRect(0, i, 4, 1); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, (1.3 / 27.3) ** -1 / 0.2 / 1); return t;
+})();
+const caseWallMat = caseMat.clone(); caseWallMat.bumpMap = layerTex; caseWallMat.bumpScale = 0.0012;
 // hex values are sRGB; r128 treats material colours as linear, so convert
 [metal, gold, cord].forEach(m => m.color.convertSRGBToLinear());
 
@@ -259,16 +266,15 @@ function makeOledModule() {
   }
   const silk = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), new THREE.MeshStandardMaterial({ map: silkTex, transparent: true, roughness: 0.6, depthWrite: false }));
   silk.position.z = zPF + 0.0006; g.add(silk);
-  // 4-pin header: solder joints + pin stubs on the front, black plastic body on the back
+  // header pins trimmed short (no plastic body): solder joints on the front, wires soldered on the back
   const pinGeo = new THREE.BoxGeometry(mm(0.64), mm(0.64), 1), solder = new THREE.CylinderGeometry(mm(0.55), mm(1.05), mm(0.9), 20);
   solder.rotateX(PI / 2);
   const pinY = mm(13.65 - 2.6);
   for (let i = 0; i < 4; i++) {
     const x = mm((i - 1.5) * 2.54);
-    const pin = new THREE.Mesh(pinGeo, tinMat); pin.scale.z = mm(1.5 + 0.2 + 2.5 + 0.6); pin.position.set(x, pinY, mm((1.4 + 1.5 + -0.2 - 3.3) / 2)); g.add(pin);
+    const pin = new THREE.Mesh(pinGeo, tinMat); pin.scale.z = mm(3.7); pin.position.set(x, pinY, mm(1.05)); g.add(pin);
     const sj = new THREE.Mesh(solder, tinMat); sj.position.set(x, pinY, zPF + mm(0.45)); g.add(sj);
   }
-  const hdr = new THREE.Mesh(new THREE.BoxGeometry(mm(10.16), mm(2.54), mm(2.5)), tapeMat); hdr.position.set(0, pinY, zPB - mm(1.25)); g.add(hdr);
   // a few SMD parts on the back (regulator, resistors, caps)
   [[-6, 4, 2.9, 1.6, 1.1, smdMat], [5, 3, 1.6, 0.8, 0.5, smdMat], [5, 1, 1.6, 0.8, 0.5, smdMat], [-5, -2, 1.6, 0.8, 0.8, capMat],
    [-2, -2, 1.6, 0.8, 0.8, capMat], [2, -4, 2, 1.25, 0.9, capMat], [6, -6, 1, 0.5, 0.35, smdMat]].forEach(([x, y, w, h, d, m]) => {
@@ -296,21 +302,66 @@ function makeOledModule() {
   return g;
 }
 
+/* ---------- behind the OLED: LiPo, XIAO ESP32-C3/S3, slide switch, wiring (mm, same z as the module) ---------- */
+const xiaoMat = new THREE.MeshPhysicalMaterial({ color: 0x1b1c1f, roughness: 0.35, clearcoat: 0.5 });
+const goldMat = new THREE.MeshStandardMaterial({ color: 0xd8b25c, metalness: 1, roughness: 0.3 });
+const shieldMat = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: 1, roughness: 0.28 });
+const pouchMat = new THREE.MeshStandardMaterial({ color: 0xb9bcc2, metalness: 0.75, roughness: 0.38 });
+const kaptonMat = new THREE.MeshStandardMaterial({ color: 0xe0a32c, roughness: 0.4 });
+const holeMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.8 });
+const wireMats = [0x1a1a1a, 0xd8312b, 0xf2c230, 0x2f6fe0].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 }));
+[xiaoMat, goldMat, shieldMat, pouchMat, kaptonMat, ...wireMats].forEach(m => m.color.convertSRGBToLinear());
+const BOX = (g, w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(mm(w), mm(h), mm(d)), m); b.position.set(mm(x), mm(y), mm(z)); g.add(b); return b; };
+const wire = (g, pts, m, r = 0.22) => g.add(tube(pts.map(p => new V3(mm(p[0]), mm(p[1]), mm(p[2]))), mm(r), m, 40));
+
+function makeInternals() {
+  const g = new THREE.Group();
+  // 402025 LiPo (4 × 20 × 25 mm, ~150 mAh) right behind the OLED's PCB
+  BOX(g, 25, 20, 4, pouchMat, 0, -1, -2.6);
+  BOX(g, 18, 8, 0.1, kaptonMat, -1, -1, -4.65);
+  BOX(g, 4, 6, 1.2, kaptonMat, 12.5, 6.5, -2.6);                     // protection-circuit fold
+  // XIAO ESP32 (21 × 17.8 mm), components facing the back cover, USB-C out through the left wall
+  const xz = -5.5;                                                    // PCB centre
+  BOX(g, 21, 17.8, 1, xiaoMat, -3, 0, xz);
+  BOX(g, 12, 11, 2.2, shieldMat, 0.5, 0, xz - 1.6);                   // RF shield over the ESP32
+  for (let i = 0; i < 7; i++) for (const sy of [-1, 1]) BOX(g, 1.4, 1.2, 1.05, goldMat, -12 + i * 2.54 + 1.0, sy * 8.4, xz);
+  BOX(g, 1.6, 1.2, 0.8, shieldMat, -9.5, 4.5, xz - 0.9); BOX(g, 1.6, 1.2, 0.8, shieldMat, -9.5, -4.5, xz - 0.9);   // BOOT / RESET
+  const usb = BOX(g, 7.4, 8.9, 3.2, shieldMat, -11.6, 0, xz - 2.1);   // USB-C receptacle, reaching the wall opening
+  BOX(g, 0.3, 6.8, 1.3, holeMat, -15.2, 0, xz - 2.1);                 // its mouth, flush with the outside of the wall
+  // mini slide switch on the battery's + lead, knob through the right wall
+  BOX(g, 3, 6.7, 2.6, xiaoMat, 12.6, 8.8, -7.2);
+  BOX(g, 1.6, 1.6, 1.4, shieldMat, 14.9, 9.3, -7.2);
+  // wiring: OLED GND / VCC / SCL / SDA pads → XIAO pins; battery → switch → XIAO BAT pads
+  const padY = 13.65 - 2.6;
+  [-3.81, -1.27, 1.27, 3.81].forEach((x, i) => wire(g, [[x, padY, -0.8], [x, padY - 0.6, -2.2], [x * 1.3 - 4, 9.6, -4.4], [-12 + (i + 2) * 2.54 + 1, 8.6, -5.0]], wireMats[i]));
+  wire(g, [[12.5, 4, -1.6], [13.6, 6, -3.5], [13.2, 6.2, -6.4], [12.4, 6.6, -7.2]], wireMats[1]);   // + → switch
+  wire(g, [[11.6, 11.4, -7.2], [8, 10.2, -4.9], [2, 3, -4.9], [-3, 1, -4.95]], wireMats[1]);        // switch → BAT+
+  wire(g, [[12.5, 2.8, -3.2], [11, 0, -4.85], [2, -1.5, -4.9], [-3, -1.5, -4.95]], wireMats[0]);     // − → BAT−
+  return g;
+}
+
 /* ---------- shared wrapped case ---------- */
-const CZ = 0.18;                      // case half-depth (glass front 0.148, header body behind the PCB)
+// stack, front to back (mm): bezel 4.4→3.2, OLED glass 3.1 … PCB −0.2, LiPo −0.6→−4.6, XIAO −5→−9.2, back cover −9.6→−10.8
+const STACK_SHIFT = mm(3.2);           // centres that 15.2 mm stack on z = 0
+const CZ = mm(7.6);                    // case half-depth
 const RZ = CZ - 0.02, FZ = CZ + 0.015; // rim wire depth, decorative wires in front / behind
 
 function makeWrappedCase() {
   const g = new THREE.Group();
-  g.add(makeOledModule());
-  // clear printed case: rounded-square frame with a window over the glass, plus a thin back plate
-  const frame = rrect(new THREE.Shape(), 0, 0, 0.73, 0.73, 0.16);
-  frame.holes.push(rrect(new THREE.Path(), 0, -0.1075, 0.625, 0.4925, 0.04));
-  const cg = new THREE.ExtrudeGeometry(frame, { depth: CZ * 2 - 0.06, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 4, curveSegments: 16 });
-  cg.translate(0, 0, -CZ + 0.03);
-  const bg = new THREE.ExtrudeGeometry(rrect(new THREE.Shape(), 0, 0, 0.73, 0.73, 0.16), { depth: 0.02, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.03, bevelSegments: 2, curveSegments: 16 });
-  bg.translate(0, 0, -CZ + 0.008);
-  [cg, bg].forEach(geo => { const m = new THREE.Mesh(geo, caseMat); m.renderOrder = 2; g.add(m); });
+  const inside = new THREE.Group(); inside.position.z = STACK_SHIFT;
+  inside.add(makeOledModule(), makeInternals()); g.add(inside);
+  // white translucent printed case: bezel with a window (its lip holds the glass), walls, back cover
+  const O = 0.73, OR = 0.16, I = mm(14.0), IR = mm(2), bv = mm(0.5);
+  const z = v => mm(v) + STACK_SHIFT;
+  const bez = rrect(new THREE.Shape(), 0, 0, O - bv, O - bv, OR - bv);
+  bez.holes.push(rrect(new THREE.Path(), 0, -0.12, 0.62 + bv, 0.48 + bv, 0.035 + bv));
+  const bg1 = new THREE.ExtrudeGeometry(bez, { depth: mm(1.2) - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 3, curveSegments: 16 });
+  bg1.translate(0, 0, z(3.2) + bv);
+  const wall = rrect(new THREE.Shape(), 0, 0, O, O, OR); wall.holes.push(rrect(new THREE.Path(), 0, 0, I, I, IR));
+  const wg = new THREE.ExtrudeGeometry(wall, { depth: mm(12.8), bevelEnabled: false, curveSegments: 16 }); wg.translate(0, 0, z(-9.6));
+  const bg2 = new THREE.ExtrudeGeometry(rrect(new THREE.Shape(), 0, 0, O - bv, O - bv, OR - bv), { depth: mm(1.2) - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 3, curveSegments: 16 });
+  bg2.translate(0, 0, z(-10.8) + bv);
+  [[bg1, caseMat], [wg, [caseMat, caseWallMat]], [bg2, caseMat]].forEach(([geo, m]) => { const o = new THREE.Mesh(geo, m); o.renderOrder = 2; g.add(o); });
 
   // rim wires, front and back; their ends rise and pinch together to meet at the twist
   const rp = rimPath(H, 0.22, 0.1, 140);
@@ -322,8 +373,9 @@ function makeWrappedCase() {
   }
   // coil wraps binding the two rims (left, right, bottom with a gap for the jump ring)
   const Z = new V3(0, 0, 1), cb = RZ + 0.03;
-  g.add(coil(new V3(-H, -0.3, 0), new V3(-H, 0.3, 0), new V3(-1, 0, 0), Z, 0.032, cb, 13, 0.011));
-  g.add(coil(new V3(H, -0.3, 0), new V3(H, 0.3, 0), new V3(1, 0, 0), Z, 0.032, cb, 13, 0.011));
+  g.add(coil(new V3(-H, -0.52, 0), new V3(-H, -0.26, 0), new V3(-1, 0, 0), Z, 0.032, cb, 6, 0.011));   // gap for USB-C
+  g.add(coil(new V3(-H, 0.26, 0), new V3(-H, 0.5, 0), new V3(-1, 0, 0), Z, 0.032, cb, 6, 0.011));
+  g.add(coil(new V3(H, -0.36, 0), new V3(H, 0.28, 0), new V3(1, 0, 0), Z, 0.032, cb, 14, 0.011));      // switch sits above
   g.add(coil(new V3(-0.46, -H, 0), new V3(-0.18, -H, 0), new V3(0, -1, 0), Z, 0.032, cb, 6, 0.011));
   g.add(coil(new V3(0.18, -H, 0), new V3(0.46, -H, 0), new V3(0, -1, 0), Z, 0.032, cb, 6, 0.011));
 
@@ -361,7 +413,7 @@ function makeWrappedCase() {
   g.add(coil(new V3(0, TW1 - 0.07, 0), new V3(0, TW1 - 0.005, 0), X, Z, 0.045, 0.045, 3.5, 0.01));
 
   // small light in front of the screen, driven by bass
-  const pl = new THREE.PointLight(0xd8ecff, 0.3, 2.6, 2); pl.position.set(0, 0, 0.55); g.add(pl);
+  const pl = new THREE.PointLight(0xd8ecff, 0.3, 2.6, 2); pl.position.set(0, 0, 0.75); g.add(pl);
   screenLights.push(pl);
   return g;
 }
