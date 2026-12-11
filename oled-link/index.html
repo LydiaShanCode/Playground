@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ebe5dd">
+<title>OLED Link</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#ebe5dd;color:#2a2622;font:15px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif}
+main{max-width:520px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 18px 32px}
+h1{font-size:22px;margin:4px 0 2px}
+.sub{color:#7d736a;margin:0 0 18px;font-size:14px}
+.oled{background:#0b0a0f;border-radius:12px;padding:14px;box-shadow:0 8px 30px rgba(60,40,20,.18)}
+#preview{display:block;width:100%;aspect-ratio:2/1;image-rendering:pixelated;image-rendering:crisp-edges}
+.steps{display:grid;gap:10px;margin-top:18px}
+button{font:inherit;font-weight:600;border:0;border-radius:14px;padding:15px 16px;text-align:left;cursor:pointer;background:#fff;color:inherit;box-shadow:0 1px 3px rgba(60,40,20,.12);display:flex;justify-content:space-between;align-items:center;gap:10px}
+button small{font-weight:400;color:#8b8178}
+button.on{background:#2a2622;color:#fff}
+button.on small{color:#cfc6bd}
+button:disabled{opacity:.45}
+.row{display:flex;gap:10px}
+.row button{flex:1;justify-content:center;padding:11px;font-weight:500}
+#status{margin-top:14px;font-size:13px;color:#7d736a;min-height:1.4em}
+#warn{margin-top:12px;font-size:13px;background:#fff6e0;border-radius:10px;padding:10px 12px}
+#warn[hidden]{display:none}
+iframe{position:fixed;left:0;top:0;width:128px;height:64px;border:0;opacity:0;pointer-events:none;z-index:-1}
+</style>
+</head>
+<body>
+<main>
+  <h1>OLED Link</h1>
+  <p class="sub">Your phone listens and runs the visualizer; the ESP32's 128×64 OLED shows it over Bluetooth.</p>
+  <div class="oled"><canvas id="preview" width="128" height="64" aria-label="OLED preview"></canvas></div>
+  <div class="steps">
+    <button id="micBtn" type="button">1 · Listen with this phone <small>mic</small></button>
+    <button id="bleBtn" type="button">2 · Connect to the ESP32 <small>Bluetooth</small></button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button id="demoBtn" type="button">Demo track</button>
+    <button id="invBtn" type="button">Invert</button>
+  </div>
+  <div id="warn" hidden></div>
+  <div id="status">Not connected</div>
+</main>
+<!-- the visualizer (dither-audio) on a 128×64 grid: one cell per OLED pixel -->
+<iframe id="viz" src="../dither-audio/index.html" title="Visualizer" allow="microphone; autoplay; screen-wake-lock" tabindex="-1" aria-hidden="true"></iframe>
+<script>
+{
+const $ = id => document.getElementById(id);
+// must match the ESP32 sketch
+const SERVICE = '6e0a0001-7b3c-4c1e-9a43-0f1e5d1a0b01';
+const FRAME_CH = '6e0a0002-7b3c-4c1e-9a43-0f1e5d1a0b01';
+const W = 128, H = 64, BYTES = W * H / 8;      // 1 bit per pixel, row-major, MSB = leftmost (Adafruit drawBitmap layout)
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
+
+const status = t => { $('status').textContent = t; };
+const warn = t => { $('warn').hidden = !t; $('warn').textContent = t || ''; };
+if (!navigator.bluetooth) warn(/iPhone|iPad/.test(navigator.userAgent)
+  ? 'Safari can’t use Bluetooth. Open this page in the free Bluefy app instead.'
+  : 'This browser can’t use Bluetooth. Use Chrome on Android (or desktop Chrome).');
+
+/* ---------- visualizer ---------- */
+const frame = $('viz');
+let viz = null;
+function vizReady() {
+  try { const w = frame.contentWindow; if (w && w.__dp) { viz = w; w.__dp.S.cell = 1; w.resize(); } } catch (e) {}
+  syncButtons();
+}
+const src = () => { try { return viz ? viz.eval('sourceKind') : 'none'; } catch (e) { return 'none'; } };
+let wakeLock = null;
+const keepAwake = async () => { try { if (!wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.onrelease = () => { wakeLock = null; }; } } catch (e) {} };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && src() !== 'none') keepAwake(); });
+
+$('micBtn').onclick = async () => {
+  if (!viz) return;
+  if (src() === 'mic') viz.stopSources(); else { await viz.startMic(); keepAwake(); if (src() !== 'mic') warn('Microphone blocked: allow mic access for this site, then try again.'); else warn(''); }
+  syncButtons();
+};
+$('demoBtn').onclick = () => { if (!viz) return; src() === 'demo' ? viz.stopSources() : (viz.startDemo(), keepAwake()); syncButtons(); };
+let invert = false;
+$('invBtn').onclick = () => { invert = !invert; syncButtons(); };
+
+/* ---------- frame: visualizer dot levels → 1-bit pixels ---------- */
+const bits = new Uint8Array(BYTES), last = new Uint8Array(BYTES);
+const pctx = $('preview').getContext('2d'), pimg = pctx.createImageData(W, H);
+function buildFrame() {
+  bits.fill(0);
+  let lv = null;
+  try { if (viz && viz.eval('W') === W && viz.eval('H') === H) lv = viz.eval('texData'); } catch (e) {}
+  const d = pimg.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const l = lv ? lv[(y * W + x) * 2] / 85 : 0;
+    const on = (l / 3 > BAYER4[(y & 3) * 4 + (x & 3)]) !== invert;
+    if (on) bits[(y * W + x) >> 3] |= 0x80 >> (x & 7);
+    const k = (y * W + x) * 4, v = on ? 235 : 10;
+    d[k] = v; d[k + 1] = v; d[k + 2] = on ? 255 : 14; d[k + 3] = 255;
+  }
+  pctx.putImageData(pimg, 0, 0);
+}
+
+/* ---------- Bluetooth ---------- */
+let dev = null, ch = null, sending = false, chunk = 244, sent = 0, fpsT = performance.now(), fps = 0;
+$('bleBtn').onclick = async () => {
+  if (!navigator.bluetooth) return;
+  if (dev && dev.gatt.connected) { dev.gatt.disconnect(); return; }
+  try {
+    status('Choose “OLED-Link” in the list…');
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }, { namePrefix: 'OLED-Link' }], optionalServices: [SERVICE] });
+    dev.addEventListener('gattserverdisconnected', () => { ch = null; status('Disconnected'); syncButtons(); });
+    status('Connecting…');
+    const gatt = await dev.gatt.connect();
+    ch = await (await gatt.getPrimaryService(SERVICE)).getCharacteristic(FRAME_CH);
+    last.fill(255); chunk = 244;
+    status('Connected to ' + (dev.name || 'ESP32'));
+  } catch (e) { status(e.name === 'NotFoundError' ? 'No device chosen' : 'Bluetooth: ' + e.message); }
+  syncButtons();
+};
+// one frame = BYTES bytes, sent as chunks of [offset low, offset high, ...data]
+async function sendFrame() {
+  if (!ch || sending) return;
+  let same = true; for (let i = 0; i < BYTES; i++) if (bits[i] !== last[i]) { same = false; break; }
+  if (same) return;
+  sending = true; last.set(bits);
+  try {
+    for (let off = 0; off < BYTES;) {
+      const n = Math.min(chunk, BYTES - off), pkt = new Uint8Array(n + 2);
+      pkt[0] = off & 255; pkt[1] = off >> 8; pkt.set(bits.subarray(off, off + n), 2);
+      try { await (ch.writeValueWithoutResponse ? ch.writeValueWithoutResponse(pkt) : ch.writeValue(pkt)); off += n; }
+      catch (e) {                                                // packet too big for this link: shrink and retry
+        if (chunk > 18 && ch) { chunk = Math.max(18, chunk >> 1); continue; }
+        throw e;
+      }
+    }
+    sent++;
+  } catch (e) { last.fill(255); }
+  sending = false;
+}
+
+function syncButtons() {
+  const k = src(), con = !!(dev && dev.gatt && dev.gatt.connected);
+  $('micBtn').classList.toggle('on', k === 'mic');
+  $('micBtn').firstChild.textContent = k === 'mic' ? '1 · Listening ' : '1 · Listen with this phone ';
+  $('demoBtn').classList.toggle('on', k === 'demo');
+  $('invBtn').classList.toggle('on', invert);
+  $('bleBtn').classList.toggle('on', con);
+  $('bleBtn').firstChild.textContent = con ? '2 · Connected — tap to disconnect ' : '2 · Connect to the ESP32 ';
+  $('bleBtn').disabled = !navigator.bluetooth;
+}
+
+/* ---------- loop: ~20 frames a second ---------- */
+let lastT = 0;
+function loop(t) {
+  if (t - lastT >= 50) { lastT = t; buildFrame(); sendFrame(); }
+  if (t - fpsT > 1000) {
+    fps = sent; sent = 0; fpsT = t;
+    if (ch) status('Connected to ' + (dev.name || 'ESP32') + ' · ' + fps + ' fps' + (src() === 'none' ? ' · start the mic or demo' : ''));
+  }
+  requestAnimationFrame(loop);
+}
+frame.addEventListener('load', vizReady);
+if (frame.contentDocument && frame.contentDocument.readyState === 'complete' && frame.contentWindow.__dp) vizReady();
+syncButtons();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
