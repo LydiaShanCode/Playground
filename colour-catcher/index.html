@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Colour catcher</title>
+<style>
+:root{--bg:#ebe5dd;--ink:#1d1b18;--muted:#6f6a62;--card:#f6f2ec;--line:#d9d1c6}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif}
+main{max-width:980px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) 18px 28px;display:grid;gap:18px;grid-template-columns:1fr}
+@media (min-width:820px){main{grid-template-columns:1.15fr 1fr;align-items:start;padding-top:40px}}
+h1{font-size:24px;letter-spacing:-.01em;margin:0 0 2px}
+.sub{color:var(--muted);margin:0}
+.panel{background:var(--card);border-radius:20px;padding:14px}
+.finder{position:relative;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:#24211d}
+@media (min-width:820px){.finder{aspect-ratio:4/3}}
+video,.finder img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.reticle{position:absolute;left:50%;top:50%;width:34%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
+  border:2px solid rgba(255,255,255,.9);box-shadow:0 0 0 999px rgba(0,0,0,.28);pointer-events:none}
+.finder .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#f3efe8;padding:24px}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}
+.controls{display:flex;gap:10px;align-items:center;margin-top:12px}
+button,.file{font:inherit;border:0;border-radius:999px;padding:10px 16px;background:#fff;color:var(--ink);cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.file input{display:none}
+#catchBtn{flex:1;padding:14px;font-size:17px;font-weight:650;background:var(--ink);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.charmWrap{display:grid;place-items:center;padding:18px 0 8px}
+.charm{position:relative;width:min(72vw,300px);aspect-ratio:1;border-radius:50%;padding:14px;
+  background:conic-gradient(from 210deg,#f4f4f2,#9a9ca0,#e9eae8,#8e9095,#f7f7f5,#a3a5aa,#f4f4f2);
+  box-shadow:0 14px 30px rgba(60,40,20,.22),inset 0 0 0 1px rgba(255,255,255,.6)}
+.charm canvas{width:100%;height:100%;border-radius:50%;display:block;image-rendering:pixelated;background:#000;
+  box-shadow:inset 0 0 0 2px rgba(0,0,0,.5)}
+.charm::after{content:"";position:absolute;inset:14px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(120% 80% at 30% 18%,rgba(255,255,255,.22),rgba(255,255,255,0) 45%)}
+.seg{display:flex;background:#ece6de;border-radius:12px;padding:3px;gap:2px;margin:12px 0}
+.seg label{flex:1;text-align:center;padding:7px 4px;border-radius:9px;cursor:pointer}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);font-weight:600}
+.swatches{display:flex;gap:10px;justify-content:center}
+.sw{display:grid;justify-items:center;gap:4px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.sw i{width:38px;height:38px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 0 8px}
+.history{display:flex;flex-wrap:wrap;gap:8px}
+.history button{width:34px;height:34px;padding:0;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.1)}
+.history .empty{color:var(--muted);font-size:13px}
+.note{color:var(--muted);font-size:13px;margin:12px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Colour catcher</h1>
+    <p class="sub">Point at anything, catch its colours, and the charm wears them.</p>
+    <div class="panel" style="margin-top:14px">
+      <div class="finder" id="finder">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="reticle"></div>
+        <div class="msg" id="msg">Starting the camera…</div>
+        <div class="flash" id="flash"></div>
+      </div>
+      <div class="controls">
+        <button id="catchBtn" type="button" disabled>Catch</button>
+        <label class="file">Photo<input type="file" id="fileIn" accept="image/*"></label>
+        <button id="flipBtn" type="button" aria-label="Switch camera">Flip</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="charmWrap"><div class="charm"><canvas id="charm" width="240" height="240" aria-label="Charm screen"></canvas></div></div>
+    <div class="swatches" id="swatches"></div>
+    <div class="seg" role="radiogroup" aria-label="Pattern">
+      <label><input type="radio" name="mode" value="dither" checked>Dither</label>
+      <label><input type="radio" name="mode" value="rings">Rings</label>
+      <label><input type="radio" name="mode" value="solid">Solid</label>
+    </div>
+    <h2>Caught</h2>
+    <div class="history" id="history"></div>
+    <p class="note">The round screen is what a 1.28" 240×240 charm display would show.</p>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video'), msg = $('msg'), catchBtn = $('catchBtn');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- camera ---------- */
+let facing = 'environment', stream = null, still = null;     // still: an <img> from the photo picker
+async function startCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'No camera here. Use Photo instead.'; return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+    video.srcObject = stream; await video.play();
+    if (still) { still.remove(); still = null; }
+    msg.hidden = true; catchBtn.disabled = false;
+  } catch (e) {
+    msg.hidden = false; msg.textContent = 'Camera unavailable (' + e.name + '). Use Photo instead.';
+  }
+}
+$('flipBtn').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
+$('fileIn').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image(); img.onload = () => {
+    if (still) still.remove(); still = img; $('finder').insertBefore(img, video.nextSibling);
+    msg.hidden = true; catchBtn.disabled = false; catchColours();
+  };
+  img.src = URL.createObjectURL(f);
+};
+
+/* ---------- catching: the colours inside the circle ---------- */
+const S = 48, sc = document.createElement('canvas'); sc.width = sc.height = S;
+const sctx = sc.getContext('2d', { willReadFrequently: true });
+function sampleCentre() {
+  const src = still || video, w = still ? still.naturalWidth : video.videoWidth, h = still ? still.naturalHeight : video.videoHeight;
+  if (!w || !h) return null;
+  // the reticle covers 34% of the finder's width; the finder crops the source to cover, so map through that crop
+  const box = $('finder').getBoundingClientRect(), k = Math.max(box.width / w, box.height / h);
+  const side = box.width * 0.34 / k;
+  sctx.drawImage(src, w / 2 - side / 2, h / 2 - side / 2, side, side, 0, 0, S, S);
+  const d = sctx.getImageData(0, 0, S, S).data, px = [];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = x - S / 2 + 0.5, dy = y - S / 2 + 0.5; if (dx * dx + dy * dy > (S / 2) ** 2) continue;   // circle only
+    const i = (y * S + x) * 4; px.push([d[i], d[i + 1], d[i + 2]]);
+  }
+  return px;
+}
+const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+const sat = c => { const mx = Math.max(...c), mn = Math.min(...c); return mx ? (mx - mn) / mx : 0; };
+function kmeans(px, k) {
+  const cs = [px[Math.floor(px.length / 2)].slice()];          // spread-out seeds (k-means++, deterministic: farthest point)
+  while (cs.length < k) { let best = px[0], bd = -1; for (const p of px) { const d = Math.min(...cs.map(c => dist2(p, c))); if (d > bd) { bd = d; best = p; } } cs.push(best.slice()); }
+  let as = new Array(px.length).fill(0);
+  for (let it = 0; it < 10; it++) {
+    as = px.map(p => { let bi = 0, bd = Infinity; cs.forEach((c, i) => { const d = dist2(p, c); if (d < bd) { bd = d; bi = i; } }); return bi; });
+    const sum = cs.map(() => [0, 0, 0, 0]);
+    px.forEach((p, j) => { const s = sum[as[j]]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++; });
+    sum.forEach((s, i) => { if (s[3]) cs[i] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
+  }
+  const n = cs.map(() => 0); as.forEach(a => n[a]++);
+  return cs.map((c, i) => ({ c: c.map(Math.round), n: n[i] / px.length })).filter(o => o.n > 0.03);
+}
+function catchColours() {
+  const px = sampleCentre(); if (!px || !px.length) return;
+  // biggest, most colourful cluster first; drop near-duplicates; keep three
+  const cl = kmeans(px, 5).sort((a, b) => b.n * (0.4 + sat(b.c)) - a.n * (0.4 + sat(a.c)));
+  const pal = [];
+  for (const o of cl) if (pal.every(p => dist2(p, o.c) > 900)) pal.push(o.c);
+  while (pal.length < 3) pal.push(pal.length ? pal[pal.length - 1].map((v, i) => Math.round(v * 0.55)) : [128, 128, 128]);
+  setPalette(pal.slice(0, 3), true);
+  $('flash').style.opacity = 0.7; setTimeout(() => { $('flash').style.opacity = 0; }, 90);
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+catchBtn.onclick = catchColours;
+
+/* ---------- palette, swatches, history ---------- */
+const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+let palette = [[206, 168, 214], [120, 92, 168], [36, 28, 54]], prevPalette = palette, wipe = 1;
+let history = [];
+try { history = JSON.parse(localStorage.getItem('colourCatcher') || '[]'); } catch (e) {}
+function setPalette(p, save) {
+  prevPalette = palette; palette = p; wipe = reduceMotion ? 1 : 0;
+  $('swatches').innerHTML = p.map(c => `<span class="sw"><i style="background:${hex(c)}"></i>${hex(c)}</span>`).join('');
+  if (save) { history = [p, ...history.filter(h => hex(h[0]) !== hex(p[0]))].slice(0, 16); try { localStorage.setItem('colourCatcher', JSON.stringify(history)); } catch (e) {} }
+  drawHistory();
+}
+function drawHistory() {
+  const h = $('history');
+  h.innerHTML = history.length ? '' : '<span class="empty">Nothing yet. Catch a colour.</span>';
+  history.forEach(p => {
+    const b = document.createElement('button'); b.type = 'button'; b.title = p.map(hex).join(' ');
+    b.style.background = `conic-gradient(${hex(p[0])} 0 50%,${hex(p[1])} 0 80%,${hex(p[2])} 0)`;
+    b.onclick = () => setPalette(p, false); h.appendChild(b);
+  });
+}
+setPalette(history[0] || palette, false);
+
+/* ---------- the charm screen: 120×120 logical dots, shown 2× on a 240×240 round panel ---------- */
+const N = 120, cv = $('charm'), cx = cv.getContext('2d'), small = document.createElement('canvas');
+small.width = small.height = N; const sx = small.getContext('2d'), img = sx.createImageData(N, N);
+cx.imageSmoothingEnabled = false;
+const B8 = [0,32,8,40,2,34,10,42,48,16,56,24,50,18,58,26,12,44,4,36,14,46,6,38,60,28,52,20,62,30,54,22,
+            3,35,11,43,1,33,9,41,51,19,59,27,49,17,57,25,15,47,7,39,13,45,5,37,63,31,55,23,61,29,53,21].map(v => (v + 0.5) / 64);
+let mode = 'dither';
+document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { mode = r.value; });
+function field(x, y, r, a, t) {
+  if (mode === 'rings') return (r * 0.055 - t * 0.5) % 1 + (r * 0.055 - t * 0.5 < 0 ? 1 : 0);
+  if (mode === 'solid') return 0.08 + 0.06 * Math.sin(t * 1.4);
+  // slow drifting waves, like ink in water
+  const v = Math.sin(x * 0.06 + t * 0.7) + Math.sin(y * 0.05 - t * 0.5) + Math.sin((x + y) * 0.04 + t * 0.3) + Math.sin(r * 0.09 - t * 0.9);
+  return Math.min(0.999, Math.max(0, v / 8 + 0.5));
+}
+function frame(now) {
+  const t = now / 1000 * (reduceMotion ? 0.15 : 1), d = img.data;
+  wipe = Math.min(1, wipe + 0.025);
+  const wr = wipe * N * 0.75;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = x - N / 2 + 0.5, dy = y - N / 2 + 0.5, r = Math.hypot(dx, dy), k = (y * N + x) * 4;
+    if (r > N / 2) { d[k] = d[k + 1] = d[k + 2] = 0; d[k + 3] = 255; continue; }
+    const pal = r < wr ? palette : prevPalette;
+    let f = field(x, y, r, Math.atan2(dy, dx), t);
+    if (mode === 'rings') f = Math.abs(f * 2 - 1);            // bands that fold back, so colours flow outward and return
+    const p = f * (pal.length - 1), i = Math.min(pal.length - 2, Math.floor(p)), fr = p - i;
+    const c = fr > B8[(y & 7) * 8 + (x & 7)] ? pal[i + 1] : pal[i];
+    d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = 255;
+  }
+  sx.putImageData(img, 0, 0);
+  cx.drawImage(small, 0, 0, 240, 240);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+startCamera();
+</script>
+</body>
+</html>
