@@ -49,7 +49,14 @@ button.on{border-color:var(--accent)}
 .busy.on{opacity:1}
 .filebtn{font-size:13px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 11px;cursor:pointer}
 .filebtn:hover{border-color:var(--muted)}
-#pvTable{margin-top:10px;font-size:12.5px}
+#pvTable,#fitTable{margin-top:10px;font-size:12.5px}
+#fitTable td,#fitTable th{padding:4px 0 4px 8px}
+#fitTable td:first-child,#fitTable th:first-child{padding-left:0}
+#fitTable tr.cur td{font-weight:600}
+#fitTable button{font-size:11.5px;padding:2px 7px}
+.fitin{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fitin label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.fitin input{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
 #pvTable td,#pvTable th{padding:4px 0 4px 8px}
 #pvTable td:first-child,#pvTable th:first-child{padding-left:0}
 .drop{position:absolute;inset:10px;border:2px dashed var(--accent);border-radius:14px;display:none;align-items:center;justify-content:center;font-weight:600;color:var(--accent);background:rgba(255,255,255,.6);pointer-events:none}
@@ -123,6 +130,20 @@ body.panel-hidden aside{display:none}
     <button id="xJson">Parameters .json</button>
   </div>
   <p class="note">Each part is exported as one watertight solid, already oriented for printing: the body lies flat (its ceiling bridges the 18 mm drive pocket, which most printers handle) and the cap stands on its closed end. Centred wings hang above the bed, so turn on supports under them only (tree supports peel off a rounded surface most cleanly); keep supports out of the pocket.</p>
+
+  <h2>Fit test set</h2>
+  <p class="note" style="margin-top:0">Not sure the drive pocket will come out right on your printer? Print a few sizes and keep the one that fits. Each size is the whole case at a different fit clearance (the gap around the drive), with its own matching cap. Everything else uses the settings above.</p>
+  <div class="fitin" style="margin-top:10px">
+    <label>Tightest (mm)<input id="fitFrom" type="number" min="0" max="0.8" step="0.05" value="0.15"></label>
+    <label>Step (mm)<input id="fitStep" type="number" min="0.05" max="0.3" step="0.05" value="0.10"></label>
+    <label>Sizes<input id="fitCount" type="number" min="2" max="6" step="1" value="4"></label>
+  </div>
+  <table id="fitTable"></table>
+  <div class="btns" style="margin-top:10px">
+    <button class="primary" id="fitZip">Download fit set (.zip)</button>
+    <button id="fitPreview">Preview fit set</button>
+  </div>
+  <p class="note">Each print is marked with dimples so you can tell them apart: size 1 has one dimple on the solid back face and on the end of its cap, size 2 has two, and so on. A cap only fits the body of the same size, because the neck it clips onto grows with the clearance. Print a body first: if the drive won't go in, try a bigger size; if it rattles or won't click past the catches, a smaller one. Then set Fit clearance to the winner to keep it.</p>
 </aside>
 <div id="view"><div class="hud">Drag to orbit · right-drag to pan · scroll to zoom · Ctrl+V shows or hides the panel</div><div class="busy" id="busy">Building…</div><div class="drop" id="drop">Drop an STL to preview it</div></div>
 
@@ -137,7 +158,7 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import ManifoldModule from 'manifold-3d';
 
 const here = location.pathname.endsWith('/') || location.pathname.endsWith('.html') ? location.href : location.href + '/';
-const { buildCase, CASE_DEFAULTS } = await import(new URL('case.js', here).href);
+const { buildCase, CASE_DEFAULTS, DRIVE } = await import(new URL('case.js', here).href);
 const WORD = (await import(new URL('text-lydia.js', here).href)).default;   // "LYDIA" in Exposure Italic, pre-baked outlines
 const MARK = (await import(new URL('mark-character.js', here).href)).default;   // the Chinese character, traced from the image
 
@@ -550,24 +571,29 @@ function clearPreview() {
 
 function buildPreview() {
   clearPreview();
-  const items = external ? [{ name: external.name, buf: external.buf }]
+  const items = external ? (external.items || [{ name: external.name, buf: external.buf }])
     : PARTS.filter(q => parts[q.key]).map(q => ({ name: q.name, buf: stlBytes(parts[q.key], q.flip).buffer }));
   const loader = new STLLoader(), rows = [];
-  let cursor = 0;
+  let cursor = 0, row = null, rowY = 0, rowDepth = 0, widest = 0;
   for (const it of items) {
     const g = loader.parse(it.buf);
     const st = stlStats(g), b = g.boundingBox;
     g.translate(-b.min.x, -(b.min.y + b.max.y) / 2, -b.min.z);        // sit on the bed
-    const m = new THREE.Mesh(g, pvMat); m.position.x = cursor;
+    if (it.row !== undefined && it.row !== row) {        // fit set: one size per row
+      if (row !== null) { rowY -= rowDepth + 22; cursor = 0; rowDepth = 0; }
+      row = it.row;
+    }
+    rowDepth = Math.max(rowDepth, st.size.y);
+    const m = new THREE.Mesh(g, pvMat); m.position.set(cursor, row !== null ? rowY - st.size.y / 2 : 0, 0);
     m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 35), pvEdge));
     const el = document.createElement('div'); el.className = 'pvlabel';
     el.innerHTML = `${it.name}<span>${st.size.x.toFixed(1)} × ${st.size.y.toFixed(1)} × ${st.size.z.toFixed(1)} mm</span>`;
     const lbl = new CSS2DObject(el); lbl.position.set(st.size.x / 2, -st.size.y / 2 - 6, 0); m.add(lbl);
     previewGroup.add(m);
-    cursor += st.size.x + 10;
+    cursor += st.size.x + 10; widest = Math.max(widest, cursor);
     rows.push(`<tr><td>${it.name}</td><td>${st.size.x.toFixed(1)}×${st.size.y.toFixed(1)}×${st.size.z.toFixed(1)}</td><td>${st.tris.toLocaleString()}</td><td>${(st.volume / 1000).toFixed(2)}</td><td class="${st.watertight ? 'ok' : 'bad'}">${st.watertight ? '✓' : '✗ ' + st.badEdges}</td></tr>`);
   }
-  previewGroup.position.x = -(cursor - 10) / 2;
+  previewGroup.position.set(-(widest - 10) / 2, row !== null ? -(rowY - rowDepth) / 2 : 0, 0);
   document.getElementById('pvTable').innerHTML = rows.length
     ? `<tr><th>File</th><th>Size (mm)</th><th>Triangles</th><th>cm³</th><th>Watertight</th></tr>${rows.join('')}` : '';
   buildGrid(0, 0);
@@ -583,6 +609,7 @@ function setPreview(on) {
   document.getElementById('pvToggle').textContent = on ? 'Back to the assembly' : 'Preview STLs';
   document.getElementById('pvToggle').classList.toggle('on', on);
   document.getElementById('pvBack').hidden = !(on && external);
+  document.getElementById('fitPreview').textContent = on && external && external.items ? 'Back to the assembly' : 'Preview fit set';
   if (on) buildPreview(); else { clearPreview(); document.getElementById('pvTable').innerHTML = ''; external = null; measure(); }
   setView('iso');
 }
@@ -603,13 +630,83 @@ document.getElementById('xCap').onclick = () => parts.cap && download(stlOf(part
 document.getElementById('xDrive').onclick = () => { usb.updateMatrixWorld(true); download(new Blob([new STLExporter().parse(usb, { binary: true })], { type: 'model/stl' }), 'kingston-dt101g2-open.stl'); };
 document.getElementById('xJson').onclick = () => download(new Blob([JSON.stringify({ drive: 'Kingston DT101 G2 (open)', units: 'mm', case: C, caseInfo: info }, null, 2)], { type: 'application/json' }), 'dt101g2-case.json');
 
+/* ---------- Fit test set: the same case at several clearances, each marked with dimples ---------- */
+function fitSizes() {
+  const num = (id, lo, hi, d) => { const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+  const from = num('fitFrom', 0, 0.8, 0.1), step = num('fitStep', 0.05, 0.3, 0.1), n = Math.round(num('fitCount', 2, 6, 4));
+  return Array.from({ length: n }, (_, i) => ({ n: i + 1, c: Math.round((from + i * step) * 100) / 100 }));
+}
+function renderFitTable() {
+  const rows = fitSizes().map(f => {
+    const cur = Math.abs(f.c - C.clearance) < 1e-6;
+    return `<tr class="${cur ? 'cur' : ''}"><td>${f.n} ${'•'.repeat(f.n)}</td><td>${f.c.toFixed(2)}${cur ? ' (now)' : ''}</td><td>${(DRIVE.width + 2 * f.c).toFixed(2)} × ${(DRIVE.thickness + 2 * f.c).toFixed(2)}</td><td><button data-fit="${f.c}">Use</button></td></tr>`;
+  });
+  document.getElementById('fitTable').innerHTML = `<tr><th>Size</th><th>Clearance</th><th>Pocket W × H</th><th></th></tr>${rows.join('')}`;
+  document.querySelectorAll('[data-fit]').forEach(b => b.onclick = () => {
+    C.clearance = parseFloat(b.dataset.fit); localStorage.setItem(STORE, JSON.stringify(C)); renderParams(); scheduleRebuild(); renderFitTable();
+  });
+}
+// Build every size's body and cap as STL bytes; names carry the size and the clearance.
+function buildFitSet() {
+  const out = [];
+  for (const f of fitSizes()) {
+    const pr = buildCase(W, { ...C, clearance: f.c, fitDots: f.n }, WORD, MARK);
+    const tag = `size${f.n}-clear${f.c.toFixed(2)}`;
+    out.push({ name: `dt101g2-body-${tag}.stl`, label: `Body ${f.n}`, row: f.n, buf: stlBytes(pr.body, false).buffer });
+    if (pr.cap) out.push({ name: `dt101g2-cap-${tag}.stl`, label: `Cap ${f.n}`, row: f.n, buf: stlBytes(pr.cap, 'end').buffer });
+    pr.body.delete(); if (pr.cap) pr.cap.delete();
+  }
+  return out;
+}
+// Minimal ZIP writer (stored, no compression): STLs are small and this avoids a dependency.
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files) {
+  const enc = new TextEncoder(), chunks = [], central = []; let off = 0;
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)), dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate());
+  for (const f of files) {
+    const name = enc.encode(f.name), data = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    chunks.push(h.buffer, name, data); central.push(c.buffer, name);
+    off += 30 + name.length + data.length;
+  }
+  const size = central.reduce((s, b) => s + b.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...chunks, ...central, e.buffer], { type: 'application/zip' });
+}
+function fitReadme(sizes) {
+  return `USB Enclosure Lab - fit test set for the Kingston DT101 G2 (open)\n\n` +
+    sizes.map(f => `Size ${f.n} (${f.n} dimple${f.n > 1 ? 's' : ''}): clearance ${f.c.toFixed(2)} mm, drive pocket ${(DRIVE.width + 2 * f.c).toFixed(2)} x ${(DRIVE.thickness + 2 * f.c).toFixed(2)} mm`).join('\n') +
+    `\n\nThe dimples are on the solid back face of the body and on the closed end of the cap.\nA cap only fits the body of the same size.\nToo tight: try a bigger size. Rattles or won't click past the catches: try a smaller one.\n\nOther settings:\n${JSON.stringify({ ...C, clearance: undefined }, null, 2)}\n`;
+}
+function withBusy(fn) {
+  const b = document.getElementById('busy'); b.classList.add('on');
+  requestAnimationFrame(() => setTimeout(() => { try { fn(); } finally { b.classList.remove('on'); } }, 0));
+}
+document.getElementById('fitZip').onclick = () => withBusy(() => {
+  const set = buildFitSet(), sizes = fitSizes();
+  const files = set.map(f => ({ name: f.name, data: f.buf }));
+  files.push({ name: 'README.txt', data: new TextEncoder().encode(fitReadme(sizes)) });
+  download(makeZip(files), `dt101g2-fit-set-${sizes[0].c.toFixed(2)}-to-${sizes[sizes.length - 1].c.toFixed(2)}.zip`);
+});
+document.getElementById('fitPreview').onclick = () => {
+  if (previewOn && external && external.items) { external = null; setPreview(false); return; }
+  withBusy(() => { external = { items: buildFitSet().map(f => ({ name: f.label, buf: f.buf, row: f.row })) }; setPreview(true); });
+};
+['fitFrom', 'fitStep', 'fitCount'].forEach(id => document.getElementById(id).addEventListener('input', renderFitTable));
+
 /* ---------- Go ---------- */
 function resize() {
   const w = view.clientWidth, h = view.clientHeight;
   renderer.setSize(w, h); labels.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(view);
-buildUSB(); renderParams(); applyLook(); rebuildCase(); resize(); setView('iso');
+buildUSB(); renderParams(); applyLook(); rebuildCase(); renderFitTable(); resize(); setView('iso');
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); labels.render(scene, camera); });
 /* Ctrl+V toggles the panel (3D print playground rule). Paste still works while typing in a field. */
 addEventListener('keydown', e => {

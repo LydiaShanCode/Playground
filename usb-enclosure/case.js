@@ -153,6 +153,17 @@ export function buildCase(W, p, word = null, mark = null) {
       bodyBehindCap: ox1 - xNeck, textUnderCap: !!((textBounds && textBounds.min[0] < xNeck) || (markBounds && markBounds.min[0] < xNeck)) };
   }
 
+  // Fit-test marks: N small dimples on the solid back face (and on the cap's closed end), so the
+  // prints of a fit set can be told apart. Size 1 has one dimple, size 2 two, and so on.
+  const dots = Math.max(0, Math.min(8, Math.round(p.fitDots || 0)));
+  if (dots > 0) {
+    const dotR = 0.6, pitch = 2.2, sink = 0.35;
+    const row = x => k(Manifold.union(Array.from({ length: dots }, (_, i) =>
+      k(k(Manifold.sphere(dotR, 24)).translate([x, (i - (dots - 1) / 2) * pitch, 0])))));
+    body = k(body.subtract(row(ox1 + dotR - sink)));
+    if (cap) cap = k(cap.subtract(row(-p.capTip - p.capWall - dotR + sink)));
+  }
+
   const info = {
     ...capInfo,
     textFits: textFits && markFits, textLeft: p.floor - p.textDepth,
