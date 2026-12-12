@@ -14,7 +14,7 @@ export const CASE_DEFAULTS = {
   split: 0.0, lipHeight: 2.5, lipThickness: 0.9, lipGap: 0.15,
   snapRadius: 0.4, snapLength: 8, snapCount: 2, pryNotch: 1,
   textLid: 1, textBase: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
-  wings: 1, wingsOn: 0, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingThickness: 4.5, wingCurl: 1,
+  wings: 1, wingsOn: 0, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
 };
 
 export function buildCase(W, p, word = null) {
@@ -72,20 +72,21 @@ export function buildCase(W, p, word = null) {
     }
   }
 
-  // Wings
+  // Wings: full pillows centred on wingHeight. They belong to one part; where a wing rises into the
+  // other part's half it stops just short of that part's outer surface, so the lid still lifts straight off.
   const wingParts = { base: [], lid: [] };
   if (p.wings) {
     const onLid = !!p.wingsOn;
     const right = buildWing(W, k, p);
-    const zFace = onLid ? oz : -oz;
+    const g = 0.25, rg = r + g, grow = [];
+    for (const x of [ox0 + r, ox1 - r]) for (const y of [-oy + r, oy - r]) for (const z of [-oz + r, oz - r])
+      grow.push(k(k(Manifold.sphere(rg, Q)).translate([x, y, z])));
+    const keepOut = k(k(Manifold.hull(grow)).intersect(halfSpace(!onLid, s)));
     for (const sg of [1, -1]) {
       let w = k(right.rotate([0, 0, -p.wingAngle]));                 // sweep tips towards the rear
-      w = k(w.translate([ox0 + (ox1 - ox0) * p.wingPos, oy - 2.5, 0]));
+      w = k(w.translate([ox0 + (ox1 - ox0) * p.wingPos, oy - 2.5, p.wingHeight]));
       if (sg < 0) w = k(w.mirror([0, 1, 0]));
-      if (onLid) w = k(w.mirror([0, 0, 1]));
-      w = k(w.translate([0, 0, zFace]));
-      w = k(w.intersect(halfSpace(!onLid ? false : true, s + (onLid ? 0.01 : -0.01))));
-      wingParts[onLid ? 'lid' : 'base'].push(w);
+      wingParts[onLid ? 'lid' : 'base'].push(k(w.subtract(keepOut)));
     }
   }
 
@@ -132,20 +133,20 @@ export function buildCase(W, p, word = null) {
 
 // Puffy wing: a scalloped wing outline (smooth leading edge sweeping up to a tip, three round lobes
 // along the trailing edge) inflated into a pillow, plus a curl on top. Root at the origin, spans +Y,
-// flat face on Z = 0, height = wingThickness.
+// centred on Z = 0, total thickness = wingThickness.
 function buildWing(W, k, p) {
   const { Manifold, CrossSection } = W;
   const s = p.wingSpan / 18, t = p.wingThickness;
   const circ = (u, v, r) => k(k(CrossSection.circle(r * s, 48)).translate([v * s, u * s]));
   const blade = k(CrossSection.hull([circ(1.5, 0.5, 5.6), circ(9, 4.2, 3.8), circ(17.5, 10, 1.1)]));
   const outline = k(CrossSection.union([blade, circ(3.8, -3.4, 3.7), circ(9.2, -1.3, 3.3), circ(13.8, 2.3, 2.7)]));
-  // Extrude symmetric about Z = 0, round every edge with smoothed normals, keep the top half
+  // Extrude symmetric about Z = 0 and round every edge with smoothed normals into a full pillow
   // (smoothing bulges past the outline, so scale the result back to the outline's footprint and the set thickness)
-  let pillow = k(k(k(k(k(Manifold.extrude(outline, 2 * t, 0, 0, 1, true)).calculateNormals(100)).smoothByNormals()).refine(6)).trimByPlane([0, 0, 1], 0));
+  let pillow = k(k(k(k(Manifold.extrude(outline, t, 0, 0, 1, true)).calculateNormals(100)).smoothByNormals()).refine(6));
   const ob = outline.bounds(), pb = pillow.boundingBox();
   const sx = (ob.max[0] - ob.min[0]) / (pb.max[0] - pb.min[0]), sy = (ob.max[1] - ob.min[1]) / (pb.max[1] - pb.min[1]);
   pillow = k(k(k(pillow.translate([-(pb.min[0] + pb.max[0]) / 2, -(pb.min[1] + pb.max[1]) / 2, 0]))
-    .scale([sx, sy, t / pb.max[2]])).translate([(ob.min[0] + ob.max[0]) / 2, (ob.min[1] + ob.max[1]) / 2, 0]));
+    .scale([sx, sy, t / (pb.max[2] - pb.min[2])])).translate([(ob.min[0] + ob.max[0]) / 2, (ob.min[1] + ob.max[1]) / 2, 0]));
   const parts = [pillow];
   if (p.wingCurl) {
     const tube = 0.85 * s, pts = [];
@@ -153,8 +154,8 @@ function buildWing(W, k, p) {
       const f = i / 30, ang = -2.4 + f * 2 * Math.PI * 1.3, rr = 3.1 - 2.5 * f;
       pts.push([6.0 + rr * Math.cos(ang), 0.3 + rr * Math.sin(ang)]);
     }
-    const ball = (q) => k(k(k(Manifold.sphere(tube, 16)).scale([1, 1, 0.85])).translate([q[1] * s, q[0] * s, t * 0.97]));
+    const ball = (q) => k(k(k(Manifold.sphere(tube, 16)).scale([1, 1, 0.85])).translate([q[1] * s, q[0] * s, t * 0.47]));
     for (let i = 0; i < pts.length - 1; i++) parts.push(k(Manifold.hull([ball(pts[i]), ball(pts[i + 1])])));
   }
-  return k(k(Manifold.union(parts)).trimByPlane([0, 0, 1], 0));
+  return k(Manifold.union(parts));
 }
