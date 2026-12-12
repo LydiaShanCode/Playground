@@ -1,5 +1,7 @@
-// Snap-lid enclosure for the Kingston DT101 G2 (swivel open), built with manifold-3d so the
-// exported parts are watertight solids ready for slicing.
+// One-piece enclosure for the Kingston DT101 G2 (swivel open) with a snap-on plug cap, built with
+// manifold-3d so the exported parts are watertight solids ready for slicing.
+// The drive slides into the body from the open rear; the front wall stops it and the plug passes
+// through a slot. Catch ridges at the rear opening click in behind the drive's steel end.
 // Frame (mm): X along the drive (connector tip at 0), Y across, Z through the thickness, drive centred on Z = 0.
 
 // The drive itself is fixed: these are not user parameters.
@@ -7,15 +9,16 @@ export const DRIVE = {
   length: 57.18, width: 17.28, thickness: 10.0,
   bodyStart: 12.6,            // where the plug enters the red body
   plugWidth: 12.0, plugHeight: 4.5,
+  capFace: 4.75,              // half-thickness over the steel cap (its rear end is what the catches hold)
+  ringFace: 5.0,              // half-thickness over the pivot ring domes (the widest part to pass the catches)
 };
 
 export const CASE_DEFAULTS = {
   clearance: 0.25, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
-  split: 0.0, lipHeight: 2.5, lipThickness: 0.9, lipGap: 0.15,
-  snapRadius: 0.4, snapLength: 8, snapCount: 2, pryNotch: 1,
+  rearCatch: 0.25,
   textLid: 1, textBase: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
   capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 7, capTip: 1.0, capSnap: 0.4, capSlot: 6,
-  wings: 1, wingsOn: 0, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
+  wings: 1, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
 };
 
 export function buildCase(W, p, word = null) {
@@ -30,7 +33,6 @@ export function buildCase(W, p, word = null) {
   const cy = D.width / 2 + c, cz = D.thickness / 2 + c;
   // Outer shell
   const ox0 = cx0 - p.frontWall, ox1 = cx1 + p.wall, oy = cy + p.wall, oz = cz + p.floor;
-  const s = Math.max(-cz + 0.5, Math.min(cz - 0.5, p.split));   // split plane Z
 
   const rrect = (x0, x1, y, r) => {
     r = Math.max(0.01, Math.min(r, (x1 - x0) / 2 - 0.01, y - 0.01));
@@ -38,7 +40,6 @@ export function buildCase(W, p, word = null) {
   };
   const prism = (cs, z0, z1) => k(k(Manifold.extrude(cs, z1 - z0)).translate([0, 0, z0]));
   const box = (x0, x1, y0, y1, z0, z1) => k(k(Manifold.cube([x1 - x0, y1 - y0, z1 - z0])).translate([x0, y0, z0]));
-  const halfSpace = (above, z) => box(-200, 200, -200, 200, above ? z : -200, above ? 200 : z);
 
   // Fully rounded outer block: hull of eight corner spheres
   const r = Math.max(0.2, Math.min(p.corner, oy - 0.1, oz - 0.1, (ox1 - ox0) / 2 - 0.1));
@@ -50,69 +51,44 @@ export function buildCase(W, p, word = null) {
   // With the cap on, the front of the body steps in to a neck: the cap slides over it and sits flush.
   const inset = p.capOn ? p.capWall + p.capGap : 0, xNeck = ox0 + p.capOverlap;
   const rn = Math.max(0.3, r - inset), nyc = oy - inset - rn, nzc = oz - inset - rn;
-  let body = outer;
+  let shellBody = outer;
   if (p.capOn) {
     const sp = [];
     for (const x of [ox0 + rn, ox1 - rn]) for (const y of [-nyc, nyc]) for (const z of [-nzc, nzc]) sp.push(k(k(Manifold.sphere(rn, Q)).translate([x, y, z])));
     const neck = k(k(Manifold.hull(sp)).intersect(box(-200, xNeck, -200, 200, -200, 200)));
-    body = k(Manifold.union([k(outer.intersect(box(xNeck, 200, -200, 200, -200, 200))), neck]));
+    shellBody = k(Manifold.union([k(outer.intersect(box(xNeck, 200, -200, 200, -200, 200))), neck]));
   }
 
-  const cavity = prism(rrect(cx0, cx1, cy, 1.5), -cz, cz);
+  // Cavity runs out through the rear so the drive slides in from behind
+  const cavity = prism(rrect(cx0, ox1 + 6, cy, 1.5), -cz, cz);
   const slot = box(ox0 - 2, cx0 + 0.5, -(D.plugWidth / 2 + p.plugGap), D.plugWidth / 2 + p.plugGap,
     -(D.plugHeight / 2 + p.plugGap), D.plugHeight / 2 + p.plugGap);
 
-  // Lip on the base (sides and rear only; the front wall is a plain butt joint so it can stay thin)
-  const behindFront = box(p.capOn ? xNeck + 0.5 : cx0, 200, -200, 200, -200, 200);   // lip stays clear of the neck
-  const lipTop = s + p.lipHeight;
-  const lipCs = k(rrect(cx0 - p.lipThickness, cx1 + p.lipThickness, cy + p.lipThickness, 1.5 + p.lipThickness).subtract(rrect(cx0, cx1, cy, 1.5)));
-  const lip = k(prism(lipCs, s - 0.01, lipTop).intersect(behindFront));
-  const recess = k(prism(rrect(cx0 - p.lipThickness - p.lipGap, cx1 + p.lipThickness + p.lipGap, cy + p.lipThickness + p.lipGap, 1.5 + p.lipThickness + p.lipGap),
-    s - 0.01, lipTop + p.lipGap).intersect(behindFront));
-
-  // Snap bumps on the outside of the lip, matching grooves in the lid
-  const capsule = (x, y, z, len, rad) => k(Manifold.hull([
-    k(k(Manifold.sphere(rad, 24)).translate([x - len / 2, y, z])),
-    k(k(Manifold.sphere(rad, 24)).translate([x + len / 2, y, z]))]));
-  const bumps = [], grooves = [];
-  const n = Math.round(p.snapCount), zSnap = s + p.lipHeight * 0.5, yLip = cy + p.lipThickness;
-  for (let i = 0; i < (p.snapRadius > 0 ? n : 0); i++) {
-    const x = cx0 + (cx1 - cx0) * (i + 1) / (n + 1);
-    for (const sg of [1, -1]) {
-      bumps.push(capsule(x, sg * yLip, zSnap, p.snapLength, p.snapRadius));
-      grooves.push(capsule(x, sg * yLip, zSnap, p.snapLength + 0.4, p.snapRadius + p.lipGap + 0.05));
-    }
-  }
-
-  // Wings: full pillows centred on wingHeight. They belong to one part; where a wing rises into the
-  // other part's half it stops just short of that part's outer surface, so the lid still lifts straight off.
-  const wingParts = { base: [], lid: [] };
+  // Wings: full pillows centred on wingHeight
+  const wings = [];
   if (p.wings) {
-    const onLid = !!p.wingsOn;
     const right = buildWing(W, k, p);
-    const g = 0.25, rg = r + g, grow = [];
-    for (const x of [ox0 + r, ox1 - r]) for (const y of [-oy + r, oy - r]) for (const z of [-oz + r, oz - r])
-      grow.push(k(k(Manifold.sphere(rg, Q)).translate([x, y, z])));
-    const keepOut = k(k(Manifold.hull(grow)).intersect(halfSpace(!onLid, s)));
     for (const sg of [1, -1]) {
       let w = k(right.rotate([0, 0, -p.wingAngle]));                 // sweep tips towards the rear
       w = k(w.translate([ox0 + (ox1 - ox0) * p.wingPos, oy - 2.5, p.wingHeight]));
       if (sg < 0) w = k(w.mirror([0, 1, 0]));
-      wingParts[onLid ? 'lid' : 'base'].push(k(w.subtract(keepOut)));
+      wings.push(w);
     }
   }
 
-  let base = k(body.intersect(halfSpace(false, s)));
-  base = k(Manifold.union([base, lip, ...bumps, ...wingParts.base]));
-  base = k(k(base.subtract(cavity)).subtract(slot));
+  let body = k(Manifold.union([shellBody, ...wings]));
+  body = k(k(body.subtract(cavity)).subtract(slot));
 
-  let lid = k(body.intersect(halfSpace(true, s)));
-  if (wingParts.lid.length) lid = k(Manifold.union([lid, ...wingParts.lid]));
-  lid = k(k(k(lid.subtract(recess)).subtract(cavity)).subtract(slot));
-  if (grooves.length) lid = k(lid.subtract(k(Manifold.union(grooves))));
-  if (p.pryNotch) lid = k(lid.subtract(box(ox1 - 0.8, ox1 + 5, -3, 3, s - 0.01, s + 1.2)));
+  // Rear catches: a rounded ridge across the ceiling and the floor just behind the drive. Their edge
+  // reaches rearCatch past the steel cap's rear end, so the drive clicks in and stays put.
+  const catchR = 0.6;
+  if (p.rearCatch > 0) {
+    const zEdge = D.capFace - p.rearCatch, xc = cx1 + catchR + 0.02, half = cy - 0.3;
+    const ridge = z => k(Manifold.hull([k(k(Manifold.sphere(catchR, 24)).translate([xc, -half, z])), k(k(Manifold.sphere(catchR, 24)).translate([xc, half, z]))]));
+    body = k(Manifold.union([body, ridge(zEdge + catchR), ridge(-(zEdge + catchR))]));
+  }
 
-  // Debossed word on the lid top and the base bottom
+  // Debossed word on the top and the bottom
   let textFits = true, textBounds = null;
   if (word && (p.textLid || p.textBase) && p.textSize > 0 && p.textDepth > 0) {
     let polys = word.polygons;
@@ -126,8 +102,8 @@ export function buildCase(W, p, word = null) {
     const tb = cs.bounds(); textBounds = tb;
     // Flat area of the top/bottom faces (inside the rounded edges)
     textFits = tb.min[0] >= ox0 + r && tb.max[0] <= ox1 - r && tb.min[1] >= -oy + r && tb.max[1] <= oy - r;
-    if (p.textLid) lid = k(lid.subtract(prism(cs, oz - p.textDepth, oz + 1)));
-    if (p.textBase) base = k(base.subtract(prism(k(cs.mirror([0, 1])), -oz - 1, -oz + p.textDepth)));
+    if (p.textLid) body = k(body.subtract(prism(cs, oz - p.textDepth, oz + 1)));
+    if (p.textBase) body = k(body.subtract(prism(k(cs.mirror([0, 1])), -oz - 1, -oz + p.textDepth)));
   }
 
   // Plug cap: slides over the neck, flush with the body, and stops against the shoulder. Ridges inside
@@ -148,8 +124,7 @@ export function buildCase(W, p, word = null) {
       const len = Math.max(1, Math.min(p.capSlot, 2 * nzc));
       const bar = (y, rad) => k(Manifold.hull([k(k(Manifold.sphere(rad, 24)).translate([xs, y, -len / 2])), k(k(Manifold.sphere(rad, 24)).translate([xs, y, len / 2]))]));
       for (const sg of [1, -1]) {
-        const slot = bar(sg * yN, p.capSnap + 0.05);
-        base = k(base.subtract(slot)); lid = k(lid.subtract(slot));
+        body = k(body.subtract(bar(sg * yN, p.capSnap + 0.05)));
         cap = k(Manifold.union([cap, k(bar(sg * (yN + g), p.capSnap).intersect(capOut))]));
       }
     }
@@ -163,16 +138,15 @@ export function buildCase(W, p, word = null) {
     textFits, textLeft: p.floor - p.textDepth,
     outer: [ox1 - ox0, 2 * oy, 2 * oz],
     plugExposed: ox0,
-    baseHeight: s + oz, lidHeight: oz - s,
-    lidWallAtLip: p.wall - p.lipThickness - p.lipGap,
-    lipClearsCeiling: lipTop + p.lipGap <= cz - 0.01,
-    splitClamped: s !== p.split,
+    bridge: 2 * cy,                                         // unsupported ceiling span when printed flat
+    catchHold: p.rearCatch,                                 // overlap behind the drive's rear end
+    catchSqueeze: p.rearCatch > 0 ? D.ringFace - (D.capFace - p.rearCatch) : 0,   // how far the ring domes push each catch aside
   };
   // Collapse the sub-micron sliver edges booleans leave behind, so slicers that weld nearby
   // vertices still see a closed mesh. 0.01 mm is far below any printer's resolution.
-  base = k(base.simplify(0.01)); lid = k(lid.simplify(0.01)); if (cap) cap = k(cap.simplify(0.01));
-  for (const o of junk) if (o !== base && o !== lid && o !== cap) o.delete();
-  return { base, lid, cap, info };
+  body = k(body.simplify(0.01)); if (cap) cap = k(cap.simplify(0.01));
+  for (const o of junk) if (o !== body && o !== cap) o.delete();
+  return { body, cap, info };
 }
 
 // Puffy wing: a scalloped wing outline (smooth leading edge sweeping up to a tip, three round lobes
