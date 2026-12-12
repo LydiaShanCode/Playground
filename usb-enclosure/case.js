@@ -10,11 +10,11 @@ export const DRIVE = {
 };
 
 export const CASE_DEFAULTS = {
-  clearance: 0.25, wall: 2.0, floor: 1.4, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
+  clearance: 0.25, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
   split: 0.0, lipHeight: 2.5, lipThickness: 0.9, lipGap: 0.15,
   snapRadius: 0.4, snapLength: 8, snapCount: 2, pryNotch: 1,
   textLid: 1, textBase: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
-  capOn: 1, capWall: 1.2, capGap: 0.15, capOverlap: 7, capTip: 1.0, capSnap: 0.4,
+  capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 7, capTip: 1.0, capSnap: 0.4, capSlot: 6,
   wings: 1, wingsOn: 0, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
 };
 
@@ -47,12 +47,23 @@ export function buildCase(W, p, word = null) {
     corners.push(k(k(Manifold.sphere(r, Q)).translate([x, y, z])));
   const outer = k(Manifold.hull(corners));
 
+  // With the cap on, the front of the body steps in to a neck: the cap slides over it and sits flush.
+  const inset = p.capOn ? p.capWall + p.capGap : 0, xNeck = ox0 + p.capOverlap;
+  const rn = Math.max(0.3, r - inset), nyc = oy - inset - rn, nzc = oz - inset - rn;
+  let body = outer;
+  if (p.capOn) {
+    const sp = [];
+    for (const x of [ox0 + rn, ox1 - rn]) for (const y of [-nyc, nyc]) for (const z of [-nzc, nzc]) sp.push(k(k(Manifold.sphere(rn, Q)).translate([x, y, z])));
+    const neck = k(k(Manifold.hull(sp)).intersect(box(-200, xNeck, -200, 200, -200, 200)));
+    body = k(Manifold.union([k(outer.intersect(box(xNeck, 200, -200, 200, -200, 200))), neck]));
+  }
+
   const cavity = prism(rrect(cx0, cx1, cy, 1.5), -cz, cz);
   const slot = box(ox0 - 2, cx0 + 0.5, -(D.plugWidth / 2 + p.plugGap), D.plugWidth / 2 + p.plugGap,
     -(D.plugHeight / 2 + p.plugGap), D.plugHeight / 2 + p.plugGap);
 
   // Lip on the base (sides and rear only; the front wall is a plain butt joint so it can stay thin)
-  const behindFront = box(cx0, 200, -200, 200, -200, 200);
+  const behindFront = box(p.capOn ? xNeck + 0.5 : cx0, 200, -200, 200, -200, 200);   // lip stays clear of the neck
   const lipTop = s + p.lipHeight;
   const lipCs = k(rrect(cx0 - p.lipThickness, cx1 + p.lipThickness, cy + p.lipThickness, 1.5 + p.lipThickness).subtract(rrect(cx0, cx1, cy, 1.5)));
   const lip = k(prism(lipCs, s - 0.01, lipTop).intersect(behindFront));
@@ -91,11 +102,11 @@ export function buildCase(W, p, word = null) {
     }
   }
 
-  let base = k(outer.intersect(halfSpace(false, s)));
+  let base = k(body.intersect(halfSpace(false, s)));
   base = k(Manifold.union([base, lip, ...bumps, ...wingParts.base]));
   base = k(k(base.subtract(cavity)).subtract(slot));
 
-  let lid = k(outer.intersect(halfSpace(true, s)));
+  let lid = k(body.intersect(halfSpace(true, s)));
   if (wingParts.lid.length) lid = k(Manifold.union([lid, ...wingParts.lid]));
   lid = k(k(k(lid.subtract(recess)).subtract(cavity)).subtract(slot));
   if (grooves.length) lid = k(lid.subtract(k(Manifold.union(grooves))));
@@ -119,29 +130,32 @@ export function buildCase(W, p, word = null) {
     if (p.textBase) base = k(base.subtract(prism(k(cs.mirror([0, 1])), -oz - 1, -oz + p.textDepth)));
   }
 
-  // Plug cap: a pen-style cap over the plug that slides onto the front of the body and clicks over
-  // a ridge on the body's top and bottom faces into matching grooves inside the cap.
+  // Plug cap: slides over the neck, flush with the body, and stops against the shoulder. Ridges inside
+  // the cap click into vertical slots on the sides of the neck.
   let cap = null, capInfo = {};
   if (p.capOn) {
-    const g = p.capGap, cw = p.capWall, ri = r + g, ro = ri + cw;
-    const xBack = ox0 + p.capOverlap, xc = -p.capTip + ri, yc = oy - r, zc = oz - r;
-    const hullAt = (rad, x0, x1) => {
+    const g = p.capGap, cw = p.capWall, yc = oy - r, zc = oz - r, xEnd = xNeck - 0.1;
+    const shell = (rad, x0, cy2, cz2) => {
       const sp = [];
-      for (const x of [x0, x1]) for (const y of [-yc, yc]) for (const z of [-zc, zc]) sp.push(k(k(Manifold.sphere(rad, Q)).translate([x, y, z])));
+      for (const x of [x0, xEnd + rad + 1]) for (const y of [-cy2, cy2]) for (const z of [-cz2, cz2]) sp.push(k(k(Manifold.sphere(rad, Q)).translate([x, y, z])));
       return k(Manifold.hull(sp));
     };
-    const shellOut = hullAt(ro, xc, xBack + ro + 1), shellIn = hullAt(ri, xc, xBack + ri + 1);
-    cap = k(k(shellOut.subtract(shellIn)).intersect(box(-200, xBack, -200, 200, -200, 200)));
+    const capOut = shell(r, -p.capTip - cw + r, yc, zc);
+    const capIn = shell(rn + g, -p.capTip + rn + g, nyc, nzc);
+    cap = k(k(capOut.subtract(capIn)).intersect(box(-200, xEnd, -200, 200, -200, 200)));
     if (p.capSnap > 0) {
-      const xr = ox0 + p.capOverlap / 2, len = Math.max(1, 2 * yc - 2);
-      const ridge = (z, rad) => k(Manifold.hull([k(k(Manifold.sphere(rad, 24)).translate([xr, -len / 2, z])), k(k(Manifold.sphere(rad, 24)).translate([xr, len / 2, z]))]));
-      // ridges sit on the body's outer faces: the top one belongs to the lid half, the bottom one to the base
-      lid = k(Manifold.union([lid, ridge(oz, p.capSnap)]));
-      base = k(Manifold.union([base, ridge(-oz, p.capSnap)]));
-      cap = k(k(cap.subtract(ridge(oz, p.capSnap + g + 0.05))).subtract(ridge(-oz, p.capSnap + g + 0.05)));
+      const xs = ox0 + p.capOverlap / 2, yN = oy - inset;                       // neck side face
+      const len = Math.max(1, Math.min(p.capSlot, 2 * nzc));
+      const bar = (y, rad) => k(Manifold.hull([k(k(Manifold.sphere(rad, 24)).translate([xs, y, -len / 2])), k(k(Manifold.sphere(rad, 24)).translate([xs, y, len / 2]))]));
+      for (const sg of [1, -1]) {
+        const slot = bar(sg * yN, p.capSnap + 0.05);
+        base = k(base.subtract(slot)); lid = k(lid.subtract(slot));
+        cap = k(Manifold.union([cap, k(bar(sg * (yN + g), p.capSnap).intersect(capOut))]));
+      }
     }
-    capInfo = { capLength: xBack + p.capTip + cw, capBack: xBack, capOuter: [2 * (yc + ro), 2 * (zc + ro)],
-      bodyBehindCap: ox1 - xBack, textUnderCap: !!(textBounds && textBounds.min[0] < xBack) };
+    capInfo = { capLength: xEnd + p.capTip + cw, capBack: xNeck, capOuter: [2 * oy, 2 * oz],
+      neckSide: p.wall - inset, neckTop: p.floor - inset,
+      bodyBehindCap: ox1 - xNeck, textUnderCap: !!(textBounds && textBounds.min[0] < xNeck) };
   }
 
   const info = {

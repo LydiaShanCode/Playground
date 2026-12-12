@@ -141,10 +141,11 @@ const SPEC = [
   { k: 'corner', l: 'Corner roundness', min: 0.5, max: 6, step: 0.1 },
   { g: 'Plug cap' },
   { k: 'capOn', l: 'Plug cap', type: 'chk' },
-  { k: 'capOverlap', l: 'Overlap onto body', min: 4, max: 15, step: 0.5, h: 'How far the cap slides back over the body. The snap ridge sits halfway along it.' },
+  { k: 'capOverlap', l: 'Overlap onto body', min: 4, max: 15, step: 0.5, h: 'Length of the stepped-in neck at the front of the body. The cap slides over it, flush with the body, and stops against the step.' },
   { k: 'capGap', l: 'Cap sliding gap', min: 0.05, max: 0.5, step: 0.05, h: 'Smaller is tighter. Raise it if the cap won\'t slide on.' },
-  { k: 'capSnap', l: 'Cap snap ridge', min: 0, max: 0.8, step: 0.05, h: 'Height of the ridge on the body\'s top and bottom that the cap clicks over. Bigger means a firmer click; 0 means friction only.' },
-  { k: 'capWall', l: 'Cap wall', min: 0.8, max: 3, step: 0.1 },
+  { k: 'capSnap', l: 'Snap ridge size', min: 0, max: 0.7, step: 0.05, h: 'Ridges inside the cap click into slots on the sides of the neck. Bigger means a firmer click; 0 means friction only.' },
+  { k: 'capSlot', l: 'Snap slot length', min: 2, max: 10, step: 0.5 },
+  { k: 'capWall', l: 'Cap wall', min: 0.6, max: 2, step: 0.05, h: 'The neck steps in by this plus the sliding gap, so a thicker cap means a thinner neck.' },
   { k: 'capTip', l: 'Space in front of the plug', min: 0.3, max: 4, step: 0.1 },
   { g: 'Body halves & snaps' },
   { k: 'split', l: 'Split height', min: -4, max: 4, step: 0.1, h: 'Where the body base and top meet, measured from the drive\'s centre line. 0 means equal halves. The halves open only to put the drive in.' },
@@ -177,7 +178,7 @@ const SPEC = [
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
 const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS };
-const STORE = 'usb-enclosure-case-v4';
+const STORE = 'usb-enclosure-case-v5';
 const C = { ...DEF, ...(JSON.parse(localStorage.getItem(STORE) || '{}')) };
 
 /* ---------- Renderer ---------- */
@@ -381,12 +382,14 @@ function report() {
   if ((C.textLid || C.textBase) && !info.textFits) w.push('The name runs onto the rounded edges. Make the letters smaller or reduce the corner roundness.');
   if ((C.textLid || C.textBase) && info.textLeft < 0.6) w.push(`Only ${f(info.textLeft)} mm of material is left under the deboss. Make it shallower or thicken the top and bottom.`);
   if (C.capOn && info.textUnderCap && (C.textLid || C.textBase)) w.push('The cap covers the start of the name. Shift the name towards the rear or shorten the cap overlap.');
+  if (C.capOn && info.neckSide - C.capSnap - 0.05 < 0.6) w.push(`The neck side wall is only ${f(info.neckSide)} mm, and the snap slot cuts into it. Thicken the side walls or use a thinner cap wall.`);
+  if (C.capOn && info.neckTop < 0.6) w.push(`The neck's top and bottom are only ${f(info.neckTop)} mm thick. Thicken the top and bottom or use a thinner cap wall.`);
   if (C.capOn && C.capSnap === 0) w.push('No cap snap: only friction will hold the cap on.');
   if (C.capOn && C.capSnap > 0 && C.capSnap - C.capGap > 0.45) w.push('Very firm cap snap: the cap may be hard to push on. Lower the ridge or widen the gap.');
   if (info.splitClamped) w.push('Split height was clamped to keep it inside the drive cavity.');
   if (C.snapRadius > 0 && C.snapRadius > C.lipGap + 0.6) w.push('Very large body snaps: the halves may be hard to fit without flexing.');
   if (C.snapCount === 0 || C.snapRadius === 0) w.push('No body snaps: only friction from the lip will hold the halves together.');
-  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : '<li class="good">Fit looks printable. The cap clicks over a ridge on the body, and the body halves snap together.</li>';
+  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : '<li class="good">Fit looks printable. The cap slides over the neck flush with the body and clicks into the side slots; the body halves snap together.</li>';
 }
 
 /* ---------- Dimensions ---------- */
