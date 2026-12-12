@@ -3,6 +3,7 @@
 Static experiments, no build step.
 
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
+- `usb-enclosure/` — USB Enclosure Lab: parametric 3D model of a Kingston DT101 G2 (open), envelope check, STL export.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 
 ## Run locally

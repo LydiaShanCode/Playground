@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>USB Enclosure Lab</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121211);--panel:light-dark(#faf9f7,#181816);--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#e3e1dc,#2f2d2a);--ok:light-dark(#1f7a3e,#5fcf86);--bad:light-dark(#b3261e,#ff8a80);--accent:#b3122a}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif;display:grid;grid-template-columns:340px 1fr;overflow:hidden}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:22px 20px;overflow:auto}
+h1{font-size:22px;letter-spacing:-.01em;margin:0 0 2px}
+.sub{color:var(--muted);margin:0 0 18px}
+.steps{display:flex;gap:6px;margin-bottom:18px}
+.steps span{flex:1;text-align:center;border:1px solid var(--line);border-radius:999px;padding:5px 8px;font-size:12px;color:var(--muted)}
+.steps span.on{border-color:var(--accent);color:var(--ink);font-weight:600}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:20px 0 8px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:5px 0;border-bottom:1px solid var(--line);text-align:right}
+th{font-weight:500;color:var(--muted);font-size:12px}
+td:first-child,th:first-child{text-align:left}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+label.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0}
+input[type=range]{width:100%}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:6px 11px;cursor:pointer}
+button:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+details{border-top:1px solid var(--line);margin-top:18px;padding-top:10px}
+summary{cursor:pointer;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.param{display:grid;grid-template-columns:1fr 78px;gap:8px;align-items:center;padding:3px 0}
+.param input{font:inherit;width:100%;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);text-align:right}
+.note{color:var(--muted);font-size:12px;margin:10px 0 0}
+#view{position:relative;overflow:hidden;background:radial-gradient(circle at 50% 40%,light-dark(#f4f3f0,#26241f),light-dark(#dcd9d3,#0d0d0c))}
+#view canvas{display:block}
+.dim{font:600 12px/1 ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:light-dark(rgba(255,255,255,.85),rgba(20,20,18,.85));border:1px solid var(--line);border-radius:6px;padding:4px 6px;white-space:nowrap;pointer-events:none}
+.hud{position:absolute;left:14px;bottom:12px;color:var(--muted);font-size:12px;pointer-events:none}
+@media (max-width:760px){body{grid-template-columns:1fr;grid-template-rows:55vh 1fr;overflow:auto}#view{order:-1}aside{border-right:0;border-top:1px solid var(--line)}}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<aside>
+  <h1>USB Enclosure Lab</h1>
+  <p class="sub">Kingston DataTraveler 101 G2, swivel open. All units mm.</p>
+  <div class="steps"><span class="on">1 · Model USB</span><span>2 · Enclosure</span><span>3 · Print</span></div>
+
+  <h2>Envelope check</h2>
+  <table>
+    <tr><th></th><th>Datasheet</th><th>Model</th><th></th></tr>
+    <tr><td>Length (X)</td><td>57.18</td><td id="mL">–</td><td id="cL"></td></tr>
+    <tr><td>Width (Y)</td><td>17.28</td><td id="mW">–</td><td id="cW"></td></tr>
+    <tr><td>Thickness (Z)</td><td>10.00</td><td id="mT">–</td><td id="cT"></td></tr>
+  </table>
+  <p class="note" id="swivelNote">Measured from the model's bounding box. The datasheet values hold with the cap fully open (0°).</p>
+
+  <h2>Swivel cap</h2>
+  <label class="row"><span>Rotation</span><b id="swivelVal">0°</b></label>
+  <input id="swivel" type="range" min="0" max="180" step="1" value="0">
+
+  <h2>View</h2>
+  <div class="btns">
+    <button data-view="iso">Iso</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="front">Front</button>
+  </div>
+  <label class="row"><span>Dimensions</span><input id="tDims" type="checkbox" checked></label>
+  <label class="row"><span>Hide swivel cap</span><input id="tCap" type="checkbox"></label>
+  <label class="row"><span>X-ray (wireframe)</span><input id="tWire" type="checkbox"></label>
+  <label class="row"><span>mm grid</span><input id="tGrid" type="checkbox" checked></label>
+
+  <h2>Export</h2>
+  <div class="btns">
+    <button class="primary" id="exportStl">Download USB.stl</button>
+    <button id="exportJson">Parameters .json</button>
+  </div>
+  <p class="note">The STL is the drive itself (mm, Z up, connector tip at X = 0), for use as a reference body in CAD or to subtract from the enclosure.</p>
+
+  <details>
+    <summary>Model parameters</summary>
+    <div id="params"></div>
+    <p class="note">Overall length, width and thickness come from Kingston's datasheet. Part sizes are measured from the product photo and the USB-A plug spec, so check them with calipers before printing.</p>
+    <div class="btns" style="margin-top:8px"><button id="resetParams">Reset</button></div>
+  </details>
+</aside>
+<div id="view"><div class="hud">Drag to orbit · right-drag to pan · scroll to zoom</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+
+/* ---------- Parameters (mm). Origin: connector tip, centre line. X = length, Y = width, Z = thickness. ---------- */
+const DEFAULTS = {
+  length: 57.18,        // datasheet: tip of connector to end of cap, open
+  ringDia: 17.28,       // datasheet width = pivot ring diameter
+  thickness: 10.00,     // datasheet: over the pivot ring domes
+  pivotX: 27.1,         // pivot centre from connector tip
+  capWidth: 15.6,       // swivel cap strap width
+  capSheet: 0.5,        // stainless sheet thickness
+  ringDome: 0.25,       // height of the embossed ring above the cap
+  capHole: 6.0,         // radius of the window in the cap showing the red boss
+  rearRadius: 1.5,      // corner radius of the cap's rear bend
+  bodyStart: 12.6,      // where the red body begins
+  bodyEnd: 50.0,        // where the red body ends (under the cap)
+  bodyWidth: 15.2,
+  plugLength: 13.0,     // USB-A shell, incl. part inside the body
+  plugWidth: 12.0,
+  plugHeight: 4.5,
+  plugSheet: 0.3,
+};
+const LABELS = {
+  length:'Overall length', ringDia:'Ring diameter (width)', thickness:'Overall thickness', pivotX:'Pivot from tip',
+  capWidth:'Cap strap width', capSheet:'Cap sheet', ringDome:'Ring dome height', capHole:'Cap window radius',
+  rearRadius:'Rear bend radius', bodyStart:'Body start X', bodyEnd:'Body end X', bodyWidth:'Body width',
+  plugLength:'Plug length', plugWidth:'Plug width', plugHeight:'Plug height', plugSheet:'Plug sheet'
+};
+const P = { ...DEFAULTS };
+
+/* ---------- Renderer ---------- */
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+view.appendChild(renderer.domElement);
+const labels = new CSS2DRenderer();
+labels.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+view.appendChild(labels.domElement);
+
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const key = new THREE.DirectionalLight(0xffffff, 1.2); key.position.set(30, -40, 80); scene.add(key);
+
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 2000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+/* ---------- Materials ---------- */
+const M = {
+  steel: new THREE.MeshStandardMaterial({ color: 0xdfe2e6, metalness: 1, roughness: 0.18 }),
+  plug: new THREE.MeshStandardMaterial({ color: 0xc9c6bf, metalness: 1, roughness: 0.55 }),
+  body: new THREE.MeshPhysicalMaterial({ color: 0xb3122a, roughness: 0.3, transmission: 0.35, thickness: 3, clearcoat: 0.6, clearcoatRoughness: 0.2 }),
+  boss: new THREE.MeshPhysicalMaterial({ color: 0x8e0f22, roughness: 0.4, clearcoat: 0.4 }),
+  tongue: new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.7 }),
+  gold: new THREE.MeshStandardMaterial({ color: 0xe0b14a, metalness: 1, roughness: 0.3 }),
+};
+const allMats = Object.values(M);
+
+/* ---------- Geometry helpers ---------- */
+function roundedRect(x0, y0, x1, y1, r) {
+  const s = new THREE.Shape();
+  s.moveTo(x0 + r, y0); s.lineTo(x1 - r, y0); s.absarc(x1 - r, y0 + r, r, -Math.PI / 2, 0);
+  s.lineTo(x1, y1 - r); s.absarc(x1 - r, y1 - r, r, 0, Math.PI / 2);
+  s.lineTo(x0 + r, y1); s.absarc(x0 + r, y1 - r, r, Math.PI / 2, Math.PI);
+  s.lineTo(x0, y0 + r); s.absarc(x0 + r, y0 + r, r, Math.PI, Math.PI * 1.5);
+  return s;
+}
+// Extrude a plan-view shape (XY) between z0 and z1, with an optional bevel that stays inside the outline.
+function slab(shape, z0, z1, bevel = 0) {
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth: z1 - z0 - 2 * bevel, curveSegments: 32,
+    bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 4,
+  });
+  g.translate(0, 0, z0 + bevel);
+  return g;
+}
+const mesh = (g, m, name) => { const o = new THREE.Mesh(g, m); o.name = name; return o; };
+
+/* ---------- The drive ---------- */
+const usb = new THREE.Group(); usb.name = 'KingstonDT101G2';
+scene.add(usb);
+let cap;
+
+function buildUSB() {
+  usb.traverse(o => o.geometry && o.geometry.dispose());
+  usb.clear();
+  const R = P.ringDia / 2, T2 = P.thickness / 2;
+  const plateOuter = T2 - P.ringDome;            // outer face of the cap sheet
+  const plateInner = plateOuter - P.capSheet;    // inner face = body surface
+  const bodyHalf = plateInner;
+
+  /* USB-A plug: sheet-metal shell with the latch windows, plastic tongue, four contacts */
+  const plug = new THREE.Group(); plug.name = 'plug';
+  const pw = P.plugWidth / 2, ph = P.plugHeight / 2, t = P.plugSheet, L = P.plugLength;
+  const plate = () => {
+    const s = new THREE.Shape(); s.moveTo(0, -pw); s.lineTo(L, -pw); s.lineTo(L, pw); s.lineTo(0, pw); s.closePath();
+    for (const y of [-3.2, 3.2]) {                       // latch windows
+      const h = new THREE.Path(); h.moveTo(4.4, y - 1.1); h.lineTo(6.6, y - 1.1); h.lineTo(6.6, y + 1.1); h.lineTo(4.4, y + 1.1); h.closePath(); s.holes.push(h);
+      const k = new THREE.Path(); k.absellipse(9.2, y, 0.45, 0.8, 0, Math.PI * 2); s.holes.push(k); // small vents
+    }
+    return s;
+  };
+  plug.add(mesh(slab(plate(), ph - t, ph), M.plug, 'plugTop'));
+  plug.add(mesh(slab(plate(), -ph, -ph + t), M.plug, 'plugBottom'));
+  for (const sgn of [-1, 1]) {
+    const side = new THREE.BoxGeometry(L, t, P.plugHeight - 2 * t); side.translate(L / 2, sgn * (pw - t / 2), 0);
+    plug.add(mesh(side, M.plug, 'plugSide'));
+  }
+  const tongueG = new THREE.BoxGeometry(L - 1.0, P.plugWidth - 2 * t - 0.6, 1.9); tongueG.translate(1.0 + (L - 1.0) / 2, 0, ph - t - 0.95);
+  plug.add(mesh(tongueG, M.tongue, 'tongue'));
+  for (const y of [-3.5, -1.0, 1.0, 3.5]) {
+    const c = new THREE.BoxGeometry(y === -3.5 || y === 3.5 ? 6.5 : 6.0, 1.0, 0.08);
+    c.translate(1.6 + 3.2, y, ph - t - 1.9 - 0.04);
+    plug.add(mesh(c, M.gold, 'contact'));
+  }
+  usb.add(plug);
+
+  /* Red translucent body with the pivot boss that shows through the cap window */
+  const bw = P.bodyWidth / 2;
+  usb.add(mesh(slab(roundedRect(P.bodyStart, -bw, P.bodyEnd, bw, 1.6), -bodyHalf, bodyHalf, 0.6), M.body, 'body'));
+  const bossR = P.capHole - 0.1, bossH = plateOuter - 0.1;
+  const bossG = new THREE.CylinderGeometry(bossR, bossR, 2 * bossH, 64); bossG.rotateX(Math.PI / 2); bossG.translate(P.pivotX, 0, 0);
+  usb.add(mesh(bossG, M.boss, 'boss'));
+
+  /* Swivel cap: built around the pivot so it can rotate */
+  cap = new THREE.Group(); cap.name = 'swivelCap'; cap.position.x = P.pivotX;
+  const hw = P.capWidth / 2, rear = P.length - P.pivotX, rr = P.rearRadius, xe = rear - rr;
+  const a = Math.atan2(hw, Math.sqrt(R * R - hw * hw));
+  const capPlan = () => {
+    const s = new THREE.Shape();
+    s.moveTo(R * Math.cos(a), hw); s.lineTo(xe, hw); s.lineTo(xe, -hw); s.lineTo(R * Math.cos(a), -hw);
+    s.absarc(0, 0, R, -a, a, true);
+    const hole = new THREE.Path(); hole.absarc(0, 0, P.capHole, 0, Math.PI * 2, true); s.holes.push(hole);
+    return s;
+  };
+  cap.add(mesh(slab(capPlan(), plateInner, plateOuter), M.steel, 'capTop'));
+  cap.add(mesh(slab(capPlan(), -plateOuter, -plateInner), M.steel, 'capBottom'));
+
+  // Rear U-bend: side profile in XZ, extruded across the strap width
+  const xb = xe - 0.01, ro = plateOuter, ri = plateInner;
+  const u = new THREE.Shape();
+  u.moveTo(xb, ro); u.lineTo(xe, ro); u.absarc(xe, ro - rr, rr, Math.PI / 2, 0, true);
+  u.lineTo(rear, -ro + rr); u.absarc(xe, -ro + rr, rr, 0, -Math.PI / 2, true);
+  u.lineTo(xb, -ro); u.lineTo(xb, -ri); u.lineTo(xe, -ri);
+  u.absarc(xe, -ro + rr, rr - P.capSheet, -Math.PI / 2, 0, false);
+  u.lineTo(rear - P.capSheet, ro - rr); u.absarc(xe, ro - rr, rr - P.capSheet, 0, Math.PI / 2, false);
+  u.lineTo(xb, ri); u.closePath();
+  const bend = new THREE.ExtrudeGeometry(u, { depth: P.capWidth, bevelEnabled: false, curveSegments: 16 });
+  bend.rotateX(Math.PI / 2); bend.translate(0, hw, 0);
+  cap.add(mesh(bend, M.steel, 'capBend'));
+
+  // Embossed pivot ring (the part that sets the 10.00 mm thickness)
+  const prof = [[P.capHole, 0], [P.capHole, 0.10], [P.capHole + 0.5, 0.2], [(P.capHole + R) / 2 + 0.3, P.ringDome], [R - 0.4, 0.16], [R, 0]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  for (const sgn of [1, -1]) {
+    const ring = new THREE.LatheGeometry(prof, 96); ring.rotateX(sgn * Math.PI / 2); ring.translate(0, 0, sgn * plateOuter);
+    cap.add(mesh(ring, M.steel, 'pivotRing'));
+  }
+  // Four pressed ridges on each face
+  const rx0 = 36.6 - P.pivotX, rx1 = Math.min(53.5 - P.pivotX, xe - 0.5);
+  for (const sgn of [1, -1]) for (const y of [-3.45, -1.15, 1.15, 3.45]) {
+    const g = new THREE.CapsuleGeometry(0.28, rx1 - rx0, 4, 12); g.rotateZ(Math.PI / 2); g.scale(1, 1, 0.5);
+    g.translate((rx0 + rx1) / 2, y, sgn * plateOuter);
+    cap.add(mesh(g, M.steel, 'ridge'));
+  }
+  usb.add(cap);
+  applySwivel();
+}
+
+/* ---------- Dimensions ---------- */
+const dims = new THREE.Group(); scene.add(dims);
+const lineMat = new THREE.LineBasicMaterial({ color: 0x8a867e });
+function dimLine(a, b, offsetDir, text) {
+  const g = new THREE.Group();
+  const off = offsetDir.clone();
+  const A = a.clone().add(off), B = b.clone().add(off);
+  const pts = [a, A, A, B, B, b];
+  const dir = B.clone().sub(A).normalize(), n = off.clone().normalize(), tick = 1.2;
+  for (const p of [A, B]) { const s = dir.clone().multiplyScalar(tick * (p === A ? 1 : -1)); pts.push(p, p.clone().add(s).addScaledVector(n, tick * .5), p, p.clone().add(s).addScaledVector(n, -tick * .5)); }
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+  const el = document.createElement('div'); el.className = 'dim'; el.textContent = text;
+  const lbl = new CSS2DObject(el); lbl.position.copy(A).lerp(B, .5); g.add(lbl);
+  dims.add(g);
+}
+function updateDims(box) {
+  dims.traverse(o => { if (o.element) o.element.remove(); if (o.geometry) o.geometry.dispose(); });
+  dims.clear();
+  const { min: m, max: M2 } = box, s = box.getSize(new THREE.Vector3());
+  dimLine(new THREE.Vector3(m.x, m.y, m.z), new THREE.Vector3(M2.x, m.y, m.z), new THREE.Vector3(0, -6, 0), s.x.toFixed(2) + ' mm');
+  dimLine(new THREE.Vector3(M2.x, m.y, m.z), new THREE.Vector3(M2.x, M2.y, m.z), new THREE.Vector3(6, 0, 0), s.y.toFixed(2) + ' mm');
+  dimLine(new THREE.Vector3(M2.x, M2.y, m.z), new THREE.Vector3(M2.x, M2.y, M2.z), new THREE.Vector3(6, 0, 0), s.z.toFixed(2) + ' mm');
+  dims.visible = document.getElementById('tDims').checked;
+}
+
+/* ---------- Grid ---------- */
+const grid = new THREE.Group(); scene.add(grid);
+function buildGrid(z) {
+  grid.clear();
+  const g1 = new THREE.GridHelper(120, 120, 0x9a968e, 0x9a968e); g1.material.opacity = .12; g1.material.transparent = true;
+  const g10 = new THREE.GridHelper(120, 12, 0x9a968e, 0x9a968e); g10.material.opacity = .35; g10.material.transparent = true;
+  for (const g of [g1, g10]) { g.rotation.x = Math.PI / 2; g.position.set(30, 0, z - 0.01); grid.add(g); }
+}
+
+/* ---------- Measure ---------- */
+const TARGET = { L: 57.18, W: 17.28, T: 10.00 };
+function measure() {
+  usb.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(usb, true);
+  const s = box.getSize(new THREE.Vector3());
+  const set = (k, v) => {
+    document.getElementById('m' + k).textContent = v.toFixed(2);
+    const ok = Math.abs(v - TARGET[k]) < 0.005;
+    const c = document.getElementById('c' + k); c.textContent = ok ? '✓' : (v > TARGET[k] ? '+' : '') + (v - TARGET[k]).toFixed(2); c.className = ok ? 'ok' : 'bad';
+  };
+  set('L', s.x); set('W', s.y); set('T', s.z);
+  updateDims(box); buildGrid(box.min.z);
+  window.__measured = { L: +s.x.toFixed(3), W: +s.y.toFixed(3), T: +s.z.toFixed(3) };
+  return box;
+}
+
+/* ---------- Swivel ---------- */
+const swivel = document.getElementById('swivel');
+function applySwivel() {
+  const deg = +swivel.value;
+  document.getElementById('swivelVal').textContent = deg + '°' + (deg === 0 ? ' · open' : deg === 180 ? ' · closed' : '');
+  if (cap) cap.rotation.z = THREE.MathUtils.degToRad(deg);
+}
+swivel.addEventListener('input', () => { applySwivel(); measure(); });
+
+/* ---------- Views ---------- */
+const views = { iso: [1, -1.25, 0.95], top: [0, -0.0001, 1], side: [0, -1, 0.0001], front: [-1, 0, 0.0001] };
+function setView(name) {
+  const box = new THREE.Box3().setFromObject(usb), c = box.getCenter(new THREE.Vector3());
+  const d = 125, v = new THREE.Vector3(...views[name]).normalize().multiplyScalar(d);
+  controls.target.copy(c); camera.position.copy(c).add(v); controls.update();
+}
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+/* ---------- Toggles ---------- */
+document.getElementById('tDims').onchange = e => dims.visible = e.target.checked;
+document.getElementById('tGrid').onchange = e => grid.visible = e.target.checked;
+document.getElementById('tCap').onchange = e => { cap.visible = !e.target.checked; };
+document.getElementById('tWire').onchange = e => allMats.forEach(m => m.wireframe = e.target.checked);
+
+/* ---------- Parameters panel ---------- */
+const paramsEl = document.getElementById('params');
+function renderParams() {
+  paramsEl.innerHTML = '';
+  for (const k of Object.keys(DEFAULTS)) {
+    const row = document.createElement('label'); row.className = 'param';
+    row.innerHTML = `<span>${LABELS[k]}</span><input type="number" step="0.01" value="${P[k]}">`;
+    row.querySelector('input').onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v) && v > 0) { P[k] = v; rebuild(); } };
+    paramsEl.appendChild(row);
+  }
+}
+document.getElementById('resetParams').onclick = () => { Object.assign(P, DEFAULTS); renderParams(); rebuild(); };
+function rebuild() { buildUSB(); allMats.forEach(m => m.wireframe = document.getElementById('tWire').checked); cap.visible = !document.getElementById('tCap').checked; measure(); }
+
+/* ---------- Export ---------- */
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+document.getElementById('exportStl').onclick = () => {
+  const wasVisible = cap.visible; cap.visible = true; usb.updateMatrixWorld(true);
+  const data = new STLExporter().parse(usb, { binary: true });
+  cap.visible = wasVisible;
+  download(new Blob([data], { type: 'model/stl' }), `kingston-dt101g2-${+swivel.value === 0 ? 'open' : swivel.value + 'deg'}.stl`);
+};
+document.getElementById('exportJson').onclick = () =>
+  download(new Blob([JSON.stringify({ model: 'Kingston DT101 G2', units: 'mm', swivelDeg: +swivel.value, measured: window.__measured, params: P }, null, 2)], { type: 'application/json' }), 'kingston-dt101g2.json');
+
+/* ---------- Loop ---------- */
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h); labels.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(view);
+renderParams(); rebuild(); resize(); setView('iso');
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); labels.render(scene, camera); });
+window.__ready = true;
+</script>
+</body>
+</html>
