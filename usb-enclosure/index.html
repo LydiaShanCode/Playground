@@ -5,89 +5,105 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>USB Enclosure Lab</title>
 <style>
-:root{color-scheme:light;--bg:light-dark(#fff,#121211);--panel:light-dark(#faf9f7,#181816);--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#e3e1dc,#2f2d2a);--ok:light-dark(#1f7a3e,#5fcf86);--bad:light-dark(#b3261e,#ff8a80);--accent:#b3122a}
+:root{color-scheme:light;--bg:light-dark(#fff,#121211);--panel:light-dark(#faf9f7,#181816);--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#e3e1dc,#2f2d2a);--ok:light-dark(#1f7a3e,#5fcf86);--bad:light-dark(#b3261e,#ff8a80);--warn:#9a5b00;--accent:#b3122a}
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif;display:grid;grid-template-columns:340px 1fr;overflow:hidden}
-aside{background:var(--panel);border-right:1px solid var(--line);padding:22px 20px;overflow:auto}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif;display:grid;grid-template-columns:360px 1fr;overflow:hidden}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:22px 20px 40px;overflow:auto}
 h1{font-size:22px;letter-spacing:-.01em;margin:0 0 2px}
-.sub{color:var(--muted);margin:0 0 18px}
-.steps{display:flex;gap:6px;margin-bottom:18px}
+.sub{color:var(--muted);margin:0 0 16px}
+.steps{display:flex;gap:6px;margin-bottom:6px}
 .steps span{flex:1;text-align:center;border:1px solid var(--line);border-radius:999px;padding:5px 8px;font-size:12px;color:var(--muted)}
+.steps span.done{color:var(--ink)}
 .steps span.on{border-color:var(--accent);color:var(--ink);font-weight:600}
-h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:20px 0 8px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 0 8px;display:flex;justify-content:space-between;align-items:center}
+h2 .lock{text-transform:none;letter-spacing:0;font-weight:500}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-td,th{padding:5px 0;border-bottom:1px solid var(--line);text-align:right}
+td,th{padding:4px 0;border-bottom:1px solid var(--line);text-align:right}
 th{font-weight:500;color:var(--muted);font-size:12px}
 td:first-child,th:first-child{text-align:left}
 .ok{color:var(--ok)}.bad{color:var(--bad)}
-label.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0}
-input[type=range]{width:100%}
+.warns{margin:8px 0 0;padding:0;list-style:none;font-size:12px}
+.warns li{color:var(--warn);background:#fff6e5;border:1px solid #f1dcb4;border-radius:6px;padding:5px 8px;margin-top:6px}
+.warns li.good{color:var(--ok);background:#eef8f1;border-color:#cbe8d4}
+label.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0}
 .btns{display:flex;flex-wrap:wrap;gap:6px}
-button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:6px 11px;cursor:pointer}
+button,select{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:6px 11px;cursor:pointer}
 button:hover{border-color:var(--muted)}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-details{border-top:1px solid var(--line);margin-top:18px;padding-top:10px}
-summary{cursor:pointer;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
-.param{display:grid;grid-template-columns:1fr 78px;gap:8px;align-items:center;padding:3px 0}
-.param input{font:inherit;width:100%;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);text-align:right}
-.note{color:var(--muted);font-size:12px;margin:10px 0 0}
-#view{position:relative;overflow:hidden;background:radial-gradient(circle at 50% 40%,light-dark(#f4f3f0,#26241f),light-dark(#dcd9d3,#0d0d0c))}
+button.on{border-color:var(--accent)}
+.group{border:1px solid var(--line);border-radius:12px;padding:6px 12px 8px;margin-top:10px;background:var(--bg)}
+.group>b{display:block;font-size:13px;margin:4px 0 2px}
+.p{display:grid;grid-template-columns:1fr 64px;gap:2px 10px;align-items:center;padding:5px 0}
+.p span{font-size:13px}
+.p input[type=range]{grid-column:1 / -1;width:100%;margin:0}
+.p input[type=number]{font:inherit;font-size:13px;width:100%;padding:2px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.p.chk,.p.sel{grid-template-columns:1fr auto}
+.p small{grid-column:1 / -1;color:var(--muted);font-size:11.5px;line-height:1.35}
+.note{color:var(--muted);font-size:12px;margin:8px 0 0}
+#view{position:relative;overflow:hidden;background:radial-gradient(circle at 50% 40%,#f4f3f0,#d6d3cc)}
 #view canvas{display:block}
-.dim{font:600 12px/1 ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:light-dark(rgba(255,255,255,.85),rgba(20,20,18,.85));border:1px solid var(--line);border-radius:6px;padding:4px 6px;white-space:nowrap;pointer-events:none}
+.dim{font:600 12px/1 ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);background:rgba(255,255,255,.88);border:1px solid var(--line);border-radius:6px;padding:4px 6px;white-space:nowrap;pointer-events:none}
 .hud{position:absolute;left:14px;bottom:12px;color:var(--muted);font-size:12px;pointer-events:none}
+.busy{position:absolute;right:14px;top:12px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.8);border:1px solid var(--line);border-radius:999px;padding:3px 10px;opacity:0;transition:opacity .15s}
+.busy.on{opacity:1}
 @media (max-width:760px){body{grid-template-columns:1fr;grid-template-rows:55vh 1fr;overflow:auto}#view{order:-1}aside{border-right:0;border-top:1px solid var(--line)}}
 </style>
 <script type="importmap">
 {"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "manifold-3d":"https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js"
 }}
 </script>
 </head>
 <body>
 <aside>
   <h1>USB Enclosure Lab</h1>
-  <p class="sub">Kingston DataTraveler 101 G2, swivel open. All units mm.</p>
-  <div class="steps"><span class="on">1 · Model USB</span><span>2 · Enclosure</span><span>3 · Print</span></div>
+  <p class="sub">A snap-lid case for the Kingston DataTraveler 101 G2. All units mm.</p>
+  <div class="steps"><span class="done">1 · Model USB ✓</span><span class="on">2 · Enclosure</span><span>3 · Print</span></div>
 
-  <h2>Envelope check</h2>
+  <h2>Drive <span class="lock">🔒 fixed to the datasheet</span></h2>
   <table>
     <tr><th></th><th>Datasheet</th><th>Model</th><th></th></tr>
-    <tr><td>Length (X)</td><td>57.18</td><td id="mL">–</td><td id="cL"></td></tr>
-    <tr><td>Width (Y)</td><td>17.28</td><td id="mW">–</td><td id="cW"></td></tr>
-    <tr><td>Thickness (Z)</td><td>10.00</td><td id="mT">–</td><td id="cT"></td></tr>
+    <tr><td>Length</td><td>57.18</td><td id="mL">–</td><td id="cL"></td></tr>
+    <tr><td>Width</td><td>17.28</td><td id="mW">–</td><td id="cW"></td></tr>
+    <tr><td>Thickness</td><td>10.00</td><td id="mT">–</td><td id="cT"></td></tr>
   </table>
-  <p class="note" id="swivelNote">Measured from the model's bounding box. The datasheet values hold with the cap fully open (0°).</p>
 
-  <h2>Swivel cap</h2>
-  <label class="row"><span>Rotation</span><b id="swivelVal">0°</b></label>
-  <input id="swivel" type="range" min="0" max="180" step="1" value="0">
+  <h2>Case</h2>
+  <table>
+    <tr><td>Outer size (L × W × H)</td><td id="sOuter">–</td></tr>
+    <tr><td>Width with wings</td><td id="sWings">–</td></tr>
+    <tr><td>Plug sticking out</td><td id="sPlug">–</td></tr>
+    <tr><td>Base / lid height</td><td id="sParts">–</td></tr>
+  </table>
+  <ul class="warns" id="warns"></ul>
 
   <h2>View</h2>
-  <div class="btns">
+  <div class="btns" id="viewBtns">
     <button data-view="iso">Iso</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="front">Front</button>
   </div>
+  <div class="p"><span>Lift lid</span><input type="number" id="liftN" step="1" min="0" max="30" value="0"><input type="range" id="lift" min="0" max="30" step="0.5" value="0"></div>
+  <label class="row"><span>Show drive</span><input id="tDrive" type="checkbox" checked></label>
+  <label class="row"><span>Cut-away (half section)</span><input id="tCut" type="checkbox"></label>
+  <label class="row"><span>Show lid</span><input id="tLid" type="checkbox" checked></label>
   <label class="row"><span>Dimensions</span><input id="tDims" type="checkbox" checked></label>
-  <label class="row"><span>Hide swivel cap</span><input id="tCap" type="checkbox"></label>
-  <label class="row"><span>X-ray (wireframe)</span><input id="tWire" type="checkbox"></label>
   <label class="row"><span>mm grid</span><input id="tGrid" type="checkbox" checked></label>
+
+  <h2>Case parameters <button id="reset" style="font-size:12px;padding:3px 9px">Reset</button></h2>
+  <div id="params"></div>
 
   <h2>Export</h2>
   <div class="btns">
-    <button class="primary" id="exportStl">Download USB.stl</button>
-    <button id="exportJson">Parameters .json</button>
+    <button class="primary" id="xBase">Base.stl</button>
+    <button class="primary" id="xLid">Lid.stl</button>
+    <button id="xDrive">USB.stl</button>
+    <button id="xJson">Parameters .json</button>
   </div>
-  <p class="note">The STL is the drive itself (mm, Z up, connector tip at X = 0), for use as a reference body in CAD or to subtract from the enclosure.</p>
-
-  <details>
-    <summary>Model parameters</summary>
-    <div id="params"></div>
-    <p class="note">Overall length, width and thickness come from Kingston's datasheet. Part sizes are measured from the product photo and the USB-A plug spec, so check them with calipers before printing.</p>
-    <div class="btns" style="margin-top:8px"><button id="resetParams">Reset</button></div>
-  </details>
+  <p class="note">Each part is exported as one watertight solid, already oriented for printing: the base sits on its floor and the lid is flipped onto its top. Wings sit flat on the bed, so neither part needs supports.</p>
 </aside>
-<div id="view"><div class="hud">Drag to orbit · right-drag to pan · scroll to zoom</div></div>
+<div id="view"><div class="hud">Drag to orbit · right-drag to pan · scroll to zoom</div><div class="busy" id="busy">Building…</div></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -95,39 +111,61 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import ManifoldModule from 'manifold-3d';
 
-/* ---------- Parameters (mm). Origin: connector tip, centre line. X = length, Y = width, Z = thickness. ---------- */
-const DEFAULTS = {
-  length: 57.18,        // datasheet: tip of connector to end of cap, open
-  ringDia: 17.28,       // datasheet width = pivot ring diameter
-  thickness: 10.00,     // datasheet: over the pivot ring domes
-  pivotX: 27.1,         // pivot centre from connector tip
-  capWidth: 15.6,       // swivel cap strap width
-  capSheet: 0.5,        // stainless sheet thickness
-  ringDome: 0.25,       // height of the embossed ring above the cap
-  capHole: 6.0,         // radius of the window in the cap showing the red boss
-  rearRadius: 1.5,      // corner radius of the cap's rear bend
-  bodyStart: 12.6,      // where the red body begins
-  bodyEnd: 50.0,        // where the red body ends (under the cap)
-  bodyWidth: 15.2,
-  plugLength: 13.0,     // USB-A shell, incl. part inside the body
-  plugWidth: 12.0,
-  plugHeight: 4.5,
-  plugSheet: 0.3,
-};
-const LABELS = {
-  length:'Overall length', ringDia:'Ring diameter (width)', thickness:'Overall thickness', pivotX:'Pivot from tip',
-  capWidth:'Cap strap width', capSheet:'Cap sheet', ringDome:'Ring dome height', capHole:'Cap window radius',
-  rearRadius:'Rear bend radius', bodyStart:'Body start X', bodyEnd:'Body end X', bodyWidth:'Body width',
-  plugLength:'Plug length', plugWidth:'Plug width', plugHeight:'Plug height', plugSheet:'Plug sheet'
-};
-const P = { ...DEFAULTS };
+const here = location.pathname.endsWith('/') || location.pathname.endsWith('.html') ? location.href : location.href + '/';
+const { buildCase, CASE_DEFAULTS } = await import(new URL('case.js', here).href);
+
+/* ---------- Drive: fixed (not user-adjustable). Origin: connector tip, centre line. X = length, Y = width, Z = thickness. ---------- */
+const P = Object.freeze({
+  length: 57.18, ringDia: 17.28, thickness: 10.00, pivotX: 27.1, capWidth: 15.6, capSheet: 0.5, ringDome: 0.25,
+  capHole: 6.0, rearRadius: 1.5, bodyStart: 12.6, bodyEnd: 50.0, bodyWidth: 15.2,
+  plugLength: 13.0, plugWidth: 12.0, plugHeight: 4.5, plugSheet: 0.3,
+});
+
+/* ---------- Case parameters (user-adjustable) ---------- */
+const SPEC = [
+  { g: 'Fit' },
+  { k: 'clearance', l: 'Fit clearance', min: 0.05, max: 0.8, step: 0.05, h: 'Gap around the drive. 0.2–0.3 suits most FDM printers.' },
+  { k: 'plugGap', l: 'Plug slot clearance', min: 0, max: 1, step: 0.05 },
+  { g: 'Shell' },
+  { k: 'wall', l: 'Side & rear wall', min: 1.2, max: 4, step: 0.1 },
+  { k: 'floor', l: 'Top & bottom thickness', min: 0.8, max: 4, step: 0.1 },
+  { k: 'frontWall', l: 'Front wall', min: 0.6, max: 4, step: 0.1, h: 'A thinner front wall leaves more plug sticking out.' },
+  { k: 'corner', l: 'Corner roundness', min: 0.5, max: 6, step: 0.1 },
+  { g: 'Lid & snaps' },
+  { k: 'split', l: 'Split height', min: -4, max: 4, step: 0.1, h: 'Where base and lid meet, measured from the drive\'s centre line. 0 means equal halves.' },
+  { k: 'lipHeight', l: 'Lip height', min: 1, max: 4.5, step: 0.1, h: 'The base\'s inner lip that slides up into the lid and keeps it aligned.' },
+  { k: 'lipThickness', l: 'Lip thickness', min: 0.6, max: 1.6, step: 0.05 },
+  { k: 'lipGap', l: 'Lip sliding gap', min: 0.05, max: 0.4, step: 0.05, h: 'Smaller is tighter. Raise it if the lid won\'t go on.' },
+  { k: 'snapRadius', l: 'Snap bump size', min: 0, max: 0.8, step: 0.05, h: 'How far each bump stands out from the lip. Bigger means a firmer click; 0 turns snaps off.' },
+  { k: 'snapLength', l: 'Snap bump length', min: 3, max: 20, step: 0.5 },
+  { k: 'snapCount', l: 'Snaps per side', min: 0, max: 4, step: 1 },
+  { k: 'pryNotch', l: 'Fingernail notch at the rear', type: 'chk' },
+  { g: 'Wings' },
+  { k: 'wings', l: 'Wings', type: 'chk' },
+  { k: 'wingsOn', l: 'Attach to', type: 'sel', opts: [[0, 'Base'], [1, 'Lid']] },
+  { k: 'wingSpan', l: 'Wing size', min: 8, max: 32, step: 0.5 },
+  { k: 'wingAngle', l: 'Sweep angle (°)', min: -30, max: 70, step: 1 },
+  { k: 'wingPos', l: 'Position along case', min: 0.15, max: 0.9, step: 0.01, h: '0 is the plug end, 1 the rear.' },
+  { k: 'wingThickness', l: 'Puffiness (thickness)', min: 2, max: 8, step: 0.1 },
+  { k: 'wingCurl', l: 'Curl on the wing', type: 'chk' },
+  { g: 'Look' },
+  { k: 'translucency', l: 'Translucency', min: 0, max: 1, step: 0.05, look: true },
+  { k: 'frost', l: 'Frost', min: 0, max: 1, step: 0.05, look: true },
+];
+const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
+const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS };
+const STORE = 'usb-enclosure-case-v1';
+const C = { ...DEF, ...(JSON.parse(localStorage.getItem(STORE) || '{}')) };
 
 /* ---------- Renderer ---------- */
 const view = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.localClippingEnabled = true;
 view.appendChild(renderer.domElement);
 const labels = new CSS2DRenderer();
 labels.domElement.style.cssText = 'position:absolute;inset:0;pointer-events:none';
@@ -146,14 +184,14 @@ controls.enableDamping = true;
 const M = {
   steel: new THREE.MeshStandardMaterial({ color: 0xdfe2e6, metalness: 1, roughness: 0.18 }),
   plug: new THREE.MeshStandardMaterial({ color: 0xc9c6bf, metalness: 1, roughness: 0.55 }),
-  body: new THREE.MeshPhysicalMaterial({ color: 0xb3122a, roughness: 0.3, transmission: 0.35, thickness: 3, clearcoat: 0.6, clearcoatRoughness: 0.2 }),
+  body: new THREE.MeshPhysicalMaterial({ color: 0xb3122a, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.2 }),
   boss: new THREE.MeshPhysicalMaterial({ color: 0x8e0f22, roughness: 0.4, clearcoat: 0.4 }),
   tongue: new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.7 }),
   gold: new THREE.MeshStandardMaterial({ color: 0xe0b14a, metalness: 1, roughness: 0.3 }),
 };
-const allMats = Object.values(M);
+const caseMat = new THREE.MeshPhysicalMaterial({ color: 0xe9e8e3, roughness: 0.4, transmission: 0.8, thickness: 2.0, ior: 1.46, side: THREE.DoubleSide, specularIntensity: 0.5, attenuationColor: new THREE.Color(0xf1efe8), attenuationDistance: 6 });
+const cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
 
-/* ---------- Geometry helpers ---------- */
 function roundedRect(x0, y0, x1, y1, r) {
   const s = new THREE.Shape();
   s.moveTo(x0 + r, y0); s.lineTo(x1 - r, y0); s.absarc(x1 - r, y0 + r, r, -Math.PI / 2, 0);
@@ -261,7 +299,64 @@ function buildUSB() {
     cap.add(mesh(g, M.steel, 'ridge'));
   }
   usb.add(cap);
-  applySwivel();
+}
+
+
+/* ---------- Case ---------- */
+const W = await ManifoldModule(); W.setup();
+const caseGroup = new THREE.Group(); caseGroup.name = 'case'; scene.add(caseGroup);
+const baseMesh = new THREE.Mesh(new THREE.BufferGeometry(), caseMat); baseMesh.name = 'base';
+const lidMesh = new THREE.Mesh(new THREE.BufferGeometry(), caseMat); lidMesh.name = 'lid';
+caseGroup.add(baseMesh, lidMesh);
+let parts = null, info = null;
+
+function toGeometry(man) {
+  const m = man.getMesh();
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(m.numVert * 3);
+  for (let i = 0; i < m.numVert; i++) for (let j = 0; j < 3; j++) pos[i * 3 + j] = m.vertProperties[i * m.numProp + j];
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(m.triVerts), 1));
+  return toCreasedNormals(g, THREE.MathUtils.degToRad(35));
+}
+
+function rebuildCase() {
+  if (parts) { parts.base.delete(); parts.lid.delete(); }
+  const t = performance.now();
+  parts = buildCase(W, C);
+  info = parts.info;
+  baseMesh.geometry.dispose(); baseMesh.geometry = toGeometry(parts.base);
+  lidMesh.geometry.dispose(); lidMesh.geometry = toGeometry(parts.lid);
+  window.__build = { ms: Math.round(performance.now() - t), base: parts.base.status(), lid: parts.lid.status(), baseGenus: parts.base.genus(), lidGenus: parts.lid.genus() };
+  applyLift(); report(); measure();
+}
+
+let pending = false;
+function scheduleRebuild() {
+  if (pending) return; pending = true;
+  document.getElementById('busy').classList.add('on');
+  requestAnimationFrame(() => setTimeout(() => { pending = false; rebuildCase(); document.getElementById('busy').classList.remove('on'); }, 0));
+}
+
+function applyLook() { caseMat.transmission = C.translucency; caseMat.roughness = C.frost; caseMat.opacity = 1; caseMat.needsUpdate = true; }
+
+/* ---------- Report ---------- */
+const f = v => v.toFixed(2);
+function report() {
+  const [L, Wd, H] = info.outer;
+  const bb = new THREE.Box3().setFromObject(caseGroup);
+  document.getElementById('sOuter').textContent = `${f(L)} × ${f(Wd)} × ${f(H)}`;
+  document.getElementById('sWings').textContent = C.wings ? f(bb.max.y - bb.min.y) : '–';
+  document.getElementById('sPlug').textContent = f(info.plugExposed);
+  document.getElementById('sParts').textContent = `${f(info.baseHeight)} / ${f(info.lidHeight)}`;
+  const w = [];
+  if (info.lidWallAtLip < 0.8) w.push(`The lid wall around the lip is only ${f(info.lidWallAtLip)} mm. Use a thicker wall or a thinner lip (0.8 mm or more is safer).`);
+  if (!info.lipClearsCeiling) w.push('The lip is taller than the space above the split, so the lid recess cuts into its ceiling. Lower the lip or the split.');
+  if (info.plugExposed < 10.5) w.push(`Only ${f(info.plugExposed)} mm of plug sticks out, which may not seat fully in every port. Thin the front wall.`);
+  if (info.splitClamped) w.push('Split height was clamped to keep it inside the drive cavity.');
+  if (C.snapRadius > 0 && C.snapRadius > C.lipGap + 0.6) w.push('Very large snaps: the lid may be hard to fit without flexing.');
+  if (C.snapCount === 0 || C.snapRadius === 0) w.push('No snaps: only friction from the lip will hold the lid.');
+  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : '<li class="good">Fit looks printable. Snaps click into grooves on the lid.</li>';
 }
 
 /* ---------- Dimensions ---------- */
@@ -269,10 +364,9 @@ const dims = new THREE.Group(); scene.add(dims);
 const lineMat = new THREE.LineBasicMaterial({ color: 0x8a867e });
 function dimLine(a, b, offsetDir, text) {
   const g = new THREE.Group();
-  const off = offsetDir.clone();
-  const A = a.clone().add(off), B = b.clone().add(off);
+  const A = a.clone().add(offsetDir), B = b.clone().add(offsetDir);
   const pts = [a, A, A, B, B, b];
-  const dir = B.clone().sub(A).normalize(), n = off.clone().normalize(), tick = 1.2;
+  const dir = B.clone().sub(A).normalize(), n = offsetDir.clone().normalize(), tick = 1.2;
   for (const p of [A, B]) { const s = dir.clone().multiplyScalar(tick * (p === A ? 1 : -1)); pts.push(p, p.clone().add(s).addScaledVector(n, tick * .5), p, p.clone().add(s).addScaledVector(n, -tick * .5)); }
   g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
   const el = document.createElement('div'); el.className = 'dim'; el.textContent = text;
@@ -282,10 +376,10 @@ function dimLine(a, b, offsetDir, text) {
 function updateDims(box) {
   dims.traverse(o => { if (o.element) o.element.remove(); if (o.geometry) o.geometry.dispose(); });
   dims.clear();
-  const { min: m, max: M2 } = box, s = box.getSize(new THREE.Vector3());
-  dimLine(new THREE.Vector3(m.x, m.y, m.z), new THREE.Vector3(M2.x, m.y, m.z), new THREE.Vector3(0, -6, 0), s.x.toFixed(2) + ' mm');
-  dimLine(new THREE.Vector3(M2.x, m.y, m.z), new THREE.Vector3(M2.x, M2.y, m.z), new THREE.Vector3(6, 0, 0), s.y.toFixed(2) + ' mm');
-  dimLine(new THREE.Vector3(M2.x, M2.y, m.z), new THREE.Vector3(M2.x, M2.y, M2.z), new THREE.Vector3(6, 0, 0), s.z.toFixed(2) + ' mm');
+  const { min: m, max: X } = box, s = box.getSize(new THREE.Vector3());
+  dimLine(new THREE.Vector3(m.x, m.y, m.z), new THREE.Vector3(X.x, m.y, m.z), new THREE.Vector3(0, -6, 0), s.x.toFixed(2) + ' mm');
+  dimLine(new THREE.Vector3(X.x, m.y, m.z), new THREE.Vector3(X.x, X.y, m.z), new THREE.Vector3(6, 0, 0), s.y.toFixed(2) + ' mm');
+  dimLine(new THREE.Vector3(X.x, X.y, m.z), new THREE.Vector3(X.x, X.y, X.z), new THREE.Vector3(6, 0, 0), s.z.toFixed(2) + ' mm');
   dims.visible = document.getElementById('tDims').checked;
 }
 
@@ -293,8 +387,8 @@ function updateDims(box) {
 const grid = new THREE.Group(); scene.add(grid);
 function buildGrid(z) {
   grid.clear();
-  const g1 = new THREE.GridHelper(120, 120, 0x9a968e, 0x9a968e); g1.material.opacity = .12; g1.material.transparent = true;
-  const g10 = new THREE.GridHelper(120, 12, 0x9a968e, 0x9a968e); g10.material.opacity = .35; g10.material.transparent = true;
+  const g1 = new THREE.GridHelper(140, 140, 0x9a968e, 0x9a968e); g1.material.opacity = .12; g1.material.transparent = true;
+  const g10 = new THREE.GridHelper(140, 14, 0x9a968e, 0x9a968e); g10.material.opacity = .35; g10.material.transparent = true;
   for (const g of [g1, g10]) { g.rotation.x = Math.PI / 2; g.position.set(30, 0, z - 0.01); grid.add(g); }
 }
 
@@ -302,77 +396,93 @@ function buildGrid(z) {
 const TARGET = { L: 57.18, W: 17.28, T: 10.00 };
 function measure() {
   usb.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(usb, true);
-  const s = box.getSize(new THREE.Vector3());
+  const s = new THREE.Box3().setFromObject(usb, true).getSize(new THREE.Vector3());
   const set = (k, v) => {
     document.getElementById('m' + k).textContent = v.toFixed(2);
     const ok = Math.abs(v - TARGET[k]) < 0.005;
-    const c = document.getElementById('c' + k); c.textContent = ok ? '✓' : (v > TARGET[k] ? '+' : '') + (v - TARGET[k]).toFixed(2); c.className = ok ? 'ok' : 'bad';
+    const c = document.getElementById('c' + k); c.textContent = ok ? '✓' : (v - TARGET[k]).toFixed(2); c.className = ok ? 'ok' : 'bad';
   };
   set('L', s.x); set('W', s.y); set('T', s.z);
-  updateDims(box); buildGrid(box.min.z);
   window.__measured = { L: +s.x.toFixed(3), W: +s.y.toFixed(3), T: +s.z.toFixed(3) };
-  return box;
+  // Dimension lines describe the case (lid seated), wings included
+  const saved = lidMesh.position.z; lidMesh.position.z = 0; caseGroup.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(caseGroup, true);
+  lidMesh.position.z = saved; caseGroup.updateMatrixWorld(true);
+  updateDims(box); buildGrid(box.min.z);
 }
 
-/* ---------- Swivel ---------- */
-const swivel = document.getElementById('swivel');
-function applySwivel() {
-  const deg = +swivel.value;
-  document.getElementById('swivelVal').textContent = deg + '°' + (deg === 0 ? ' · open' : deg === 180 ? ' · closed' : '');
-  if (cap) cap.rotation.z = THREE.MathUtils.degToRad(deg);
-}
-swivel.addEventListener('input', () => { applySwivel(); measure(); });
+/* ---------- View controls ---------- */
+const lift = document.getElementById('lift'), liftN = document.getElementById('liftN');
+function applyLift() { lidMesh.position.z = +lift.value; }
+lift.oninput = () => { liftN.value = lift.value; applyLift(); };
+liftN.onchange = () => { lift.value = liftN.value; applyLift(); };
 
-/* ---------- Views ---------- */
 const views = { iso: [1, -1.25, 0.95], top: [0, -0.0001, 1], side: [0, -1, 0.0001], front: [-1, 0, 0.0001] };
 function setView(name) {
-  const box = new THREE.Box3().setFromObject(usb), c = box.getCenter(new THREE.Vector3());
-  const d = 125, v = new THREE.Vector3(...views[name]).normalize().multiplyScalar(d);
+  const box = new THREE.Box3().setFromObject(caseGroup), c = box.getCenter(new THREE.Vector3());
+  const v = new THREE.Vector3(...views[name]).normalize().multiplyScalar(150);
   controls.target.copy(c); camera.position.copy(c).add(v); controls.update();
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
-
-/* ---------- Toggles ---------- */
 document.getElementById('tDims').onchange = e => dims.visible = e.target.checked;
 document.getElementById('tGrid').onchange = e => grid.visible = e.target.checked;
-document.getElementById('tCap').onchange = e => { cap.visible = !e.target.checked; };
-document.getElementById('tWire').onchange = e => allMats.forEach(m => m.wireframe = e.target.checked);
+document.getElementById('tDrive').onchange = e => usb.visible = e.target.checked;
+document.getElementById('tLid').onchange = e => lidMesh.visible = e.target.checked;
+document.getElementById('tCut').onchange = e => { caseMat.clippingPlanes = e.target.checked ? [cutPlane] : []; caseMat.needsUpdate = true; };
 
-/* ---------- Parameters panel ---------- */
+/* ---------- Parameter panel ---------- */
 const paramsEl = document.getElementById('params');
 function renderParams() {
   paramsEl.innerHTML = '';
-  for (const k of Object.keys(DEFAULTS)) {
-    const row = document.createElement('label'); row.className = 'param';
-    row.innerHTML = `<span>${LABELS[k]}</span><input type="number" step="0.01" value="${P[k]}">`;
-    row.querySelector('input').onchange = e => { const v = parseFloat(e.target.value); if (Number.isFinite(v) && v > 0) { P[k] = v; rebuild(); } };
-    paramsEl.appendChild(row);
+  let grp;
+  for (const s of SPEC) {
+    if (s.g) { grp = document.createElement('div'); grp.className = 'group'; grp.innerHTML = `<b>${s.g}</b>`; paramsEl.appendChild(grp); continue; }
+    const row = document.createElement('label');
+    const commit = v => { C[s.k] = v; localStorage.setItem(STORE, JSON.stringify(C)); if (s.look) applyLook(); else scheduleRebuild(); };
+    if (s.type === 'chk') {
+      row.className = 'p chk'; row.innerHTML = `<span>${s.l}</span><input type="checkbox" ${C[s.k] ? 'checked' : ''}>`;
+      row.querySelector('input').onchange = e => commit(e.target.checked ? 1 : 0);
+    } else if (s.type === 'sel') {
+      row.className = 'p sel'; row.innerHTML = `<span>${s.l}</span><select>${s.opts.map(([v, t]) => `<option value="${v}" ${C[s.k] == v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+      row.querySelector('select').onchange = e => commit(+e.target.value);
+    } else {
+      row.className = 'p';
+      row.innerHTML = `<span>${s.l}</span><input type="number" min="${s.min}" max="${s.max}" step="${s.step}" value="${C[s.k]}"><input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${C[s.k]}">${s.h ? `<small>${s.h}</small>` : ''}`;
+      const [num, rng] = row.querySelectorAll('input');
+      rng.oninput = () => { num.value = rng.value; commit(+rng.value); };
+      num.onchange = () => { let v = Math.min(s.max, Math.max(s.min, parseFloat(num.value))); if (!Number.isFinite(v)) v = DEF[s.k]; num.value = rng.value = v; commit(v); };
+    }
+    grp.appendChild(row);
   }
 }
-document.getElementById('resetParams').onclick = () => { Object.assign(P, DEFAULTS); renderParams(); rebuild(); };
-function rebuild() { buildUSB(); allMats.forEach(m => m.wireframe = document.getElementById('tWire').checked); cap.visible = !document.getElementById('tCap').checked; measure(); }
+document.getElementById('reset').onclick = () => { Object.assign(C, DEF); localStorage.removeItem(STORE); renderParams(); applyLook(); scheduleRebuild(); };
 
 /* ---------- Export ---------- */
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
-document.getElementById('exportStl').onclick = () => {
-  const wasVisible = cap.visible; cap.visible = true; usb.updateMatrixWorld(true);
-  const data = new STLExporter().parse(usb, { binary: true });
-  cap.visible = wasVisible;
-  download(new Blob([data], { type: 'model/stl' }), `kingston-dt101g2-${+swivel.value === 0 ? 'open' : swivel.value + 'deg'}.stl`);
-};
-document.getElementById('exportJson').onclick = () =>
-  download(new Blob([JSON.stringify({ model: 'Kingston DT101 G2', units: 'mm', swivelDeg: +swivel.value, measured: window.__measured, params: P }, null, 2)], { type: 'application/json' }), 'kingston-dt101g2.json');
+function stlOf(man, flip) {
+  const g = toGeometry(man);
+  if (flip) g.rotateX(Math.PI);
+  g.computeBoundingBox(); const b = g.boundingBox;
+  g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z);      // centred, resting on Z = 0
+  const data = new STLExporter().parse(new THREE.Mesh(g), { binary: true });
+  g.dispose();
+  return new Blob([data], { type: 'model/stl' });
+}
+document.getElementById('xBase').onclick = () => download(stlOf(parts.base, false), 'dt101g2-case-base.stl');
+document.getElementById('xLid').onclick = () => download(stlOf(parts.lid, true), 'dt101g2-case-lid.stl');
+document.getElementById('xDrive').onclick = () => { usb.updateMatrixWorld(true); download(new Blob([new STLExporter().parse(usb, { binary: true })], { type: 'model/stl' }), 'kingston-dt101g2-open.stl'); };
+document.getElementById('xJson').onclick = () => download(new Blob([JSON.stringify({ drive: 'Kingston DT101 G2 (open)', units: 'mm', case: C, caseInfo: info }, null, 2)], { type: 'application/json' }), 'dt101g2-case.json');
 
-/* ---------- Loop ---------- */
+/* ---------- Go ---------- */
 function resize() {
   const w = view.clientWidth, h = view.clientHeight;
   renderer.setSize(w, h); labels.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(view);
-renderParams(); rebuild(); resize(); setView('iso');
+buildUSB(); renderParams(); applyLook(); rebuildCase(); resize(); setView('iso');
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); labels.render(scene, camera); });
 window.__ready = true;
+window.__api = { C, rebuild: rebuildCase, setLift: v => { lift.value = v; applyLift(); }, setView };
 </script>
 </body>
 </html>
