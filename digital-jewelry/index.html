@@ -383,7 +383,7 @@ function makeWrappedCase() {
   seam.position.set(O - OR * (1 - Math.SQRT1_2), -(O - OR * (1 - Math.SQRT1_2)), z(-3.2)); seam.rotation.z = PI / 4; seam.renderOrder = 2; g.add(seam);
 
   // freeform square-cabochon wrap: a slim rim wire hugging the front edge and one hugging the back edge, joined in a wrapped bail;
-  // two loose wires cross the face with small kinks, wrap over the 15 mm sides to the back and round again,
+  // two loose wires cross the face in smooth curves, wrap over the 15 mm sides to the back and round again,
   // and end in a tight spiral, an open curl and a small loop. Everything stays off the lit screen area.
   const WR = 0.016;                                        // ~21 ga round wire
   const HR = 0.73 + WR + 0.006;                            // rim hugs the 0.73 case edge
@@ -419,20 +419,20 @@ function makeWrappedCase() {
   }
   const F = (x, y) => new V3(x, y, zf), Bk = (x, y) => new V3(x, y, -zf);
 
-  // wire 1: from the back over the left edge, a kinked sweep across the top margin, over the top to the back,
+  // wire 1: from the back over the left edge, a smooth sweep across the top margin, over the top to the back,
   // diagonally down the back, over the left edge again, ending in an open curl at the lower-left of the front
   g.add(tube([Bk(-0.38, 0.06), Bk(-0.55, 0.15), ...overEdge('L', 0.24, false),
-              F(-0.56, 0.3), F(-0.4, 0.43), F(-0.22, 0.46), F(-0.12, 0.49), F(-0.06, 0.57), F(0.1, 0.6), F(0.28, 0.63),
-              ...overEdge('T', 0.42, true),
-              Bk(0.3, 0.5), Bk(0.02, 0.2), Bk(-0.3, -0.1), Bk(-0.55, -0.27), ...overEdge('L', -0.32, false),
+              F(-0.56, 0.3), F(-0.38, 0.44), F(-0.12, 0.52), F(0.14, 0.575), F(0.36, 0.6), F(0.47, 0.635),
+              ...overEdge('T', 0.52, true),
+              Bk(0.4, 0.5), Bk(0.05, 0.2), Bk(-0.3, -0.1), Bk(-0.55, -0.27), ...overEdge('L', -0.32, false),
               F(-0.62, -0.36), ...spiral(-0.55, -0.52, 0.14, 1.55, 2.3, 1, zf)], WR, metal, 900));
 
-  // wire 2: a tight spiral at the lower right, a zig-zag along the bottom margin, over the bottom edge, up the back,
+  // wire 2: a tight spiral at the lower right, a gentle curve along the bottom margin, over the bottom edge, up the back,
   // over the right edge and into a small open loop at the upper right
   g.add(tube([...spiral(0.5, -0.52, 0.085, 2.4, -PI / 2, 1, zf).reverse(),
-              F(0.37, -0.62), F(0.26, -0.61), F(0.19, -0.67), F(0.08, -0.63), F(-0.02, -0.685), F(-0.15, -0.675),
-              ...overEdge('B', -0.3, true),
-              Bk(-0.18, -0.52), Bk(0.18, -0.12), Bk(0.5, 0.15), ...overEdge('R', 0.24, false),
+              F(0.34, -0.635), F(0.12, -0.655), F(-0.08, -0.648), F(-0.25, -0.642), F(-0.345, -0.655),
+              ...overEdge('B', -0.39, true),
+              Bk(-0.26, -0.52), Bk(0.16, -0.12), Bk(0.5, 0.15), ...overEdge('R', 0.24, false),
               F(0.64, 0.29), ...spiral(0.6, 0.43, 0.075, 1.3, -PI / 2 + 0.35, 1, zf)], WR, metal, 800));
 
   // wire 3: anchored under the back binding, diagonally up the back, over the top edge and into a large curl at the upper left
