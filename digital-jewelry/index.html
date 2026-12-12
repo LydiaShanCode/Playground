@@ -382,54 +382,77 @@ function makeWrappedCase() {
   const seam = new THREE.Mesh(new THREE.BoxGeometry(mm(0.45), mm(0.45), mm(15.0)), caseWallMat);
   seam.position.set(O - OR * (1 - Math.SQRT1_2), -(O - OR * (1 - Math.SQRT1_2)), z(-3.2)); seam.rotation.z = PI / 4; seam.renderOrder = 2; g.add(seam);
 
-  // rim wires, front and back; their ends rise and pinch together to meet at the twist
-  const rp = rimPath(H, 0.22, 0.1, 140);
-  for (const z of [RZ, -RZ]) {
-    const sz = Math.sign(z);
-    const pts = [new V3(-0.012, H + 0.075, sz * 0.028), new V3(-0.03, H + 0.05, z * 0.45), new V3(-0.06, H + 0.02, z), ...rp.map(p => new V3(p.x, p.y, z)),
-                 new V3(0.06, H + 0.02, z), new V3(0.03, H + 0.05, z * 0.45), new V3(0.012, H + 0.075, sz * 0.028)];
-    g.add(tube(pts, 0.018, metal, 420));
-  }
-  // coil wraps binding the two rims (left, right, bottom with a gap for the jump ring)
-  const Z = new V3(0, 0, 1), cb = RZ + 0.03;
-  g.add(coil(new V3(-H, -0.52, 0), new V3(-H, -0.26, 0), new V3(-1, 0, 0), Z, 0.032, cb, 6, 0.011));   // gap for USB-C
-  g.add(coil(new V3(-H, 0.26, 0), new V3(-H, 0.5, 0), new V3(-1, 0, 0), Z, 0.032, cb, 6, 0.011));
-  g.add(coil(new V3(H, -0.36, 0), new V3(H, 0.28, 0), new V3(1, 0, 0), Z, 0.032, cb, 14, 0.011));      // switch sits above
-  g.add(coil(new V3(-0.46, -H, 0), new V3(-0.18, -H, 0), new V3(0, -1, 0), Z, 0.032, cb, 6, 0.011));
-  g.add(coil(new V3(0.18, -H, 0), new V3(0.46, -H, 0), new V3(0, -1, 0), Z, 0.032, cb, 6, 0.011));
-
-  // decorative front sweeps ending in spirals, kept off the active area
-  const fz = FZ;
-  g.add(tube([new V3(H, 0.5, RZ), new V3(0.74, 0.48, fz), new V3(0.6, 0.42, fz), new V3(0.56, 0.3, fz),
-              new V3(0.6, 0.12, fz), new V3(0.66, -0.04, fz), new V3(0.68, -0.2, fz), ...spiral(0.58, -0.36, 0.1, 1.7, 0, -1, fz)], 0.014, metal, 360));
-  g.add(tube([new V3(-H, -0.24, RZ), new V3(-0.74, -0.3, fz), new V3(-0.6, -0.48, fz), new V3(-0.38, -0.6, fz),
-              new V3(-0.14, -0.61, fz), ...spiral(0.02, -0.5, 0.1, 1.7, -PI / 2, 1, fz)], 0.014, metal, 360));
-  g.add(tube([new V3(-H, 0.12, RZ), new V3(-0.73, 0.14, fz), new V3(-0.62, 0.3, fz), ...spiral(-0.6, 0.45, 0.11, 1.5, -PI / 2, -1, fz).slice(1)], 0.012, metal, 260));
-
-  // crossing wires on the back
-  for (const sx_ of [1, -1]) {
-    const dz = sx_ > 0 ? 0 : -0.024;
-    g.add(tube([new V3(-H * sx_, 0.42, -RZ), new V3(-0.72 * sx_, 0.39, -FZ), new V3(0, 0, -FZ - 0.005 + dz),
-                new V3(0.72 * sx_, -0.39, -FZ), new V3(H * sx_, -0.42, -RZ)], 0.014, metal, 160));
-  }
-
-  // top: two-strand twist then a double bail loop (in the y-z plane)
-  const X = new V3(1, 0, 0);
-  for (let i = 0; i < 2; i++) {
-    const pts = [], N = 72, turns = 3;
-    for (let k = 0; k <= N; k++) {
-      const u = k / N, th = PI / 2 + i * PI + u * turns * TAU;
-      pts.push(new V3(0.021 * Math.cos(th), TW0 + (TW1 - TW0) * u, 0.021 * Math.sin(th)));
+  // classic square-cabochon wrap: a bundle of 4 frame wires round the girdle, held by short 3-turn bindings;
+  // above the case the bundle splits: the middle wires make the bail, the outer ones curl into scrolls that hold front and back;
+  // at the bottom the front and back wires pull over the edge into a pinch loop
+  const WR = 0.016;                                        // ~21 ga round wire
+  const FRZ = [CZ - WR, CZ - 3.1 * WR, -(CZ - 3.1 * WR), -(CZ - WR)];   // frame wires across the girdle
+  const NZ = [0.048, 0.016, -0.016, -0.048];               // the same wires bunched at the neck
+  const NECK = H + 0.1, NX = 0.017;
+  const DROP_Y = -H - 0.03;                                // middle wires pinched under the case; the charm's jump ring hangs here
+  const rp = rimPath(H, 0.22, 0.1, 160);
+  const faceZ = s => s * (CZ + WR + 0.001);
+  function pinchLoop(s) {                                  // front (s = 1) or back (s = −1) wire's bottom loop
+    const zf = faceZ(s), cx = 0, cy = -0.6, r = 0.085, pts = [];
+    pts.push(new V3(-0.17, -0.775, s * (CZ + 0.006)), new V3(-0.12, -0.715, zf));
+    const N = 40, t0 = -0.9, t1 = PI + 0.9;
+    for (let i = 0; i <= N; i++) {
+      const t = t0 + (t1 - t0) * i / N, lift = s * 2.1 * WR * Math.max(0, (i / N - 0.8) / 0.2);
+      pts.push(new V3(cx + r * Math.cos(t), cy + r * Math.sin(t), zf + lift));
     }
-    const dir = i ? -1 : 1, xo = i ? -0.017 : 0.017;
-    for (let k = 1; k <= 40; k++) {
-      const ph = dir * (0.16 + (TAU - 0.32) * k / 40);
-      pts.push(new V3(xo, BAIL_Y - BAIL_R * Math.cos(ph), BAIL_R * Math.sin(ph)));
-    }
-    g.add(tube(pts, 0.017, metal, 400));
+    pts.push(new V3(0.12, -0.715, zf + s * 2.1 * WR), new V3(0.17, -0.775, s * (CZ + 0.006) + s * 0.012));
+    return pts;
   }
-  g.add(coil(new V3(0, TW0 - 0.035, 0), new V3(0, TW0 + 0.045, 0), X, Z, 0.047, 0.047, 4, 0.01));
-  g.add(coil(new V3(0, TW1 - 0.07, 0), new V3(0, TW1 - 0.005, 0), X, Z, 0.045, 0.045, 3.5, 0.01));
+  for (let i = 0; i < 4; i++) {
+    const zi = FRZ[i], pts = [], hand = 0.004;
+    pts.push(new V3(-NX, NECK, NZ[i]), new V3(-0.045, H + 0.04, (zi + NZ[i]) / 2));
+    let looped = false;
+    rp.forEach((q, k) => {
+      const outer = i === 0 || i === 3;
+      if (q.y < -H + 1e-3 && Math.abs(q.x) < 0.24) {
+        if (!looped) {                                     // outer wires: pinch loops; middle wires: pinch together under the case into a drop
+          pts.push(...(outer ? pinchLoop(Math.sign(zi)) : [new V3(-0.17, -H - 0.005, zi * 0.8), new V3(-0.1, DROP_Y, NZ[i]),
+                   new V3(0, DROP_Y - 0.004, NZ[i]), new V3(0.1, DROP_Y, NZ[i]), new V3(0.17, -H - 0.005, zi * 0.8)]));
+          looped = true;
+        }
+        return;
+      }
+      const w = 1 + hand * Math.sin(k * 0.21 + i * 1.7);    // hand-bent: not machine-perfect
+      pts.push(new V3(q.x * w, q.y * w, zi + 0.002 * Math.sin(k * 0.13 + i)));
+    });
+    pts.push(new V3(0.045, H + 0.04, (zi + NZ[i]) / 2), new V3(NX, NECK, NZ[i]));
+    g.add(tube(pts, WR, metal, 900));
+  }
+  // short bindings: 3 tight turns at six points (clear of the USB-C port and the switch)
+  const Z = new V3(0, 0, 1), X = new V3(1, 0, 0);
+  const bind = (p, n, d, turns = 3) => g.add(coil(p.clone().addScaledVector(d, -0.034), p.clone().addScaledVector(d, 0.034), n, Z, 0.03, CZ + 0.009, turns, 0.0105));
+  for (const sx of [1, -1]) {
+    bind(new V3(sx * H, 0.26, 0), new V3(sx, 0, 0), new V3(0, 1, 0));
+    bind(new V3(sx * H, -0.4, 0), new V3(sx, 0, 0), new V3(0, 1, 0));
+    bind(new V3(sx * 0.42, -H, 0), new V3(0, -1, 0), X);
+  }
+  g.add(coil(new V3(0, H + 0.025, 0), new V3(0, NECK - 0.005, 0), X, Z, 0.046, 0.075, 3.5, 0.0105));   // neck binding
+  for (const sx of [-1, 1]) g.add(coil(new V3(sx * 0.055, DROP_Y, 0), new V3(sx * 0.11, DROP_Y, 0), new V3(0, -1, 0), Z, 0.026, 0.04, 3, 0.0105));   // drop bindings
+
+  // outer wires: over the top edge and down into open scrolls, front and back
+  for (const s of [1, -1]) for (const sx of [-1, 1]) {
+    const zf = faceZ(s);
+    g.add(tube([new V3(sx * NX, NECK, s * 0.048), new V3(sx * 0.035, NECK + 0.05, s * 0.13), new V3(sx * 0.1, NECK + 0.02, s * 0.3),
+                new V3(sx * 0.16, 0.74, zf), new V3(sx * 0.22, 0.705, zf),
+                ...spiral(sx * 0.35, 0.545, 0.15, 1.4, PI / 2, -sx, zf)], WR, metal, 420));
+  }
+  // middle wires: a stem, then a four-strand ribbon bail looped front-to-back, ends tucked under a stem binding
+  const BX = [-0.048, -0.016, 0.016, 0.048];
+  [[-NX, 0.016], [-NX, -0.016], [NX, -0.016], [NX, 0.016]].forEach(([nx, nz], k) => {
+    const bx = BX[[0, 1, 2, 3][k]] * 0.98, pts = [new V3(nx, NECK, nz), new V3((nx + bx) / 2, NECK + 0.08, nz * 0.5), new V3(bx, TW1 - 0.03, 0)];
+    for (let j = 1; j <= 40; j++) {
+      const ph = 0.16 + (TAU - 0.32) * j / 40;
+      pts.push(new V3(bx, BAIL_Y - BAIL_R * Math.cos(ph), BAIL_R * Math.sin(ph)));
+    }
+    pts.push(new V3(bx * 0.85, TW1 - 0.05, -0.038), new V3(bx * 0.7, TW1 - 0.13, -0.034));
+    g.add(tube(pts, WR, metal, 360));
+  });
+  g.add(coil(new V3(0, TW1 - 0.145, 0), new V3(0, TW1 - 0.035, 0), X, Z, 0.07, 0.06, 4, 0.0105));       // stem binding
 
   // small light in front of the screen, driven by bass
   const pl = new THREE.PointLight(0xd8ecff, 0.3, 2.6, 2); pl.position.set(0, 0, 0.75); g.add(pl);
@@ -518,8 +541,8 @@ const tassels = [];
   c.add(tube([new V3(-0.03, D - DH + 0.03, 0), new V3(-0.06, B + 0.16, 0), new V3(-0.042, B + 0.02, 0), new V3(0, B - CR, 0),
               new V3(0.042, B + 0.02, 0), new V3(0.06, B + 0.16, 0), new V3(0.03, D - DH + 0.03, 0)], CR, cord, 80));
 
-  // jump ring under the case, hooking both rims
-  const jr = []; for (let i = 0; i < 48; i++) { const a = i / 48 * TAU; jr.push(new V3(0, -0.85 + 0.1 * Math.cos(a), (RZ + 0.04) * Math.sin(a))); }
+  // jump ring hooked round the wire drop under the case
+  const jr = []; for (let i = 0; i < 48; i++) { const a = i / 48 * TAU; jr.push(new V3(0, -0.879 + 0.071 * Math.cos(a), 0.071 * Math.sin(a))); }
   c.add(tube(jr, 0.014, metal, 96, true));
   const jb = -0.95 + 0.014 + CR, K = -1.3;
   c.add(tube([new V3(-0.03, K + 0.1, 0), new V3(-0.05, jb - 0.08, 0), new V3(-0.035, jb - 0.015, 0), new V3(0, jb, 0),
