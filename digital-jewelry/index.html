@@ -51,6 +51,11 @@ button[aria-pressed=true]{background:#2a2622;color:#fff;border-color:#2a2622}
     <label><input type="radio" name="oled" value="blue">Blue</label>
     <label><input type="radio" name="oled" value="duo">Yellow/Blue</label>
   </div>
+  <h3>Background</h3>
+  <div class="seg">
+    <label><input type="radio" name="bg" value="white" checked>White</label>
+    <label><input type="radio" name="bg" value="black">Black</label>
+  </div>
   <h3>Board</h3>
   <div class="seg">
     <label><input type="radio" name="pcb" value="blue" checked>Blue</label>
@@ -74,6 +79,8 @@ button[aria-pressed=true]{background:#2a2622;color:#fff;border-color:#2a2622}
     <button id="playBtn" type="button" disabled>Play</button>
   </div>
   <div id="status">Idle · tap the scene to listen</div>
+  <h3>Case</h3>
+  <label class="check"><input type="checkbox" id="openChk">Open back lid</label>
   <h3>Motion</h3>
   <label class="check"><input type="checkbox" id="rotChk" checked>Auto-rotate</label>
   <label class="check"><input type="checkbox" id="swingChk" checked>Swing</label>
@@ -171,7 +178,7 @@ const SUB = 4, scr = document.createElement('canvas'); scr.width = 128 * SUB; sc
 const sx = scr.getContext('2d'), scrImg = sx.createImageData(scr.width, scr.height);
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
 const OLED_COLORS = { white: [[226, 240, 255]], blue: [[70, 186, 255]], duo: [[255, 214, 64], [70, 186, 255]] };  // duo: rows 0–15 yellow
-let oledColor = 'white';
+let oledColor = 'white', invertBg = true;      // white background by default: the SSD1306's invert mode (lit background, dark dots)
 const screenTex = new THREE.CanvasTexture(scr);
 screenTex.encoding = THREE.sRGBEncoding;
 screenTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -181,11 +188,12 @@ function drawOled(levels) {
   const d = scrImg.data, W = scr.width, pal = OLED_COLORS[oledColor];
   let lit = 0;
   for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) {
-    const l = levels ? levels[(y * 128 + x) * 2] / 85 : 0, on = l / 3 > BAYER4[(y & 3) * 4 + (x & 3)];
+    const l = levels ? levels[(y * 128 + x) * 2] / 85 : 0, on = (l / 3 > BAYER4[(y & 3) * 4 + (x & 3)]) !== invertBg;
     const c = on ? pal[pal.length > 1 && y >= 16 ? 1 : 0] : OFF; lit += on;
     for (let j = 0; j < SUB; j++) for (let i = 0; i < SUB; i++) {
       const k = ((y * SUB + j) * W + x * SUB + i) * 4, gap = i === SUB - 1 || j === SUB - 1;
-      d[k] = gap ? OFF[0] : c[0]; d[k + 1] = gap ? OFF[1] : c[1]; d[k + 2] = gap ? OFF[2] : c[2]; d[k + 3] = 255;
+      const m = gap ? (on ? 0.35 : 1) : 0;          // thin dark gaps between pixels (the panel's fill factor is high)
+      d[k] = c[0] + (OFF[0] - c[0]) * m; d[k + 1] = c[1] + (OFF[1] - c[1]) * m; d[k + 2] = c[2] + (OFF[2] - c[2]) * m; d[k + 3] = 255;
     }
   }
   sx.putImageData(scrImg, 0, 0); screenTex.needsUpdate = true;
@@ -325,43 +333,53 @@ const shieldMat = new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: 1
 const pouchMat = new THREE.MeshStandardMaterial({ color: 0xb9bcc2, metalness: 0.75, roughness: 0.38 });
 const kaptonMat = new THREE.MeshStandardMaterial({ color: 0xe0a32c, roughness: 0.4 });
 const holeMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.8 });
+const jstMat = new THREE.MeshStandardMaterial({ color: 0xece3cc, roughness: 0.55 });     // JST-PH nylon
+const plugMat = new THREE.MeshStandardMaterial({ color: 0xf6f3ec, roughness: 0.5 });
+const seamMat = new THREE.MeshBasicMaterial({ color: 0x3a3a3a, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
 const wireMats = [0x1a1a1a, 0xd8312b, 0xf2c230, 0x2f6fe0].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 }));
-[xiaoMat, goldMat, shieldMat, pouchMat, kaptonMat, ...wireMats].forEach(m => m.color.convertSRGBToLinear());
+[xiaoMat, goldMat, shieldMat, pouchMat, kaptonMat, jstMat, plugMat, ...wireMats].forEach(m => m.color.convertSRGBToLinear());
 const BOX = (g, w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(mm(w), mm(h), mm(d)), m); b.position.set(mm(x), mm(y), mm(z)); g.add(b); return b; };
 const wire = (g, pts, m, r = 0.22) => g.add(tube(pts.map(p => new V3(mm(p[0]), mm(p[1]), mm(p[2]))), mm(r), m, 40));
 
 function makeInternals() {
   const g = new THREE.Group();
-  // 402025 LiPo (4 × 20 × 25 mm, ~150 mAh) right behind the OLED's PCB
-  BOX(g, 25, 20, 4, pouchMat, 0, -1, -2.6);
-  BOX(g, 18, 8, 0.1, kaptonMat, -1, -1, -4.65);
-  BOX(g, 4, 6, 1.2, kaptonMat, 12.5, 6.5, -2.6);                     // protection-circuit fold
-  // XIAO ESP32 (21 × 17.8 mm), components facing the back cover, USB-C out through the left wall
-  const xz = -5.5;                                                    // PCB centre
+  // XIAO ESP32 (21 × 17.8 mm) right behind the OLED, components facing back, USB-C out through the left wall
+  const xz = -1.3;                                                    // PCB centre
   BOX(g, 21, 17.8, 1, xiaoMat, -3, 0, xz);
   BOX(g, 12, 11, 2.2, shieldMat, 0.5, 0, xz - 1.6);                   // RF shield over the ESP32
   for (let i = 0; i < 7; i++) for (const sy of [-1, 1]) BOX(g, 1.4, 1.2, 1.05, goldMat, -12 + i * 2.54 + 1.0, sy * 8.4, xz);
   BOX(g, 1.6, 1.2, 0.8, shieldMat, -9.5, 4.5, xz - 0.9); BOX(g, 1.6, 1.2, 0.8, shieldMat, -9.5, -4.5, xz - 0.9);   // BOOT / RESET
-  const usb = BOX(g, 7.4, 8.9, 3.2, shieldMat, -11.6, 0, xz - 2.1);   // USB-C receptacle, reaching the wall opening
+  BOX(g, 7.4, 8.9, 3.2, shieldMat, -11.6, 0, xz - 2.1);               // USB-C receptacle, reaching the wall opening
   BOX(g, 0.3, 6.8, 1.3, holeMat, -15.2, 0, xz - 2.1);                 // its mouth, flush with the outside of the wall
-  // mini slide switch on the battery's + lead, knob through the right wall
-  BOX(g, 3, 6.7, 2.6, xiaoMat, 12.6, 8.8, -7.2);
-  BOX(g, 1.6, 1.6, 1.4, shieldMat, 14.9, 9.3, -7.2);
-  // wiring: OLED GND / VCC / SCL / SDA pads → XIAO pins; battery → switch → XIAO BAT pads
+  // mini slide switch beside the XIAO, knob through the right wall
+  BOX(g, 3, 6.7, 2.6, xiaoMat, 12.6, 8.8, -3.0);
+  BOX(g, 1.6, 1.6, 1.4, shieldMat, 14.9, 9.3, -3.0);
+  // 402025 LiPo (4 × 20 × 25 mm, ~150 mAh) last, right under the snap-on lid, so it can be swapped
+  const bat = new THREE.Group(); g.add(bat);
+  BOX(bat, 25, 20, 4, pouchMat, 0, -1, -7.4);
+  BOX(bat, 18, 8, 0.1, kaptonMat, -1, -1, -9.45);
+  BOX(bat, 4, 6, 1.2, kaptonMat, 12.5, 6.5, -7.4);                    // protection-circuit fold
+  // JST-PH 2-pin: battery plug into a socket on a short pigtail; unplug to swap the battery
+  BOX(g, 6.4, 4.6, 3.4, jstMat, 3.4, 11.4, -5.6);                     // socket (pigtail side)
+  BOX(bat, 4.4, 4.0, 3.0, plugMat, 8.6, 11.4, -5.6);                  // plug (battery side)
+  wire(bat, [[12.2, 9.4, -7.0], [12.6, 11, -6.4], [10.8, 11.8, -5.9]], wireMats[1]);    // battery + → plug
+  wire(bat, [[11.6, 9.4, -7.8], [12, 10.8, -6.8], [10.8, 11.0, -5.4]], wireMats[0]);    // battery − → plug
+  // wiring: OLED GND / VCC / SCL / SDA pads → XIAO edge pins; socket + → switch → BAT+; socket − → BAT−
   const padY = 13.65 - 2.6;
-  [-3.81, -1.27, 1.27, 3.81].forEach((x, i) => wire(g, [[x, padY, -0.8], [x, padY - 0.6, -2.2], [x * 1.3 - 4, 9.6, -4.4], [-12 + (i + 2) * 2.54 + 1, 8.6, -5.0]], wireMats[i]));
-  wire(g, [[12.5, 4, -1.6], [13.6, 6, -3.5], [13.2, 6.2, -6.4], [12.4, 6.6, -7.2]], wireMats[1]);   // + → switch
-  wire(g, [[11.6, 11.4, -7.2], [8, 10.2, -4.9], [2, 3, -4.9], [-3, 1, -4.95]], wireMats[1]);        // switch → BAT+
-  wire(g, [[12.5, 2.8, -3.2], [11, 0, -4.85], [2, -1.5, -4.9], [-3, -1.5, -4.95]], wireMats[0]);     // − → BAT−
+  [-3.81, -1.27, 1.27, 3.81].forEach((x, i) => wire(g, [[x, padY, -0.8], [x * 1.1 - 2, padY - 1.0, -1.1], [-12 + (i + 2) * 2.54 + 1, 8.9, -1.3]], wireMats[i]));
+  wire(g, [[0.3, 11.8, -5.3], [6, 13, -4.2], [11.2, 11.8, -3.2]], wireMats[1]);          // socket + → switch
+  wire(g, [[11.2, 5.6, -3.0], [8, 6.2, -2.4], [-6.7, 1.5, -1.9]], wireMats[1]);          // switch → BAT+
+  wire(g, [[0.3, 11.0, -5.9], [-2, 8, -3.0], [-6.7, -1.5, -1.9]], wireMats[0]);         // socket − → BAT−
   return g;
 }
 
 /* ---------- shared wrapped case ---------- */
-// stack, front to back (mm): bezel 4.4→3.2, OLED glass 3.1 … PCB −0.2, LiPo −0.6→−4.6, XIAO −5→−9.2, back cover −9.6→−10.8
+// stack, front to back (mm): bezel 4.4→3.2, OLED glass 3.1 … PCB −0.2, XIAO −0.8→−5, LiPo −5.4→−9.4, snap-on lid −9.6→−10.8
 const STACK_SHIFT = mm(3.2);           // centres that 15.2 mm stack on z = 0
 const CZ = mm(7.6);                    // case half-depth
 const RZ = CZ - 0.02, FZ = CZ + 0.015; // rim wire depth, decorative wires in front / behind
 
+const lids = [];                         // snap-on back lids (both objects), opened from the panel
 function makeWrappedCase() {
   const g = new THREE.Group();
   const inside = new THREE.Group(); inside.position.z = STACK_SHIFT;
@@ -374,13 +392,32 @@ function makeWrappedCase() {
   const bg1 = new THREE.ExtrudeGeometry(bez, { depth: mm(1.2) - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 3, curveSegments: 16 });
   bg1.translate(0, 0, z(3.2) + bv);
   const wall = rrect(new THREE.Shape(), 0, 0, O, O, OR); wall.holes.push(rrect(new THREE.Path(), 0, 0, I, I, IR));
-  const wg = new THREE.ExtrudeGeometry(wall, { depth: mm(12.8), bevelEnabled: false, curveSegments: 16 }); wg.translate(0, 0, z(-9.6));
-  const bg2 = new THREE.ExtrudeGeometry(rrect(new THREE.Shape(), 0, 0, O - bv, O - bv, OR - bv), { depth: mm(1.2) - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelSegments: 3, curveSegments: 16 });
-  bg2.translate(0, 0, z(-10.8) + bv);
-  [bg1, wg, bg2].forEach(geo => { const o = new THREE.Mesh(geo, [caseCapMat, caseWallMat]); o.renderOrder = 2; g.add(o); });
+  const wg = new THREE.ExtrudeGeometry(wall, { depth: mm(14.0), bevelEnabled: false, curveSegments: 16 }); wg.translate(0, 0, z(-10.8));
+  [bg1, wg].forEach(geo => { const o = new THREE.Mesh(geo, [caseCapMat, caseWallMat]); o.renderOrder = 2; g.add(o); });
+  // snap-on back lid: sits inside the wall opening, flush with the back; 4 cantilever hooks click into the wall
+  const lid = new THREE.Group(); g.add(lid); lids.push(lid);
+  const LG = mm(0.15), lb = mm(0.3);
+  const lgeo = new THREE.ExtrudeGeometry(rrect(new THREE.Shape(), 0, 0, I - LG - lb, I - LG - lb, IR - LG - lb),
+    { depth: mm(1.2) - 2 * lb, bevelEnabled: true, bevelThickness: lb, bevelSize: lb, bevelSegments: 2, curveSegments: 16 });
+  lgeo.translate(0, 0, z(-10.8) + lb);
+  const lm = new THREE.Mesh(lgeo, [caseCapMat, caseWallMat]); lm.renderOrder = 2; lid.add(lm);
+  for (const [hx, hy, w, h] of [[0, 1, 6, 1], [0, -1, 6, 1], [1, 0, 1, 6], [-1, 0, 1, 6]]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(mm(w), mm(h), mm(2.4)), caseWallMat);                  // flexing arm
+    arm.position.set(hx * (I - LG - mm(0.6)), hy * (I - LG - mm(0.6)), z(-8.4)); arm.renderOrder = 2; lid.add(arm);
+    const hook = new THREE.Mesh(new THREE.BoxGeometry(mm(hx ? 1.4 : w), mm(hy ? 1.4 : h), mm(0.8)), caseWallMat);   // barb
+    hook.position.set(hx * (I - LG - mm(0.2)), hy * (I - LG - mm(0.2)), z(-7.6)); hook.renderOrder = 2; lid.add(hook);
+  }
+  // the parting line round the lid, and a pry notch for a fingernail or coin
+  const seamShape = rrect(new THREE.Shape(), 0, 0, I + mm(0.05), I + mm(0.05), IR + mm(0.05));
+  seamShape.holes.push(rrect(new THREE.Path(), 0, 0, I - LG - mm(0.1), I - LG - mm(0.1), IR - LG - mm(0.1)));
+  const seam = new THREE.Mesh(new THREE.ShapeGeometry(seamShape, 16), seamMat); seam.position.z = z(-10.8) - 0.0015;
+  seam.renderOrder = 3; g.add(seam);
+  const pry = new THREE.Mesh(new THREE.CircleGeometry(mm(1.6), 20, 0, PI), seamMat);
+  pry.rotation.z = PI; pry.position.set(-0.3, -I - mm(0.05), z(-10.8) - 0.0016); pry.renderOrder = 3; g.add(pry);
+
   // z-seam: where each printed layer starts and ends, a faint raised line down one corner
-  const seam = new THREE.Mesh(new THREE.BoxGeometry(mm(0.45), mm(0.45), mm(15.0)), caseWallMat);
-  seam.position.set(O - OR * (1 - Math.SQRT1_2), -(O - OR * (1 - Math.SQRT1_2)), z(-3.2)); seam.rotation.z = PI / 4; seam.renderOrder = 2; g.add(seam);
+  const zs = new THREE.Mesh(new THREE.BoxGeometry(mm(0.45), mm(0.45), mm(15.0)), caseWallMat);
+  zs.position.set(O - OR * (1 - Math.SQRT1_2), -(O - OR * (1 - Math.SQRT1_2)), z(-3.2)); zs.rotation.z = PI / 4; zs.renderOrder = 2; g.add(zs);
 
   // freeform square-cabochon wrap: a slim rim wire hugging the front edge and one hugging the back edge, joined in a wrapped bail;
   // two loose wires cross the face in smooth curves, wrap over the 15 mm sides to the back and round again,
@@ -409,35 +446,35 @@ function makeWrappedCase() {
     g.add(tube(pts, WR, metal, 900));
   });
 
-  // a wire passing over an edge of the case from one face to the other; side: 'L' 'R' 'T' 'B', c: position along that edge
-  function overEdge(side, c, toBack) {
-    const n = { L: [-1, 0], R: [1, 0], T: [0, 1], B: [0, -1] }[side];
+  // decorative wires live on the front and sides only, so the back lid stays free to snap off.
+  // Each one starts wrapped round the back rim (2¼ turns), runs forward across the side and over the front edge.
+  // side: 'L' 'R' 'T' 'B'; c: position along that edge
+  function fromBackRim(side, c) {
+    const n = { L: [-1, 0], R: [1, 0], T: [0, 1], B: [0, -1] }[side], t = [-n[1], n[0]];
     const at = (d, z) => new V3(n[0] * d + (n[0] ? 0 : c), n[1] * d + (n[1] ? 0 : c), z);
-    const pts = [at(0.67, zf), at(0.752, CZ + 0.012), at(0.777, RIMZ - 0.012), at(0.758, 0.17), at(0.754, 0),
-                 at(0.758, -0.17), at(0.777, -RIMZ + 0.012), at(0.752, -CZ - 0.012), at(0.67, -zf)];
-    return toBack ? pts : pts.reverse();
+    const pts = [], N = 48, th1 = 2 * TAU + 0.6, th0 = th1 - 2.25 * TAU, ar = WR + 0.0115;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, th = th0 + (th1 - th0) * u, d = HR + ar * Math.cos(th), along = (u - 0.5) * 0.07;
+      pts.push(new V3(n[0] * d + t[0] * along + (n[0] ? 0 : c), n[1] * d + t[1] * along + (n[1] ? 0 : c), -RIMZ + ar * Math.sin(th)));
+    }
+    pts.push(at(0.776, -RIMZ + 0.08), at(0.757, -0.14), at(0.754, 0.05), at(0.758, 0.2), at(0.777, RIMZ - 0.012), at(0.752, CZ + 0.012), at(0.67, zf));
+    return pts;
   }
-  const F = (x, y) => new V3(x, y, zf), Bk = (x, y) => new V3(x, y, -zf);
+  const F = (x, y) => new V3(x, y, zf);
 
-  // wire 1: from the back over the left edge, a smooth sweep across the top margin, over the top to the back,
-  // diagonally down the back, over the left edge again, ending in an open curl at the lower-left of the front
-  g.add(tube([Bk(-0.38, 0.06), Bk(-0.55, 0.15), ...overEdge('L', 0.24, false),
-              F(-0.56, 0.3), F(-0.38, 0.44), F(-0.12, 0.52), F(0.14, 0.575), F(0.36, 0.6), F(0.47, 0.635),
-              ...overEdge('T', 0.52, true),
-              Bk(0.4, 0.5), Bk(0.05, 0.2), Bk(-0.3, -0.1), Bk(-0.55, -0.27), ...overEdge('L', -0.32, false),
-              F(-0.62, -0.36), ...spiral(-0.55, -0.52, 0.14, 1.55, 2.3, 1, zf)], WR, metal, 900));
-
-  // wire 2: a tight spiral at the lower right, a gentle curve along the bottom margin, over the bottom edge, up the back,
-  // over the right edge and into a small open loop at the upper right
+  // wire 1: in from the left side, a smooth sweep across the top margin, back over the top edge
+  g.add(tube([...fromBackRim('L', 0.24), F(-0.56, 0.3), F(-0.38, 0.44), F(-0.12, 0.52), F(0.14, 0.575), F(0.36, 0.6), F(0.47, 0.635),
+              ...fromBackRim('T', 0.52).reverse()], WR, metal, 900));
+  // wire 2: a tight spiral at the lower right, a gentle curve along the bottom margin, over the bottom edge
   g.add(tube([...spiral(0.5, -0.52, 0.085, 2.4, -PI / 2, 1, zf).reverse(),
               F(0.34, -0.635), F(0.12, -0.655), F(-0.08, -0.648), F(-0.25, -0.642), F(-0.345, -0.655),
-              ...overEdge('B', -0.39, true),
-              Bk(-0.26, -0.52), Bk(0.16, -0.12), Bk(0.5, 0.15), ...overEdge('R', 0.24, false),
-              F(0.64, 0.29), ...spiral(0.6, 0.43, 0.075, 1.3, -PI / 2 + 0.35, 1, zf)], WR, metal, 800));
-
-  // wire 3: anchored under the back binding, diagonally up the back, over the top edge and into a large curl at the upper left
-  g.add(tube([new V3(0.26, -HR - 0.005, -RIMZ - 0.02), Bk(0.24, -0.62), Bk(0.02, -0.2), Bk(-0.2, 0.33), Bk(-0.29, 0.55), ...overEdge('T', -0.3, false),
-              F(-0.27, 0.6), new V3(-0.3, 0.53, zf + 0.004), ...spiral(-0.46, 0.565, 0.12, 1.5, -0.5, -1, zf + 0.006)], WR, metal, 600));
+              ...fromBackRim('B', -0.39).reverse()], WR, metal, 700));
+  // wire 3: over the top edge into a large curl at the upper left
+  g.add(tube([...fromBackRim('T', -0.3), F(-0.27, 0.6), new V3(-0.3, 0.53, zf + 0.004), ...spiral(-0.46, 0.565, 0.12, 1.5, -0.5, -1, zf + 0.006)], WR, metal, 500));
+  // wire 4: round the left side low down into an open curl at the lower left
+  g.add(tube([...fromBackRim('L', -0.32), F(-0.62, -0.36), ...spiral(-0.55, -0.52, 0.14, 1.55, 2.3, 1, zf)], WR, metal, 500));
+  // wire 5: round the right side into a small open loop at the upper right
+  g.add(tube([...fromBackRim('R', 0.24), F(0.64, 0.29), ...spiral(0.6, 0.43, 0.075, 1.3, -PI / 2 + 0.35, 1, zf)], WR, metal, 500));
 
   // small bindings wrapping the rims, like the wraps that anchor a freeform piece
   for (const [x, rz] of [[0.3, RIMZ], [0.3, -RIMZ]]) g.add(coil(new V3(x - 0.04, -HR, rz), new V3(x + 0.04, -HR, rz), new V3(0, -1, 0), Z, 0.028, 0.028, 4, 0.0105));
@@ -646,6 +683,8 @@ $('rotChk').checked = controls.autoRotate;
 $('swingChk').checked = swing;
 $('rotChk').addEventListener('change', e => { controls.autoRotate = e.target.checked; });
 $('swingChk').addEventListener('change', e => { swing = e.target.checked; });
+let lidOpen = false;
+$('openChk').addEventListener('change', e => { lidOpen = e.target.checked; });
 
 /* ---------- the visualizer (dither-audio in a same-origin iframe) ---------- */
 const vizFrame = $('viz');
@@ -667,6 +706,7 @@ const media = () => vizEval('media');
 const unlock = () => vizEval('ac && ac.state === "suspended" && ac.resume()');
 
 document.querySelectorAll('input[name=oled]').forEach(r => r.addEventListener('change', () => { oledColor = r.value; }));
+document.querySelectorAll('input[name=bg]').forEach(r => r.addEventListener('change', () => { invertBg = r.value === 'white'; }));
 document.querySelectorAll('input[name=pcb]').forEach(r => r.addEventListener('change', () => { pcbMat.color.setHex(PCB_COLORS[r.value]).convertSRGBToLinear(); }));
 document.querySelectorAll('input[name=dither]').forEach(r => r.addEventListener('change', () => { if (viz) { viz.__dp.S.dither = r.value; viz.syncPanel(); } }));
 
@@ -723,7 +763,7 @@ renderer.setAnimationLoop(() => {
   if (viz && viz.eval('W') === 128 && viz.eval('H') === 64) {
     const lit = drawOled(viz.eval('texData'));
     const c = OLED_COLORS[oledColor][OLED_COLORS[oledColor].length - 1];
-    for (const pl of screenLights) { pl.intensity = lit * 2.5 + viz.__dp.F.pulse * 0.4; pl.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255); }
+    for (const pl of screenLights) { pl.intensity = Math.min(lit, 0.06) * 2.5 + viz.__dp.F.pulse * 0.25; pl.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255); }
   }
   const amp = swing ? 1 : 0;
   swingT += dt * amp;
@@ -736,6 +776,7 @@ renderer.setAnimationLoop(() => {
     tg.rotation.z = ease(tg.rotation.z, amp * Math.sin(s * 1.05 - 0.9 - i * 0.35) * 0.09, 0.1, 0.1);
     tg.rotation.x = ease(tg.rotation.x, amp * Math.sin(s * 1.4 + i * 1.3) * 0.05, 0.1, 0.1);
   });
+  for (const l of lids) l.position.z = ease(l.position.z, lidOpen ? -0.42 : 0, 0.08, 0.12);   // lid pops straight back off its hooks
   controls.update();
   renderer.render(scene, camera);
 });

@@ -38,7 +38,7 @@ iframe{position:fixed;left:0;top:0;width:128px;height:64px;border:0;opacity:0;po
   </div>
   <div class="row" style="margin-top:10px">
     <button id="demoBtn" type="button">Demo track</button>
-    <button id="invBtn" type="button">Invert</button>
+    <button id="invBtn" type="button">White bg</button>
   </div>
   <div id="warn" hidden></div>
   <div id="status">Not connected</div>
@@ -78,7 +78,7 @@ $('micBtn').onclick = async () => {
   syncButtons();
 };
 $('demoBtn').onclick = () => { if (!viz) return; src() === 'demo' ? viz.stopSources() : (viz.startDemo(), keepAwake()); syncButtons(); };
-let invert = false;
+let invert = true;                       // white background by default (SSD1306 invert: lit background, dark dots)
 $('invBtn').onclick = () => { invert = !invert; syncButtons(); };
 
 /* ---------- frame: visualizer dot levels → 1-bit pixels ---------- */
