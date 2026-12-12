@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Colour catcher · parts at real size</title>
+<style>
+html,body{margin:0;height:100%;background:#ebe5dd;color:#1d1b18;font:14px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+header{position:fixed;left:16px;top:max(14px,env(safe-area-inset-top));right:16px;pointer-events:none;display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+header h1{font-size:18px;margin:0}
+header p{margin:2px 0 0;color:#6f6a62;font-size:13px}
+.bar{pointer-events:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+button{font:inherit;border:0;border-radius:999px;padding:8px 14px;background:#fff;color:#1d1b18;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+button[aria-pressed=true]{background:#1d1b18;color:#fff}
+.tag{position:fixed;left:0;top:0;transform:translate(-50%,-100%);pointer-events:none;white-space:nowrap;
+  background:rgba(255,255,255,.92);border-radius:8px;padding:4px 8px;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.tag b{display:block;font-size:12.5px}
+.tag span{color:#6f6a62;font-variant-numeric:tabular-nums}
+.tag::after{content:"";position:absolute;left:50%;bottom:-5px;width:1px;height:5px;background:rgba(0,0,0,.35)}
+footer{position:fixed;left:16px;bottom:max(12px,env(safe-area-inset-bottom));color:#6f6a62;font-size:12px;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<header>
+  <div><h1>Colour catcher parts</h1><p>Real size. One grid square is 5 mm.</p></div>
+  <div class="bar">
+    <button id="stackBtn" type="button" aria-pressed="false">Stack the Sense</button>
+    <button id="tagBtn" type="button" aria-pressed="true">Labels</button>
+    <button id="topBtn" type="button">Top view</button>
+  </div>
+</header>
+<footer>≈ marks a height estimated from photos; outlines are from the makers' specs.</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const V3 = THREE.Vector3, PI = Math.PI, TAU = PI * 2;
+const $ = id => document.getElementById(id);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- renderer (1 unit = 1 mm) ---------- */
+const host = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xebe5dd);
+const camera = new THREE.PerspectiveCamera(30, 1, 1, 2000);
+camera.position.set(8, 150, 125);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.target.set(4, 0, 4); controls.enableDamping = true; controls.minDistance = 25; controls.maxDistance = 420;
+controls.maxPolarAngle = PI * 0.49;
+
+{ // environment for metal and glass
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.45, '#efe6dc'); grd.addColorStop(0.55, '#b9aea4'); grd.addColorStop(1, '#4a4440');
+  g.fillStyle = grd; g.fillRect(0, 0, 512, 256); g.fillStyle = '#fff';
+  [[60, 50, 70, 40], [300, 40, 110, 34], [430, 80, 40, 60]].forEach(([x, y, w, h]) => g.fillRect(x, y, w, h));
+  const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.mapping = THREE.EquirectangularReflectionMapping;
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(tex).texture; tex.dispose(); pm.dispose();
+}
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8ab9c, 0.45));
+const sun = new THREE.DirectionalLight(0xfff4e8, 1.1); sun.position.set(60, 160, 90); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 90, bottom: -90, near: 10, far: 400 });
+sun.shadow.bias = -0.0005; scene.add(sun);
+
+/* ---------- materials (hex in sRGB) ---------- */
+const M = (c, o = {}) => { const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, ...o }); m.color.convertSRGBToLinear(); return m; };
+const mat = {
+  pcbXiao: M(0x17171a, { roughness: 0.45 }), pcbLcd: M(0x1c3f9e, { roughness: 0.42 }),
+  shield: M(0xc9ccd1, { metalness: 1, roughness: 0.32 }), steel: M(0xb9bcc2, { metalness: 1, roughness: 0.38 }),
+  gold: M(0xd4a640, { metalness: 1, roughness: 0.3 }), black: M(0x0f0f10, { roughness: 0.55 }), plastic: M(0x2a2a2c, { roughness: 0.6 }),
+  white: M(0xf2efe8, { roughness: 0.55 }), nylon: M(0xece3cc, { roughness: 0.55 }), fpc: M(0xc9811f, { roughness: 0.4 }),
+  pouch: M(0xbfc2c7, { metalness: 0.75, roughness: 0.4 }), kapton: M(0xe0a32c, { roughness: 0.4 }), red: M(0xd8312b), wblack: M(0x1a1a1a),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0x0a0b10, roughness: 0.08, metalness: 0, clearcoat: 1, envMapIntensity: 0.6 }),
+  lens: new THREE.MeshPhysicalMaterial({ color: 0x14203a, roughness: 0.05, metalness: 0.2, clearcoat: 1 }),
+  coin: M(0xc8c9cc, { metalness: 1, roughness: 0.35 }), smd: M(0x3a332c, { roughness: 0.6 }),
+};
+const box = (g, w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+const cyl = (g, r, h, m, x, y, z, seg = 40) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+function rrect(s, cx, cy, hw, hh, r) {
+  s.moveTo(cx - hw + r, cy - hh); s.lineTo(cx + hw - r, cy - hh); s.quadraticCurveTo(cx + hw, cy - hh, cx + hw, cy - hh + r);
+  s.lineTo(cx + hw, cy + hh - r); s.quadraticCurveTo(cx + hw, cy + hh, cx + hw - r, cy + hh); s.lineTo(cx - hw + r, cy + hh);
+  s.quadraticCurveTo(cx - hw, cy + hh, cx - hw, cy + hh - r); s.lineTo(cx - hw, cy - hh + r); s.quadraticCurveTo(cx - hw, cy - hh, cx - hw + r, cy - hh); return s;
+}
+// a flat board from a 2D shape (x across, -z for shape y), lying in the xz plane from y0 up by t
+function slab(g, shape, t, m, y0 = 0) {
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false, curveSegments: 48 });
+  geo.rotateX(-PI / 2); geo.translate(0, y0, 0);
+  const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; g.add(o); return o;
+}
+function label(text, w, h, px = 64, color = '#e9e9e9', font = '600') {
+  const c = document.createElement('canvas'); c.width = w * px; c.height = h * px; const g = c.getContext('2d');
+  g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const lines = text.split('\n'); lines.forEach((t, i) => { g.font = `${font} ${(i ? 0.24 : 0.34) * c.height / Math.max(1, lines.length * 0.75)}px ui-sans-serif,system-ui,sans-serif`; g.fillText(t, c.width / 2, c.height * (i + 0.5) / lines.length); });
+  const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  o.rotation.x = -PI / 2; return o;
+}
+
+/* ---------- cutting mat with a 5 mm grid ---------- */
+{
+  const W = 200, D = 130, px = 10, c = document.createElement('canvas'); c.width = W * px; c.height = D * px; const g = c.getContext('2d');
+  g.fillStyle = '#e4ddd2'; g.fillRect(0, 0, c.width, c.height);
+  for (let i = 0; i <= W; i += 5) { g.fillStyle = i % 10 ? 'rgba(90,80,70,.14)' : 'rgba(90,80,70,.3)'; g.fillRect(i * px - (i % 10 ? 0.5 : 1), 0, i % 10 ? 1 : 2, c.height); }
+  for (let j = 0; j <= D; j += 5) { g.fillStyle = j % 10 ? 'rgba(90,80,70,.14)' : 'rgba(90,80,70,.3)'; g.fillRect(0, j * px - (j % 10 ? 0.5 : 1), c.width, j % 10 ? 1 : 2); }
+  g.fillStyle = 'rgba(90,80,70,.55)'; g.font = '28px ui-sans-serif,system-ui'; g.textAlign = 'center';
+  for (let i = 10; i < W; i += 10) g.fillText(i / 10 + ' cm', i * px, c.height - 14);
+  const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
+  const mat2 = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+  mat2.rotation.x = -PI / 2; mat2.position.set(5, -0.01, 5); mat2.receiveShadow = true; scene.add(mat2);
+}
+
+/* ---------- 1. Seeed XIAO ESP32S3 (21 × 17.8 mm) ---------- */
+// lying shield-up, USB-C towards −x. Board 1.0 mm (≈); USB-C 8.94 × 7.35 × 3.16 mm; 7 castellated pins a side at 2.54 mm
+function makeXiao() {
+  const g = new THREE.Group(), T = 1.0;
+  slab(g, rrect(new THREE.Shape(), 0, 0, 10.5, 8.9, 0.6), T, mat.pcbXiao);
+  for (let i = 0; i < 7; i++) for (const s of [-1, 1]) {                       // castellated half-holes
+    const x = -7.62 + i * 2.54;
+    box(g, 1.5, 0.06, 1.6, mat.gold, x, T + 0.03, s * 8.1);
+    const h = cyl(g, 0.5, T + 0.02, mat.gold, x, T / 2, s * 8.9, 16); h.scale.set(1, 1, 1);
+  }
+  box(g, 13.2, 2.2, 12.6, mat.shield, 2.3, T + 1.1, 0);                          // RF shield (≈ height)
+  const lt = label('XIAO\nESP32S3', 12, 6, 64, '#2b2b2b', '700'); lt.position.set(2.3, T + 2.21, 0); g.add(lt);
+  box(g, 7.35, 3.16, 8.94, mat.steel, -10.5 + 7.35 / 2 - 1.0, T + 1.58, 0);      // USB-C, ~1 mm overhang
+  box(g, 0.3, 1.2, 7.0, mat.black, -11.55, T + 1.58, 0);
+  for (const s of [-1, 1]) { box(g, 3.0, 1.0, 2.0, mat.steel, -4.6, T + 0.5, s * 6.6); cyl(g, 0.6, 0.5, mat.black, -4.6, T + 1.25, s * 6.6, 16); }   // B / R buttons
+  box(g, 1.0, 0.4, 0.6, mat.gold, -2.4, T + 0.2, -7.0);                         // charge LED
+  cyl(g, 1.5, 1.25, mat.gold, 9.0, T + 0.62, -6.5, 24);                          // U.FL antenna socket
+  box(g, 1.6, 0.5, 0.9, mat.smd, -6.8, T + 0.25, 3.8); box(g, 1.6, 0.5, 0.9, mat.smd, -6.8, T + 0.25, -3.8);
+  box(g, 7.0, 1.2, 2.6, mat.plastic, 0, -0.6, 0);                                // B2B socket underneath (≈)
+  for (const s of [-1, 1]) box(g, 1.2, 0.05, 1.8, mat.gold, -9.0, -0.03, s * 2.0);  // BAT+ / BAT− pads underneath
+  return g;
+}
+
+/* ---------- 2. Sense expansion board with camera (same 21 × 17.8 outline) ---------- */
+// camera side up: microSD slot, 24-pin FPC socket, OV2640 / OV3660 module (≈ 8.5 mm square, lens ≈ 6 mm)
+function makeSense() {
+  const g = new THREE.Group(), T = 1.0;
+  slab(g, rrect(new THREE.Shape(), 0, 0, 10.5, 8.9, 0.6), T, mat.pcbXiao);
+  box(g, 12.0, 1.4, 11.5, mat.steel, 1.6, T + 0.7, 0);                           // microSD slot
+  box(g, 1.2, 0.1, 9.0, mat.black, 7.9, T + 1.45, 0);
+  box(g, 2.6, 1.0, 10.6, mat.plastic, -7.6, T + 0.5, 0);                         // camera FPC socket
+  // camera ribbon from the socket, folded over onto the SD slot
+  const fp = new THREE.CatmullRomCurve3([new V3(-7.0, T + 1.0, 0), new V3(-5.5, T + 1.9, 0), new V3(-4.0, T + 2.05, 0), new V3(-2.0, T + 2.05, 0)]);
+  const fpc = new THREE.Mesh(new THREE.TubeGeometry(fp, 20, 0.12, 4), mat.fpc); fpc.scale.set(1, 1, 1); g.add(fpc);
+  box(g, 5.0, 0.12, 8.0, mat.fpc, -4.5, T + 2.0, 0);
+  const cam = new THREE.Group(); cam.position.set(2.0, T + 2.1, 0); g.add(cam);
+  box(cam, 8.5, 0.9, 8.5, mat.pcbXiao, 0, 0.45, 0);                              // camera module PCB
+  box(cam, 7.6, 2.8, 7.6, mat.black, 0, 0.9 + 1.4, 0);                            // lens holder
+  cyl(cam, 3.1, 2.4, mat.black, 0, 3.7 + 1.2, 0);                                // lens barrel
+  cyl(cam, 2.2, 0.05, mat.lens, 0, 6.12, 0);
+  cyl(cam, 0.9, 0.06, M(0x3a5a8a, { metalness: 0.5, roughness: 0.1 }), 0, 6.14, 0, 20);
+  box(g, 3.5, 1.0, 2.65, mat.steel, -7.8, -0.5, 5.4);                            // PDM microphone, other side
+  box(g, 7.0, 1.0, 2.6, mat.plastic, 0, -0.5, 0);                                // B2B plug, other side
+  return g;
+}
+
+/* ---------- 3. 1.28" round LCD module (GC9A01, 240 × 240) ---------- */
+// Waveshare-style: round PCB Ø37.5 with a connector tab, 40.4 mm overall; active area Ø32.4 mm (0.135 mm pixels)
+function screenTexture() {
+  const N = 240, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), im = g.createImageData(N, N), d = im.data;
+  const pal = [[206, 168, 214], [120, 92, 168], [36, 28, 54]];
+  const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const X = x >> 1, Y = y >> 1, r = Math.hypot(X - 60, Y - 60);
+    const v = (Math.sin(X * 0.06) + Math.sin(Y * 0.05 + 1) + Math.sin((X + Y) * 0.04 + 2) + Math.sin(r * 0.09)) / 8 + 0.5;
+    const p = Math.min(0.999, Math.max(0, v)) * 2, i = Math.min(1, Math.floor(p)), c2 = (p - i) > (B[(Y & 3) * 4 + (X & 3)] + 0.5) / 16 ? pal[i + 1] : pal[i];
+    const k = (y * N + x) * 4; d[k] = c2[0]; d[k + 1] = c2[1]; d[k + 2] = c2[2]; d[k + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t;
+}
+function makeLcd() {
+  const g = new THREE.Group(), T = 1.6, R = 37.5 / 2;
+  const s = new THREE.Shape(); const a = Math.asin(6 / R);                       // circle with a 12 mm wide tab out to x = 40.4 − R
+  s.absarc(0, 0, R, a, TAU - a, false); s.lineTo(40.4 - R - 0.8, -6); s.quadraticCurveTo(40.4 - R, -6, 40.4 - R, -5.2);
+  s.lineTo(40.4 - R, 5.2); s.quadraticCurveTo(40.4 - R, 6, 40.4 - R - 0.8, 6); s.lineTo(R * Math.cos(a), R * Math.sin(a));
+  slab(g, s, T, mat.pcbLcd);
+  cyl(g, 35.6 / 2, 1.9, mat.black, 0, T + 0.95, 0, 96);                          // display panel (≈ 1.9 mm)
+  const act = new THREE.Mesh(new THREE.CircleGeometry(32.4 / 2, 96), new THREE.MeshBasicMaterial({ map: screenTexture(), toneMapped: false }));
+  act.rotation.x = -PI / 2; act.position.y = T + 1.91; g.add(act);
+  const gl = new THREE.Mesh(new THREE.CircleGeometry(35.6 / 2 - 0.2, 96), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, roughness: 0.05, clearcoat: 1 }));
+  gl.rotation.x = -PI / 2; gl.position.y = T + 1.93; g.add(gl);
+  box(g, 4.2, 2.3, 10.5, mat.white, 40.4 - R - 2.4, -1.15, 0);                  // 8-pin connector on the back of the tab
+  box(g, 6.0, 0.15, 14.0, mat.fpc, R - 4.5, -0.08, 0);                           // panel flex on the back
+  for (const [x, z] of [[-6, 8], [-2, 8], [2, 9], [-8, -6], [-4, -9]]) box(g, 1.6, 0.5, 0.8, mat.smd, x, -0.25, z);
+  return g;
+}
+
+/* ---------- 4. LiPo 402030 (4 × 20 × 30 mm, ≈ 250 mAh) with JST-PH plug ---------- */
+function makeBattery() {
+  const g = new THREE.Group();
+  const body = box(g, 30, 4, 20, mat.pouch, 0, 2, 0);
+  box(g, 3.0, 1.0, 20, mat.pouch, -16.5, 2, 0);                                  // sealed flap
+  box(g, 4.0, 4.1, 17, mat.kapton, 13.2, 2.02, 0);                               // tape over the protection board
+  const st = label('402030\n3.7V 250mAh', 16, 10, 48, '#4a4c52', '700'); st.position.set(-2, 4.02, 0); g.add(st);
+  const plug = box(g, 6.0, 3.0, 4.5, mat.white, 38, 1.5, 6);                     // JST-PH 2.0 plug
+  for (const [m, dz] of [[mat.red, 0.9], [mat.wblack, -0.9]]) {
+    const c = new THREE.CatmullRomCurve3([new V3(15, 2, dz), new V3(22, 1.2, dz * 1.6 + 1), new V3(30, 0.8, dz + 5), new V3(35, 1.5, 6 + dz)]);
+    const w = new THREE.Mesh(new THREE.TubeGeometry(c, 30, 0.55, 8), m); w.castShadow = true; g.add(w);
+  }
+  return g;
+}
+
+/* ---------- 5. US quarter for scale (Ø24.26 × 1.75 mm) ---------- */
+function makeCoin() { const g = new THREE.Group(); cyl(g, 24.26 / 2, 1.75, mat.coin, 0, 0.875, 0, 80); return g; }
+
+/* ---------- layout ---------- */
+const xiao = makeXiao(), sense = makeSense(), lcd = makeLcd(), bat = makeBattery(), coin = makeCoin();
+scene.add(xiao, sense, lcd, bat, coin);
+lcd.position.set(-48, 0, 2);
+bat.position.set(42, 0, 30);
+coin.position.set(72, 0, -22);
+const XIAO_LOOSE = { p: new V3(8, 0, -24), r: 0 }, SENSE_LOOSE = { p: new V3(8, 1.0, 14), r: 0 };
+// stacked: XIAO flipped shield-down, Sense on top with the camera facing up; the B2B pair is ≈ 1.5 mm
+const XIAO_STACK = { p: new V3(8, 1.0 + 3.16, -5), r: PI }, SENSE_STACK = { p: new V3(8, 1.0 + 3.16 + 1.5, -5), r: 0 };
+xiao.position.copy(XIAO_LOOSE.p); sense.position.copy(SENSE_LOOSE.p);
+
+/* ---------- labels ---------- */
+const tags = [
+  { o: xiao, h: 6, name: 'XIAO ESP32S3', dims: '21 × 17.8 mm · ≈4.2 mm tall' },
+  { o: sense, h: 10, name: 'Sense camera board', dims: '21 × 17.8 mm · camera ≈8.5 mm' },
+  { o: lcd, h: 6, name: '1.28" round LCD', dims: '40.4 × 37.5 mm · screen Ø32.4' },
+  { o: bat, h: 6, name: 'LiPo 402030', dims: '30 × 20 × 4 mm · ≈250 mAh' },
+  { o: coin, h: 3, name: 'US quarter', dims: 'Ø24.3 mm, for scale' },
+].map(t => { const e = document.createElement('div'); e.className = 'tag'; e.innerHTML = `<b>${t.name}</b><span>${t.dims}</span>`; document.body.appendChild(e); return { ...t, e }; });
+const stackTag = tags[0];
+let showTags = true;
+$('tagBtn').onclick = () => { showTags = !showTags; $('tagBtn').setAttribute('aria-pressed', showTags); };
+let stacked = false;
+$('stackBtn').onclick = () => {
+  stacked = !stacked; $('stackBtn').setAttribute('aria-pressed', stacked);
+  stackTag.name = stacked ? 'XIAO ESP32S3 Sense, stacked' : 'XIAO ESP32S3';
+  stackTag.dims = stacked ? '21 × 17.8 × ≈15 mm' : '21 × 17.8 mm · ≈4.2 mm tall';
+  stackTag.e.innerHTML = `<b>${stackTag.name}</b><span>${stackTag.dims}</span>`;
+  tags[1].e.style.display = stacked ? 'none' : '';
+};
+$('topBtn').onclick = () => { camera.position.set(controls.target.x, 230, controls.target.z + 0.01); };
+
+/* ---------- loop ---------- */
+function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(host); resize();
+const lerp = (o, a, k) => { o.position.lerp(a.p, k); o.rotation.x += (a.r - o.rotation.x) * k; };
+const tmp = new V3();
+renderer.setAnimationLoop(() => {
+  const k = reduceMotion ? 1 : 0.1;
+  lerp(xiao, stacked ? XIAO_STACK : XIAO_LOOSE, k); lerp(sense, stacked ? SENSE_STACK : SENSE_LOOSE, k);
+  controls.update(); renderer.render(scene, camera);
+  for (const t of tags) {
+    tmp.copy(t.o.position); tmp.y += (t === stackTag && stacked) ? 16 : t.h; tmp.project(camera);
+    const vis = showTags && tmp.z < 1 && t.e.style.display !== 'none';
+    t.e.style.visibility = vis ? 'visible' : 'hidden';
+    t.e.style.left = ((tmp.x + 1) / 2 * host.clientWidth) + 'px'; t.e.style.top = ((1 - tmp.y) / 2 * host.clientHeight - 6) + 'px';
+  }
+});
+}
+</script>
+</body>
+</html>
