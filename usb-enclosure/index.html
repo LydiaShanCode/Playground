@@ -71,7 +71,7 @@ body.panel-hidden aside{display:none}
 <body>
 <aside>
   <h1>USB Enclosure Lab</h1>
-  <p class="sub">A one-piece slide-in case with a snap-on plug cap for the Kingston DataTraveler 101 G2. All units mm.</p>
+  <p class="sub">A one-piece sleeve (drive slides in from the front) with a snap-on plug cap for the Kingston DataTraveler 101 G2. All units mm.</p>
   <div class="steps"><span class="done">1 · Model USB ✓</span><span class="on">2 · Enclosure</span><span>3 · Print</span></div>
 
   <h2>Drive <span class="lock">🔒 fixed to the datasheet</span></h2>
@@ -96,7 +96,7 @@ body.panel-hidden aside{display:none}
     <button data-view="iso">Iso</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="front">Front</button><button data-view="bottom">Bottom</button>
   </div>
   <div class="p"><span>Pull cap off</span><input type="number" id="capN" step="1" min="0" max="30" value="0"><input type="range" id="capPull" min="0" max="30" step="0.5" value="0"></div>
-  <div class="p"><span>Slide drive out the back</span><input type="number" id="liftN" step="1" min="0" max="60" value="0"><input type="range" id="lift" min="0" max="60" step="0.5" value="0"></div>
+  <div class="p"><span>Slide drive out the front</span><input type="number" id="liftN" step="1" min="0" max="60" value="0"><input type="range" id="lift" min="0" max="60" step="0.5" value="0"></div>
   <label class="row"><span>Show drive</span><input id="tDrive" type="checkbox" checked></label>
   <label class="row"><span>Cut-away (half section)</span><input id="tCut" type="checkbox"></label>
   <label class="row"><span>Show cap</span><input id="tCap" type="checkbox" checked></label>
@@ -122,7 +122,7 @@ body.panel-hidden aside{display:none}
     <button id="xDrive">USB.stl</button>
     <button id="xJson">Parameters .json</button>
   </div>
-  <p class="note">Each part is exported as one watertight solid, already oriented for printing: the body lies flat (its ceiling bridges the 18 mm drive tunnel, which most printers handle) and the cap stands on its closed end. Centred wings hang above the bed, so turn on supports under them only (tree supports peel off a rounded surface most cleanly); keep supports out of the tunnel.</p>
+  <p class="note">Each part is exported as one watertight solid, already oriented for printing: the body lies flat (its ceiling bridges the 18 mm drive pocket, which most printers handle) and the cap stands on its closed end. Centred wings hang above the bed, so turn on supports under them only (tree supports peel off a rounded surface most cleanly); keep supports out of the pocket.</p>
 </aside>
 <div id="view"><div class="hud">Drag to orbit · right-drag to pan · scroll to zoom · Ctrl+V shows or hides the panel</div><div class="busy" id="busy">Building…</div><div class="drop" id="drop">Drop an STL to preview it</div></div>
 
@@ -152,11 +152,10 @@ const P = Object.freeze({
 const SPEC = [
   { g: 'Fit' },
   { k: 'clearance', l: 'Fit clearance', min: 0.05, max: 0.8, step: 0.05, h: 'Gap around the drive. 0.2–0.3 suits most FDM printers.' },
-  { k: 'plugGap', l: 'Plug slot clearance', min: 0, max: 1, step: 0.05 },
   { g: 'Shell' },
   { k: 'wall', l: 'Side & rear wall', min: 1.2, max: 4, step: 0.1 },
   { k: 'floor', l: 'Top & bottom thickness', min: 0.8, max: 4, step: 0.1 },
-  { k: 'frontWall', l: 'Front wall', min: 0.6, max: 4, step: 0.1, h: 'A thinner front wall leaves more plug sticking out.' },
+  { k: 'frontWall', l: 'Front lip', min: 0.6, max: 4, step: 0.1, h: 'How far the sleeve reaches past the front of the drive\'s red body; the catches sit in it. Shorter leaves more plug sticking out.' },
   { k: 'corner', l: 'Corner roundness', min: 0.5, max: 6, step: 0.1 },
   { g: 'Plug cap' },
   { k: 'capOn', l: 'Plug cap', type: 'chk' },
@@ -167,7 +166,7 @@ const SPEC = [
   { k: 'capWall', l: 'Cap wall', min: 0.6, max: 2, step: 0.05, h: 'The neck steps in by this plus the sliding gap, so a thicker cap means a thinner neck.' },
   { k: 'capTip', l: 'Space in front of the plug', min: 0.3, max: 4, step: 0.1 },
   { g: 'Drive retention' },
-  { k: 'rearCatch', l: 'Rear catch', min: 0, max: 0.6, step: 0.05, h: 'The drive slides in from the back. Ridges at the rear opening reach this far behind its steel end, so it clicks in and can\'t slip back out. 0 means friction only. To remove the drive, push the plug back in.' },
+  { k: 'frontCatch', l: 'Front catch', min: 0, max: 0.6, step: 0.05, h: 'The drive slides in from the front, back end first, until it meets the solid back. A small ridge on each side wall inside the opening reaches this far over the front corners of the red body, so the drive clicks in and comes out of a port with the case. 0 means friction only. To remove the drive, pull it out by the plug.' },
   { g: 'Deboss' },
   { k: 'textLid', l: 'LYDIA on the top', type: 'chk' },
   { k: 'textSize', l: 'Letter height', min: 3, max: 12, step: 0.1, h: 'Height of the capitals. The word is about 4.3× as long as it is tall.' },
@@ -191,7 +190,7 @@ const SPEC = [
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
 const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS };
-const STORE = 'usb-enclosure-case-v7';
+const STORE = 'usb-enclosure-case-v8';
 const C = { ...DEF, ...(JSON.parse(localStorage.getItem(STORE) || '{}')) };
 
 /* ---------- Renderer ---------- */
@@ -388,8 +387,8 @@ function report() {
   document.getElementById('sCap').textContent = C.capOn ? `${f(info.capLength)} × ${f(info.capOuter[0])} × ${f(info.capOuter[1])}` : '–';
   const w = [];
   if (info.plugExposed < 10.5) w.push(`Only ${f(info.plugExposed)} mm of plug sticks out, which may not seat fully in every port. Thin the front wall.`);
-  if (C.rearCatch > 0 && info.catchSqueeze > 0.75) w.push(`The rear catches have to bend ${f(info.catchSqueeze)} mm to let the pivot ring through. That's stiff in PLA; lower the catch or print in PETG.`);
-  if (C.rearCatch === 0) w.push('No rear catch: only friction stops the drive sliding out of the back when you push it into a port.');
+  if (C.frontCatch > 0 && info.catchSqueeze > 0.7) w.push(`The front catches have to bend ${f(info.catchSqueeze)} mm to let the drive in. That\'s stiff in PLA; lower the catch or print in PETG.`);
+  if (C.frontCatch === 0) w.push('No front catch: only friction keeps the drive in the case when you pull it out of a port.');
   if ((C.textLid || C.bottomMark) && !info.textFits) w.push('A deboss runs onto the rounded edges. Make it smaller, shift it, or reduce the corner roundness.');
   if ((C.textLid || C.bottomMark) && info.textLeft < 0.6) w.push(`Only ${f(info.textLeft)} mm of material is left under the deboss. Make it shallower or thicken the top and bottom.`);
   if (C.capOn && info.textUnderCap && (C.textLid || C.bottomMark)) w.push('The cap covers part of a deboss. Shift it towards the rear or shorten the cap overlap.');
@@ -397,7 +396,7 @@ function report() {
   if (C.capOn && info.neckTop < 0.6) w.push(`The neck's top and bottom are only ${f(info.neckTop)} mm thick. Thicken the top and bottom or use a thinner cap wall.`);
   if (C.capOn && C.capSnap === 0) w.push('No cap snap: only friction will hold the cap on.');
   if (C.capOn && C.capSnap > 0 && C.capSnap - C.capGap > 0.45) w.push('Very firm cap snap: the cap may be hard to push on. Lower the ridge or widen the gap.');
-  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : '<li class="good">Fit looks printable. The drive slides in from the back and clicks past the rear catches; the cap slides over the neck flush with the body and clicks into the side slots.</li>';
+  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : '<li class="good">Fit looks printable. The drive slides in from the front and clicks past the catches; the cap slides over the neck flush with the body and clicks into the side slots.</li>';
 }
 
 /* ---------- Dimensions ---------- */
@@ -455,7 +454,7 @@ function measure() {
 
 /* ---------- View controls ---------- */
 const lift = document.getElementById('lift'), liftN = document.getElementById('liftN');
-function applyLift() { usb.position.x = +lift.value; capMesh.position.x = -capPull.value; }
+function applyLift() { usb.position.x = -lift.value; capMesh.position.x = -capPull.value; }
 const capPull = document.getElementById('capPull'), capN = document.getElementById('capN');
 capPull.oninput = () => { capN.value = capPull.value; applyLift(); };
 capN.onchange = () => { capPull.value = capN.value; applyLift(); };

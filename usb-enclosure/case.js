@@ -1,7 +1,8 @@
 // One-piece enclosure for the Kingston DT101 G2 (swivel open) with a snap-on plug cap, built with
 // manifold-3d so the exported parts are watertight solids ready for slicing.
-// The drive slides into the body from the open rear; the front wall stops it and the plug passes
-// through a slot. Catch ridges at the rear opening click in behind the drive's steel end.
+// The drive slides into the body through the open front, back end first, until it meets the closed
+// rear wall. Catch ridges on the side walls inside the opening click over the front corners of the
+// drive's red body so it comes out of a port with the case.
 // Frame (mm): X along the drive (connector tip at 0), Y across, Z through the thickness, drive centred on Z = 0.
 
 // The drive itself is fixed: these are not user parameters.
@@ -9,13 +10,14 @@ export const DRIVE = {
   length: 57.18, width: 17.28, thickness: 10.0,
   bodyStart: 12.6,            // where the plug enters the red body
   plugWidth: 12.0, plugHeight: 4.5,
-  capFace: 4.75,              // half-thickness over the steel cap (its rear end is what the catches hold)
-  ringFace: 5.0,              // half-thickness over the pivot ring domes (the widest part to pass the catches)
+  bodyHalfWidth: 7.6,         // red body: its front corners are what the catches hold
+  bodyHalfThick: 4.25,        // red body / inner face of the steel cap plates
+  bendHalfWidth: 7.8,         // steel cap's rear bend: the widest part that passes the catches at mid-height
 };
 
 export const CASE_DEFAULTS = {
   clearance: 0.25, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
-  rearCatch: 0.25,
+  frontCatch: 0.25,
   textLid: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
   bottomMark: 2, markSize: 13, markShift: 0,   // bottomMark: 0 none, 1 the word, 2 the traced mark
   capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 7, capTip: 1.0, capSnap: 0.4, capSlot: 6,
@@ -60,10 +62,8 @@ export function buildCase(W, p, word = null, mark = null) {
     shellBody = k(Manifold.union([k(outer.intersect(box(xNeck, 200, -200, 200, -200, 200))), neck]));
   }
 
-  // Cavity runs out through the rear so the drive slides in from behind
-  const cavity = prism(rrect(cx0, ox1 + 6, cy, 1.5), -cz, cz);
-  const slot = box(ox0 - 2, cx0 + 0.5, -(D.plugWidth / 2 + p.plugGap), D.plugWidth / 2 + p.plugGap,
-    -(D.plugHeight / 2 + p.plugGap), D.plugHeight / 2 + p.plugGap);
+  // Cavity runs out through the front so the drive slides in from there; the rear wall stays closed
+  const cavity = prism(rrect(ox0 - 6, cx1, cy, 1.5), -cz, cz);
 
   // Wings: full pillows centred on wingHeight
   const wings = [];
@@ -78,15 +78,18 @@ export function buildCase(W, p, word = null, mark = null) {
   }
 
   let body = k(Manifold.union([shellBody, ...wings]));
-  body = k(k(body.subtract(cavity)).subtract(slot));
+  body = k(body.subtract(cavity));
 
-  // Rear catches: a rounded ridge across the ceiling and the floor just behind the drive. Their edge
-  // reaches rearCatch past the steel cap's rear end, so the drive clicks in and stays put.
+  // Front catches: a rounded vertical ridge on each side wall inside the opening, just in front of
+  // the red body. Its edge reaches frontCatch over the body's front corners. It sits at mid-height,
+  // clear of the steel cap plates, so only the cap's rear bend and the red body push past it.
   const catchR = 0.6;
-  if (p.rearCatch > 0) {
-    const zEdge = D.capFace - p.rearCatch, xc = cx1 + catchR + 0.02, half = cy - 0.3;
-    const ridge = z => k(Manifold.hull([k(k(Manifold.sphere(catchR, 24)).translate([xc, -half, z])), k(k(Manifold.sphere(catchR, 24)).translate([xc, half, z]))]));
-    body = k(Manifold.union([body, ridge(zEdge + catchR), ridge(-(zEdge + catchR))]));
+  if (p.frontCatch > 0) {
+    const yEdge = D.bodyHalfWidth - p.frontCatch, xc = ox0 + catchR, zh = Math.min(2.5, D.bodyHalfThick - catchR - 0.6);
+    const ridge = sg => k(Manifold.hull([
+      k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (yEdge + catchR), -zh])), k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (yEdge + catchR), zh])),
+      k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (cy + 0.5), -zh])), k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (cy + 0.5), zh]))]));
+    body = k(Manifold.union([body, k(k(Manifold.union([ridge(1), ridge(-1)])).intersect(box(ox0, D.bodyStart - 0.05, -200, 200, -200, 200)))]));
   }
 
   // Debossed marks: the word on the top; on the bottom (the back) the word or the traced mark
@@ -156,8 +159,8 @@ export function buildCase(W, p, word = null, mark = null) {
     outer: [ox1 - ox0, 2 * oy, 2 * oz],
     plugExposed: ox0,
     bridge: 2 * cy,                                         // unsupported ceiling span when printed flat
-    catchHold: p.rearCatch,                                 // overlap behind the drive's rear end
-    catchSqueeze: p.rearCatch > 0 ? D.ringFace - (D.capFace - p.rearCatch) : 0,   // how far the ring domes push each catch aside
+    catchHold: p.frontCatch,                                // overlap over the red body's front corners
+    catchSqueeze: p.frontCatch > 0 ? D.bendHalfWidth - (D.bodyHalfWidth - p.frontCatch) : 0,   // how far the cap's rear bend pushes each catch aside
   };
   // Collapse the sub-micron sliver edges booleans leave behind, so slicers that weld nearby
   // vertices still see a closed mesh. 0.01 mm is far below any printer's resolution.
