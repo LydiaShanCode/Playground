@@ -82,7 +82,7 @@ button.on{border-color:var(--accent)}
 
   <h2>View</h2>
   <div class="btns" id="viewBtns">
-    <button data-view="iso">Iso</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="front">Front</button>
+    <button data-view="iso">Iso</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="front">Front</button><button data-view="bottom">Bottom</button>
   </div>
   <div class="p"><span>Lift lid</span><input type="number" id="liftN" step="1" min="0" max="30" value="0"><input type="range" id="lift" min="0" max="30" step="0.5" value="0"></div>
   <label class="row"><span>Show drive</span><input id="tDrive" type="checkbox" checked></label>
@@ -116,6 +116,7 @@ import ManifoldModule from 'manifold-3d';
 
 const here = location.pathname.endsWith('/') || location.pathname.endsWith('.html') ? location.href : location.href + '/';
 const { buildCase, CASE_DEFAULTS } = await import(new URL('case.js', here).href);
+const WORD = (await import(new URL('text-lydia.js', here).href)).default;   // "LYDIA" in Exposure Italic, pre-baked outlines
 
 /* ---------- Drive: fixed (not user-adjustable). Origin: connector tip, centre line. X = length, Y = width, Z = thickness. ---------- */
 const P = Object.freeze({
@@ -143,6 +144,13 @@ const SPEC = [
   { k: 'snapLength', l: 'Snap bump length', min: 3, max: 20, step: 0.5 },
   { k: 'snapCount', l: 'Snaps per side', min: 0, max: 4, step: 1 },
   { k: 'pryNotch', l: 'Fingernail notch at the rear', type: 'chk' },
+  { g: 'Name deboss · LYDIA' },
+  { k: 'textLid', l: 'On the lid top', type: 'chk' },
+  { k: 'textBase', l: 'On the base bottom', type: 'chk', h: 'Mirrored so it reads correctly when you turn the case over.' },
+  { k: 'textSize', l: 'Letter height', min: 3, max: 12, step: 0.1, h: 'Height of the capitals. The word is about 4.3× as long as it is tall.' },
+  { k: 'textDepth', l: 'Deboss depth', min: 0.2, max: 1.2, step: 0.05 },
+  { k: 'textShift', l: 'Shift along case', min: -10, max: 10, step: 0.5 },
+  { k: 'textFlip', l: 'Read from the rear instead', type: 'chk' },
   { g: 'Wings' },
   { k: 'wings', l: 'Wings', type: 'chk' },
   { k: 'wingsOn', l: 'Attach to', type: 'sel', opts: [[0, 'Base'], [1, 'Lid']] },
@@ -157,7 +165,7 @@ const SPEC = [
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
 const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS };
-const STORE = 'usb-enclosure-case-v1';
+const STORE = 'usb-enclosure-case-v2';
 const C = { ...DEF, ...(JSON.parse(localStorage.getItem(STORE) || '{}')) };
 
 /* ---------- Renderer ---------- */
@@ -323,7 +331,7 @@ function toGeometry(man) {
 function rebuildCase() {
   if (parts) { parts.base.delete(); parts.lid.delete(); }
   const t = performance.now();
-  parts = buildCase(W, C);
+  parts = buildCase(W, C, WORD);
   info = parts.info;
   baseMesh.geometry.dispose(); baseMesh.geometry = toGeometry(parts.base);
   lidMesh.geometry.dispose(); lidMesh.geometry = toGeometry(parts.lid);
@@ -353,10 +361,12 @@ function report() {
   if (info.lidWallAtLip < 0.8) w.push(`The lid wall around the lip is only ${f(info.lidWallAtLip)} mm. Use a thicker wall or a thinner lip (0.8 mm or more is safer).`);
   if (!info.lipClearsCeiling) w.push('The lip is taller than the space above the split, so the lid recess cuts into its ceiling. Lower the lip or the split.');
   if (info.plugExposed < 10.5) w.push(`Only ${f(info.plugExposed)} mm of plug sticks out, which may not seat fully in every port. Thin the front wall.`);
+  if ((C.textLid || C.textBase) && !info.textFits) w.push('The name runs onto the rounded edges. Make the letters smaller or reduce the corner roundness.');
+  if ((C.textLid || C.textBase) && info.textLeft < 0.6) w.push(`Only ${f(info.textLeft)} mm of material is left under the deboss. Make it shallower or thicken the top and bottom.`);
   if (info.splitClamped) w.push('Split height was clamped to keep it inside the drive cavity.');
   if (C.snapRadius > 0 && C.snapRadius > C.lipGap + 0.6) w.push('Very large snaps: the lid may be hard to fit without flexing.');
   if (C.snapCount === 0 || C.snapRadius === 0) w.push('No snaps: only friction from the lip will hold the lid.');
-  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : '<li class="good">Fit looks printable. Snaps click into grooves on the lid.</li>';
+  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : '<li class="good">Fit looks printable. The snaps click into grooves on the lid.</li>';
 }
 
 /* ---------- Dimensions ---------- */
@@ -417,7 +427,7 @@ function applyLift() { lidMesh.position.z = +lift.value; }
 lift.oninput = () => { liftN.value = lift.value; applyLift(); };
 liftN.onchange = () => { lift.value = liftN.value; applyLift(); };
 
-const views = { iso: [1, -1.25, 0.95], top: [0, -0.0001, 1], side: [0, -1, 0.0001], front: [-1, 0, 0.0001] };
+const views = { iso: [1, -1.25, 0.95], top: [0, -0.0001, 1], side: [0, -1, 0.0001], front: [-1, 0, 0.0001], bottom: [0, -0.0001, -1] };
 function setView(name) {
   const box = new THREE.Box3().setFromObject(caseGroup), c = box.getCenter(new THREE.Vector3());
   const v = new THREE.Vector3(...views[name]).normalize().multiplyScalar(150);

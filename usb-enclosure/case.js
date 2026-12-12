@@ -13,10 +13,11 @@ export const CASE_DEFAULTS = {
   clearance: 0.25, wall: 2.0, floor: 1.4, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
   split: 0.0, lipHeight: 2.5, lipThickness: 0.9, lipGap: 0.15,
   snapRadius: 0.4, snapLength: 8, snapCount: 2, pryNotch: 1,
+  textLid: 1, textBase: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
   wings: 1, wingsOn: 0, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingThickness: 4.5, wingCurl: 1,
 };
 
-export function buildCase(W, p) {
+export function buildCase(W, p, word = null) {
   const { Manifold, CrossSection } = W;
   const junk = [];
   const k = o => (junk.push(o), o);
@@ -98,7 +99,26 @@ export function buildCase(W, p) {
   if (grooves.length) lid = k(lid.subtract(k(Manifold.union(grooves))));
   if (p.pryNotch) lid = k(lid.subtract(box(ox1 - 0.8, ox1 + 5, -3, 3, s - 0.01, s + 1.2)));
 
+  // Debossed word on the lid top and the base bottom
+  let textFits = true, textBounds = null;
+  if (word && (p.textLid || p.textBase) && p.textSize > 0 && p.textDepth > 0) {
+    let polys = word.polygons;
+    const area = polys.reduce((a, poly) => a + poly.reduce((s2, q, i) => { const r2 = poly[(i + 1) % poly.length]; return s2 + q[0] * r2[1] - r2[0] * q[1]; }, 0), 0);
+    if (area < 0) polys = polys.map(poly => poly.slice().reverse());      // the Positive fill rule wants outer contours CCW
+    const [bx0, by0, bx1, by1] = word.bounds, h = p.textSize;
+    let cs = k(new CrossSection(polys));
+    cs = k(k(k(cs.translate([-(bx0 + bx1) / 2, -(by0 + by1) / 2])).scale(h)).rotate(p.textFlip ? 180 : 0));
+    const tx = (ox0 + ox1) / 2 + p.textShift;
+    cs = k(cs.translate([tx, 0]));
+    const tb = cs.bounds(); textBounds = tb;
+    // Flat area of the top/bottom faces (inside the rounded edges)
+    textFits = tb.min[0] >= ox0 + r && tb.max[0] <= ox1 - r && tb.min[1] >= -oy + r && tb.max[1] <= oy - r;
+    if (p.textLid) lid = k(lid.subtract(prism(cs, oz - p.textDepth, oz + 1)));
+    if (p.textBase) base = k(base.subtract(prism(k(cs.mirror([0, 1])), -oz - 1, -oz + p.textDepth)));
+  }
+
   const info = {
+    textFits, textLeft: p.floor - p.textDepth,
     outer: [ox1 - ox0, 2 * oy, 2 * oz],
     plugExposed: ox0,
     baseHeight: s + oz, lidHeight: oz - s,
