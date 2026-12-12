@@ -168,6 +168,9 @@ export function buildCase(W, p, word = null) {
     lipClearsCeiling: lipTop + p.lipGap <= cz - 0.01,
     splitClamped: s !== p.split,
   };
+  // Collapse the sub-micron sliver edges booleans leave behind, so slicers that weld nearby
+  // vertices still see a closed mesh. 0.01 mm is far below any printer's resolution.
+  base = k(base.simplify(0.01)); lid = k(lid.simplify(0.01)); if (cap) cap = k(cap.simplify(0.01));
   for (const o of junk) if (o !== base && o !== lid && o !== cap) o.delete();
   return { base, lid, cap, info };
 }
