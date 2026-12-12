@@ -16,12 +16,13 @@ export const DRIVE = {
 export const CASE_DEFAULTS = {
   clearance: 0.25, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
   rearCatch: 0.25,
-  textLid: 1, textBase: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
+  textLid: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
+  bottomMark: 2, markSize: 13, markShift: 0,   // bottomMark: 0 none, 1 the word, 2 the traced mark
   capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 7, capTip: 1.0, capSnap: 0.4, capSlot: 6,
   wings: 1, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
 };
 
-export function buildCase(W, p, word = null) {
+export function buildCase(W, p, word = null, mark = null) {
   const { Manifold, CrossSection } = W;
   const junk = [];
   const k = o => (junk.push(o), o);
@@ -88,22 +89,38 @@ export function buildCase(W, p, word = null) {
     body = k(Manifold.union([body, ridge(zEdge + catchR), ridge(-(zEdge + catchR))]));
   }
 
-  // Debossed word on the top and the bottom
-  let textFits = true, textBounds = null;
-  if (word && (p.textLid || p.textBase) && p.textSize > 0 && p.textDepth > 0) {
-    let polys = word.polygons;
-    const area = polys.reduce((a, poly) => a + poly.reduce((s2, q, i) => { const r2 = poly[(i + 1) % poly.length]; return s2 + q[0] * r2[1] - r2[0] * q[1]; }, 0), 0);
-    if (area < 0) polys = polys.map(poly => poly.slice().reverse());      // the Positive fill rule wants outer contours CCW
-    const [bx0, by0, bx1, by1] = word.bounds, h = p.textSize;
-    let cs = k(new CrossSection(polys));
-    cs = k(k(k(cs.translate([-(bx0 + bx1) / 2, -(by0 + by1) / 2])).scale(h)).rotate(p.textFlip ? 180 : 0));
-    const tx = (ox0 + ox1) / 2 + p.textShift;
-    cs = k(cs.translate([tx, 0]));
-    const tb = cs.bounds(); textBounds = tb;
-    // Flat area of the top/bottom faces (inside the rounded edges)
-    textFits = tb.min[0] >= ox0 + r && tb.max[0] <= ox1 - r && tb.min[1] >= -oy + r && tb.max[1] <= oy - r;
-    if (p.textLid) body = k(body.subtract(prism(cs, oz - p.textDepth, oz + 1)));
-    if (p.textBase) body = k(body.subtract(prism(k(cs.mirror([0, 1])), -oz - 1, -oz + p.textDepth)));
+  // Debossed marks: the word on the top; on the bottom (the back) the word or the traced mark
+  const ccwPolys = polys => {
+    const area = polys.reduce((a2, poly) => a2 + poly.reduce((s2, q, i) => { const r2 = poly[(i + 1) % poly.length]; return s2 + q[0] * r2[1] - r2[0] * q[1]; }, 0), 0);
+    return area < 0 ? polys.map(poly => poly.slice().reverse()) : polys;   // the Positive fill rule wants outer contours CCW
+  };
+  const fitsFlat = tb => tb.min[0] >= ox0 + r && tb.max[0] <= ox1 - r && tb.min[1] >= -oy + r && tb.max[1] <= oy - r;
+  let textFits = true, markFits = true, textBounds = null, markBounds = null;
+  let wordCs = null;
+  if (word && p.textSize > 0) {
+    const [bx0, by0, bx1, by1] = word.bounds;
+    wordCs = k(new CrossSection(ccwPolys(word.polygons)));
+    wordCs = k(k(k(k(wordCs.translate([-(bx0 + bx1) / 2, -(by0 + by1) / 2])).scale(p.textSize)).rotate(p.textFlip ? 180 : 0)).translate([(ox0 + ox1) / 2 + p.textShift, 0]));
+  }
+  if (p.textDepth > 0) {
+    if (p.textLid && wordCs) {
+      textBounds = wordCs.bounds(); textFits = fitsFlat(textBounds);
+      body = k(body.subtract(prism(wordCs, oz - p.textDepth, oz + 1)));
+    }
+    let backCs = null;
+    if (p.bottomMark === 1 && wordCs) backCs = k(wordCs.mirror([0, 1]));          // reads correctly once turned over
+    if (p.bottomMark === 2 && mark && p.markSize > 0) {
+      // The mark stands upright with its top towards the rear, as seen with the case turned over and
+      // the plug pointing down: mark (right, up) maps to (+Y, +X) on the bottom face, i.e. swap x and y.
+      const [mx0, my0, mx1, my1] = mark.bounds;
+      const swapped = mark.polygons.map(poly => poly.map(([x, y]) => [y, x]).reverse());
+      backCs = k(new CrossSection(ccwPolys(swapped)));
+      backCs = k(k(k(backCs.translate([-(my0 + my1) / 2, -(mx0 + mx1) / 2])).scale(p.markSize)).translate([(ox0 + ox1) / 2 + p.markShift, 0]));
+    }
+    if (backCs) {
+      markBounds = backCs.bounds(); markFits = fitsFlat(markBounds);
+      body = k(body.subtract(prism(backCs, -oz - 1, -oz + p.textDepth)));
+    }
   }
 
   // Plug cap: slides over the neck, flush with the body, and stops against the shoulder. Ridges inside
@@ -130,12 +147,12 @@ export function buildCase(W, p, word = null) {
     }
     capInfo = { capLength: xEnd + p.capTip + cw, capBack: xNeck, capOuter: [2 * oy, 2 * oz],
       neckSide: p.wall - inset, neckTop: p.floor - inset,
-      bodyBehindCap: ox1 - xNeck, textUnderCap: !!(textBounds && textBounds.min[0] < xNeck) };
+      bodyBehindCap: ox1 - xNeck, textUnderCap: !!((textBounds && textBounds.min[0] < xNeck) || (markBounds && markBounds.min[0] < xNeck)) };
   }
 
   const info = {
     ...capInfo,
-    textFits, textLeft: p.floor - p.textDepth,
+    textFits: textFits && markFits, textLeft: p.floor - p.textDepth,
     outer: [ox1 - ox0, 2 * oy, 2 * oz],
     plugExposed: ox0,
     bridge: 2 * cy,                                         // unsupported ceiling span when printed flat

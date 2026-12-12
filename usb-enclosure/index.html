@@ -139,6 +139,7 @@ import ManifoldModule from 'manifold-3d';
 const here = location.pathname.endsWith('/') || location.pathname.endsWith('.html') ? location.href : location.href + '/';
 const { buildCase, CASE_DEFAULTS } = await import(new URL('case.js', here).href);
 const WORD = (await import(new URL('text-lydia.js', here).href)).default;   // "LYDIA" in Exposure Italic, pre-baked outlines
+const MARK = (await import(new URL('mark-character.js', here).href)).default;   // the Chinese character, traced from the image
 
 /* ---------- Drive: fixed (not user-adjustable). Origin: connector tip, centre line. X = length, Y = width, Z = thickness. ---------- */
 const P = Object.freeze({
@@ -167,13 +168,15 @@ const SPEC = [
   { k: 'capTip', l: 'Space in front of the plug', min: 0.3, max: 4, step: 0.1 },
   { g: 'Drive retention' },
   { k: 'rearCatch', l: 'Rear catch', min: 0, max: 0.6, step: 0.05, h: 'The drive slides in from the back. Ridges at the rear opening reach this far behind its steel end, so it clicks in and can\'t slip back out. 0 means friction only. To remove the drive, push the plug back in.' },
-  { g: 'Name deboss · LYDIA' },
-  { k: 'textLid', l: 'On the top', type: 'chk' },
-  { k: 'textBase', l: 'On the bottom', type: 'chk', h: 'Mirrored so it reads correctly when you turn the case over.' },
+  { g: 'Deboss' },
+  { k: 'textLid', l: 'LYDIA on the top', type: 'chk' },
   { k: 'textSize', l: 'Letter height', min: 3, max: 12, step: 0.1, h: 'Height of the capitals. The word is about 4.3× as long as it is tall.' },
   { k: 'textDepth', l: 'Deboss depth', min: 0.2, max: 1.2, step: 0.05 },
   { k: 'textShift', l: 'Shift along case', min: -10, max: 10, step: 0.5 },
   { k: 'textFlip', l: 'Read from the rear instead', type: 'chk' },
+  { k: 'bottomMark', l: 'On the back', type: 'sel', opts: [[0, 'Nothing'], [1, 'LYDIA'], [2, 'Chinese character']], h: 'Laid out to read correctly when you turn the case over, with the plug pointing down.' },
+  { k: 'markSize', l: 'Character height', min: 6, max: 18, step: 0.5, h: 'Its strokes are about 1/14 of the height, so stay above about 8 mm for a 0.4 mm nozzle.' },
+  { k: 'markShift', l: 'Character shift along case', min: -12, max: 12, step: 0.5 },
   { g: 'Wings' },
   { k: 'wings', l: 'Wings', type: 'chk' },
   { k: 'wingSpan', l: 'Wing size', min: 8, max: 32, step: 0.5 },
@@ -188,7 +191,7 @@ const SPEC = [
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
 const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS };
-const STORE = 'usb-enclosure-case-v6';
+const STORE = 'usb-enclosure-case-v7';
 const C = { ...DEF, ...(JSON.parse(localStorage.getItem(STORE) || '{}')) };
 
 /* ---------- Renderer ---------- */
@@ -354,7 +357,7 @@ function toGeometry(man) {
 function rebuildCase() {
   if (parts) { parts.body.delete(); if (parts.cap) parts.cap.delete(); }
   const t = performance.now();
-  parts = buildCase(W, C, WORD);
+  parts = buildCase(W, C, WORD, MARK);
   info = parts.info;
   baseMesh.geometry.dispose(); baseMesh.geometry = toGeometry(parts.body);
   capMesh.geometry.dispose(); capMesh.geometry = parts.cap ? toGeometry(parts.cap) : new THREE.BufferGeometry();
@@ -387,9 +390,9 @@ function report() {
   if (info.plugExposed < 10.5) w.push(`Only ${f(info.plugExposed)} mm of plug sticks out, which may not seat fully in every port. Thin the front wall.`);
   if (C.rearCatch > 0 && info.catchSqueeze > 0.75) w.push(`The rear catches have to bend ${f(info.catchSqueeze)} mm to let the pivot ring through. That's stiff in PLA; lower the catch or print in PETG.`);
   if (C.rearCatch === 0) w.push('No rear catch: only friction stops the drive sliding out of the back when you push it into a port.');
-  if ((C.textLid || C.textBase) && !info.textFits) w.push('The name runs onto the rounded edges. Make the letters smaller or reduce the corner roundness.');
-  if ((C.textLid || C.textBase) && info.textLeft < 0.6) w.push(`Only ${f(info.textLeft)} mm of material is left under the deboss. Make it shallower or thicken the top and bottom.`);
-  if (C.capOn && info.textUnderCap && (C.textLid || C.textBase)) w.push('The cap covers the start of the name. Shift the name towards the rear or shorten the cap overlap.');
+  if ((C.textLid || C.bottomMark) && !info.textFits) w.push('A deboss runs onto the rounded edges. Make it smaller, shift it, or reduce the corner roundness.');
+  if ((C.textLid || C.bottomMark) && info.textLeft < 0.6) w.push(`Only ${f(info.textLeft)} mm of material is left under the deboss. Make it shallower or thicken the top and bottom.`);
+  if (C.capOn && info.textUnderCap && (C.textLid || C.bottomMark)) w.push('The cap covers part of a deboss. Shift it towards the rear or shorten the cap overlap.');
   if (C.capOn && info.neckSide - C.capSnap - 0.05 < 0.6) w.push(`The neck side wall is only ${f(info.neckSide)} mm, and the snap slot cuts into it. Thicken the side walls or use a thinner cap wall.`);
   if (C.capOn && info.neckTop < 0.6) w.push(`The neck's top and bottom are only ${f(info.neckTop)} mm thick. Thicken the top and bottom or use a thinner cap wall.`);
   if (C.capOn && C.capSnap === 0) w.push('No cap snap: only friction will hold the cap on.');
