@@ -14,6 +14,7 @@ export const CASE_DEFAULTS = {
   split: 0.0, lipHeight: 2.5, lipThickness: 0.9, lipGap: 0.15,
   snapRadius: 0.4, snapLength: 8, snapCount: 2, pryNotch: 1,
   textLid: 1, textBase: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
+  capOn: 1, capWall: 1.2, capGap: 0.15, capOverlap: 7, capTip: 1.0, capSnap: 0.4,
   wings: 1, wingsOn: 0, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
 };
 
@@ -118,7 +119,33 @@ export function buildCase(W, p, word = null) {
     if (p.textBase) base = k(base.subtract(prism(k(cs.mirror([0, 1])), -oz - 1, -oz + p.textDepth)));
   }
 
+  // Plug cap: a pen-style cap over the plug that slides onto the front of the body and clicks over
+  // a ridge on the body's top and bottom faces into matching grooves inside the cap.
+  let cap = null, capInfo = {};
+  if (p.capOn) {
+    const g = p.capGap, cw = p.capWall, ri = r + g, ro = ri + cw;
+    const xBack = ox0 + p.capOverlap, xc = -p.capTip + ri, yc = oy - r, zc = oz - r;
+    const hullAt = (rad, x0, x1) => {
+      const sp = [];
+      for (const x of [x0, x1]) for (const y of [-yc, yc]) for (const z of [-zc, zc]) sp.push(k(k(Manifold.sphere(rad, Q)).translate([x, y, z])));
+      return k(Manifold.hull(sp));
+    };
+    const shellOut = hullAt(ro, xc, xBack + ro + 1), shellIn = hullAt(ri, xc, xBack + ri + 1);
+    cap = k(k(shellOut.subtract(shellIn)).intersect(box(-200, xBack, -200, 200, -200, 200)));
+    if (p.capSnap > 0) {
+      const xr = ox0 + p.capOverlap / 2, len = Math.max(1, 2 * yc - 2);
+      const ridge = (z, rad) => k(Manifold.hull([k(k(Manifold.sphere(rad, 24)).translate([xr, -len / 2, z])), k(k(Manifold.sphere(rad, 24)).translate([xr, len / 2, z]))]));
+      // ridges sit on the body's outer faces: the top one belongs to the lid half, the bottom one to the base
+      lid = k(Manifold.union([lid, ridge(oz, p.capSnap)]));
+      base = k(Manifold.union([base, ridge(-oz, p.capSnap)]));
+      cap = k(k(cap.subtract(ridge(oz, p.capSnap + g + 0.05))).subtract(ridge(-oz, p.capSnap + g + 0.05)));
+    }
+    capInfo = { capLength: xBack + p.capTip + cw, capBack: xBack, capOuter: [2 * (yc + ro), 2 * (zc + ro)],
+      bodyBehindCap: ox1 - xBack, textUnderCap: !!(textBounds && textBounds.min[0] < xBack) };
+  }
+
   const info = {
+    ...capInfo,
     textFits, textLeft: p.floor - p.textDepth,
     outer: [ox1 - ox0, 2 * oy, 2 * oz],
     plugExposed: ox0,
@@ -127,8 +154,8 @@ export function buildCase(W, p, word = null) {
     lipClearsCeiling: lipTop + p.lipGap <= cz - 0.01,
     splitClamped: s !== p.split,
   };
-  for (const o of junk) if (o !== base && o !== lid) o.delete();
-  return { base, lid, info };
+  for (const o of junk) if (o !== base && o !== lid && o !== cap) o.delete();
+  return { base, lid, cap, info };
 }
 
 // Puffy wing: a scalloped wing outline (smooth leading edge sweeping up to a tip, three round lobes

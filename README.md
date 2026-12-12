@@ -3,7 +3,7 @@
 Static experiments, no build step.
 
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
-- `usb-enclosure/` — USB Enclosure Lab: Kingston DT101 G2 model (fixed) plus a parametric snap-lid case with puffy wings, built with manifold-3d; exports print-ready base and lid STLs. Debossed name comes from pre-baked outlines (`usb-enclosure/tools/text_outline.py`); no font file is committed. Serve over HTTP to run locally (it loads `case.js` as a module).
+- `usb-enclosure/` — USB Enclosure Lab: Kingston DT101 G2 model (fixed) plus a parametric case (snap-together body halves, snap-on plug cap, puffy wings, debossed name), built with manifold-3d; exports print-ready body base, body top and cap STLs. Debossed name comes from pre-baked outlines (`usb-enclosure/tools/text_outline.py`); no font file is committed. Serve over HTTP to run locally (it loads `case.js` as a module).
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 
 ## Run locally
