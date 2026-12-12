@@ -140,7 +140,8 @@ body.panel-hidden aside{display:none}
   </div>
   <table id="fitTable"></table>
   <div class="btns" style="margin-top:10px">
-    <button class="primary" id="fitZip">Download fit set (.zip)</button>
+    <button class="primary" id="fitZipBody">Bodies (.zip)</button>
+    <button class="primary" id="fitZipCap">Caps (.zip)</button>
     <button id="fitPreview">Preview fit set</button>
   </div>
   <p class="note">Each print is marked with dimples so you can tell them apart: size 1 has one dimple on the solid back face and on the end of its cap, size 2 has two, and so on. A cap only fits the body of the same size, because the neck it clips onto grows with the clearance. Print a body first: if the drive won't go in, try a bigger size; if it rattles or won't click past the catches, a smaller one. Then set Fit clearance to the winner to keep it.</p>
@@ -652,8 +653,8 @@ function buildFitSet() {
   for (const f of fitSizes()) {
     const pr = buildCase(W, { ...C, clearance: f.c, fitDots: f.n }, WORD, MARK);
     const tag = `size${f.n}-clear${f.c.toFixed(2)}`;
-    out.push({ name: `dt101g2-body-${tag}.stl`, label: `Body ${f.n}`, row: f.n, buf: stlBytes(pr.body, false).buffer });
-    if (pr.cap) out.push({ name: `dt101g2-cap-${tag}.stl`, label: `Cap ${f.n}`, row: f.n, buf: stlBytes(pr.cap, 'end').buffer });
+    out.push({ name: `dt101g2-body-${tag}.stl`, label: `Body ${f.n}`, row: f.n, kind: 'body', buf: stlBytes(pr.body, false).buffer });
+    if (pr.cap) out.push({ name: `dt101g2-cap-${tag}.stl`, label: `Cap ${f.n}`, row: f.n, kind: 'cap', buf: stlBytes(pr.cap, 'end').buffer });
     pr.body.delete(); if (pr.cap) pr.cap.delete();
   }
   return out;
@@ -688,12 +689,17 @@ function withBusy(fn) {
   const b = document.getElementById('busy'); b.classList.add('on');
   requestAnimationFrame(() => setTimeout(() => { try { fn(); } finally { b.classList.remove('on'); } }, 0));
 }
-document.getElementById('fitZip').onclick = () => withBusy(() => {
-  const set = buildFitSet(), sizes = fitSizes();
-  const files = set.map(f => ({ name: f.name, data: f.buf }));
-  files.push({ name: 'README.txt', data: new TextEncoder().encode(fitReadme(sizes)) });
-  download(makeZip(files), `dt101g2-fit-set-${sizes[0].c.toFixed(2)}-to-${sizes[sizes.length - 1].c.toFixed(2)}.zip`);
-});
+// One zip for the bodies and one for the caps, each with the same README.
+function downloadFitZip(kind) {
+  withBusy(() => {
+    const set = buildFitSet().filter(f => f.kind === kind), sizes = fitSizes();
+    const files = set.map(f => ({ name: f.name, data: f.buf }));
+    files.push({ name: 'README.txt', data: new TextEncoder().encode(fitReadme(sizes)) });
+    download(makeZip(files), `dt101g2-fit-${kind === 'body' ? 'bodies' : 'caps'}-${sizes[0].c.toFixed(2)}-to-${sizes[sizes.length - 1].c.toFixed(2)}.zip`);
+  });
+}
+document.getElementById('fitZipBody').onclick = () => downloadFitZip('body');
+document.getElementById('fitZipCap').onclick = () => downloadFitZip('cap');
 document.getElementById('fitPreview').onclick = () => {
   if (previewOn && external && external.items) { external = null; setPreview(false); return; }
   withBusy(() => { external = { items: buildFitSet().map(f => ({ name: f.label, buf: f.buf, row: f.row })) }; setPreview(true); });
