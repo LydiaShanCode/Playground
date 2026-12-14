@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Imprint · Christmas cards, pressed by hand</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Italiana&family=Karla:wght@400;600;700&family=Pinyon+Script&display=swap" rel="stylesheet">
+<style>
+/* VOICE   a stationer's press room at night: quiet, warm, tactile
+   IDEA    one card under a desk lamp; move it and the light rakes across the paper,
+           showing the bite of the letterpress and the glint of the foil
+   PICTURE the card itself, rendered live in WebGL from a paper height map plus press, ink and foil maps
+   COLOUR  dark walnut table under a warm lamp; a pale paper-coloured tool panel
+   TYPE    Cormorant Garamond for voice, Karla for controls */
+:root{
+  --table:#1d1b18;--table2:#2a2723;--lamp:rgba(255,222,170,.10);
+  --panel:#f4f1ea;--panel2:#ebe6dc;--ink:#2a2622;--muted:#776f64;--line:#dcd5c8;
+  --accent:#7a1f2b;--focus:#9a6b2f;
+  --serif:"Cormorant Garamond",Georgia,serif;--sans:Karla,ui-sans-serif,system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--table);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+.app{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:100dvh}
+
+/* ---------- the table ---------- */
+.stage{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;
+  background:
+    radial-gradient(60% 55% at 38% 30%,var(--lamp),transparent 70%),
+    radial-gradient(120% 90% at 50% 40%,var(--table2),var(--table) 75%);
+  touch-action:none;user-select:none;-webkit-user-select:none}
+.stage::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;mix-blend-mode:overlay;
+  background-image:repeating-linear-gradient(92deg,rgba(255,255,255,.025) 0 2px,transparent 2px 7px),repeating-linear-gradient(91deg,rgba(0,0,0,.05) 0 1px,transparent 1px 13px)}
+.brand{position:absolute;left:24px;top:20px;z-index:3;color:#e9e2d4}
+.brand h1{margin:0;font:600 30px/1 var(--serif);letter-spacing:.02em;
+  color:#e9e2d4}
+.brand p{margin:6px 0 0;font-size:13px;color:#9d968a}
+.hint{position:absolute;left:50%;bottom:18px;translate:-50% 0;z-index:3;color:#8f887c;font-size:13px;white-space:nowrap;display:flex;gap:10px;align-items:center}
+.hint button{border:1px solid #4a453e;background:rgba(255,255,255,.04);color:#cfc7b9;border-radius:999px;padding:6px 12px;min-height:36px}
+
+.persp{perspective:1600px;position:relative}
+.cardwrap{position:relative;transform-style:preserve-3d;will-change:transform}
+.cardshadow{position:absolute;inset:3% 2% 0;border-radius:6px;transform:translateZ(-1px);
+  box-shadow:0 2px 3px rgba(0,0,0,.35),0 18px 30px -8px rgba(0,0,0,.55),0 50px 80px -30px rgba(0,0,0,.6)}
+#card{display:block;position:relative}
+.overlay{position:absolute;inset:0;pointer-events:none}
+.sel{position:absolute;border:1.5px dashed rgba(255,214,150,.9);border-radius:4px;box-shadow:0 0 0 1px rgba(0,0,0,.25);transform-origin:center}
+.sel::after{content:attr(data-label);position:absolute;left:-1px;top:-22px;font:600 11px/1 var(--sans);letter-spacing:.04em;color:#1d1b18;background:rgba(255,214,150,.95);padding:4px 6px;border-radius:4px;white-space:nowrap}
+.cardwrap.drag{cursor:grabbing}
+.nogl{color:#d8d0c2;max-width:36ch;text-align:center}
+
+/* ---------- panel ---------- */
+.panel{background:var(--panel);display:flex;flex-direction:column;border-left:1px solid #0003;min-height:0}
+.tabs{display:flex;gap:2px;padding:10px 10px 0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;flex:none}
+.tabs button{border:0;background:none;padding:10px 12px 12px;min-height:44px;font-weight:600;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+.scroll{overflow-y:auto;flex:1;padding:18px 18px 40px;overscroll-behavior:contain}
+.pane[hidden]{display:none}
+h2{font:600 24px/1.1 var(--serif);margin:0 0 4px}
+h3{font:700 12px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px}
+.lede{color:var(--muted);margin:0 0 14px;font-size:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+
+.tpl{border:1px solid var(--line);background:#fff8;border-radius:10px;padding:8px;text-align:left}
+.tpl:hover,.paperbtn:hover,.motif:hover{border-color:#b9ae9c}
+.tpl img,.tpl .ph{display:block;width:100%;aspect-ratio:5/7;border-radius:4px;background:#ddd5c7;object-fit:contain}
+.tpl b{display:block;font-size:14px;margin-top:6px}
+.tpl span{display:block;font-size:12px;color:var(--muted)}
+
+.paperbtn{display:flex;gap:12px;align-items:center;width:100%;border:1px solid var(--line);background:#fff8;border-radius:10px;padding:10px;text-align:left;margin-bottom:8px}
+.paperbtn[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.swatch{flex:none;width:44px;height:58px;border-radius:3px;box-shadow:0 1px 2px #0003,inset 0 0 0 1px #0001}
+.paperbtn b{display:block;font-size:15px}
+.paperbtn span{display:block;font-size:12.5px;color:var(--muted);line-height:1.35}
+
+.motif{border:1px solid var(--line);background:#fff8;border-radius:10px;padding:6px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:var(--muted);min-height:44px}
+.motif canvas{width:64px;height:64px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 14px;min-height:44px;font-weight:600}
+.btn:hover{border-color:#b9ae9c}
+.btn.primary{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.btn.primary:hover{background:#000}
+.btn.block{width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+label.f{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
+label.f small{font-weight:400;color:var(--muted)}
+textarea,select,input[type=text]{width:100%;border:1px solid var(--line);border-radius:8px;background:#fff;padding:10px 12px;min-height:44px}
+textarea{resize:vertical;min-height:72px;font:500 18px/1.3 var(--serif)}
+input[type=range]{width:100%;accent-color:var(--ink);height:32px}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 12px;min-height:40px;font-size:13.5px;font-weight:600}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.dots{display:flex;flex-wrap:wrap;gap:8px}
+.dot{width:36px;height:36px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);padding:0}
+.dot[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+
+.inspector{background:var(--panel2);border-radius:12px;padding:14px;margin-bottom:18px}
+.inspector .head{display:flex;justify-content:space-between;align-items:center}
+.inspector .head b{font:600 20px/1.1 var(--serif)}
+.iconbtn{border:0;background:none;min-width:40px;min-height:40px;border-radius:8px;color:var(--muted);font-size:13px;font-weight:600}
+.iconbtn:hover{background:#0000000d;color:var(--ink)}
+.layers{list-style:none;margin:0;padding:0}
+.layers li button{width:100%;display:flex;justify-content:space-between;gap:10px;text-align:left;border:0;background:none;border-radius:8px;padding:8px 10px;min-height:40px}
+.layers li button:hover{background:#0000000a}
+.layers li button[aria-current=true]{background:#00000012}
+.layers small{color:var(--muted);white-space:nowrap}
+.guess{font-size:12.5px;color:var(--muted);border-left:3px solid #d8c9a8;padding:6px 10px;background:#fff6;border-radius:0 6px 6px 0;margin:10px 0}
+
+/* handwriting pad */
+dialog{border:0;border-radius:16px;padding:0;width:min(920px,94vw);background:var(--panel);color:var(--ink);box-shadow:0 30px 80px rgba(0,0,0,.5)}
+dialog::backdrop{background:rgba(14,12,10,.7);backdrop-filter:blur(3px)}
+.padhead{display:flex;justify-content:space-between;align-items:center;padding:16px 18px 0}
+.padhead h2{margin:0}
+.padwrap{margin:14px 18px;border-radius:8px;overflow:hidden;position:relative;background:#fbf9f4;box-shadow:inset 0 0 0 1px var(--line)}
+#pad{display:block;width:100%;aspect-ratio:12/5;touch-action:none;cursor:crosshair}
+.padwrap::after{content:"";position:absolute;left:6%;right:6%;bottom:26%;border-bottom:1px dashed #d6cdbd;pointer-events:none}
+.padfoot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:0 18px 18px;align-items:center}
+.toast{position:fixed;left:50%;bottom:24px;translate:-50% 20px;opacity:0;background:#2a2622;color:#f4f1ea;padding:10px 16px;border-radius:999px;font-size:14px;transition:.25s;pointer-events:none;z-index:50}
+.toast.on{opacity:1;translate:-50% 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+@media (max-width:820px){
+  body{overflow:auto}
+  .app{grid-template-columns:1fr;grid-template-rows:62dvh auto;height:auto}
+  .stage{height:62dvh}
+  .panel{border-left:0;min-height:60dvh}
+  .scroll{overflow:visible}
+  .brand h1{font-size:24px}.brand p{display:none}
+}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="stage" id="stage" aria-label="Card preview">
+    <div class="brand"><h1>Imprint</h1><p>Christmas cards, pressed by hand</p></div>
+    <div class="persp" id="persp">
+      <div class="cardwrap" id="cardwrap">
+        <div class="cardshadow"></div>
+        <canvas id="card" aria-label="Your card"></canvas>
+        <div class="overlay" id="overlay"></div>
+      </div>
+    </div>
+    <div class="hint" id="hint"><span id="hinttext">Move across the card to tilt it under the lamp</span><button id="tiltbtn" hidden>Tilt with phone</button></div>
+  </section>
+
+  <aside class="panel" aria-label="Card tools">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="start" aria-selected="true">Start</button>
+      <button role="tab" data-tab="paper" aria-selected="false">Paper</button>
+      <button role="tab" data-tab="words" aria-selected="false">Words</button>
+      <button role="tab" data-tab="art" aria-selected="false">Art</button>
+      <button role="tab" data-tab="hand" aria-selected="false">Handwriting</button>
+      <button role="tab" data-tab="send" aria-selected="false">Send</button>
+    </nav>
+    <div class="scroll" id="scroll">
+      <div class="inspector" id="inspector" hidden></div>
+
+      <section class="pane" data-pane="start">
+        <h2>Start from a card</h2>
+        <p class="lede">Pick a starting point. Every line, motif and finish can be changed afterwards.</p>
+        <div class="grid2" id="templates"></div>
+        <h3>On this card</h3>
+        <ul class="layers" id="layers"></ul>
+      </section>
+
+      <section class="pane" data-pane="paper" hidden>
+        <h2>Paper</h2>
+        <p class="lede">Heavy stocks that take a deep impression. Tilt the card to see the tooth.</p>
+        <div id="papers"></div>
+        <h3>Impression depth</h3>
+        <input type="range" id="depth" min="0" max="1" step="0.01" aria-label="Impression depth">
+        <div class="row" style="justify-content:space-between;font-size:12px;color:var(--muted)"><span>Kiss</span><span>Deep bite</span></div>
+      </section>
+
+      <section class="pane" data-pane="words" hidden>
+        <h2>Words</h2>
+        <p class="lede">Add a line, then choose how it is printed: inked letterpress, hot foil, or pressed with no ink at all.</p>
+        <div class="grid2">
+          <button class="btn" data-add="greeting">Greeting</button>
+          <button class="btn" data-add="message">Message</button>
+          <button class="btn" data-add="names">From line</button>
+          <button class="btn" data-add="year">Year</button>
+        </div>
+        <p class="guess">Select any words on the card to edit them here. Drag them on the card to move them.</p>
+      </section>
+
+      <section class="pane" data-pane="art" hidden>
+        <h2>Art</h2>
+        <p class="lede">Ornaments cut as printing plates. Each one can be inked, foiled or blind pressed.</p>
+        <div class="grid3" id="motifs"></div>
+      </section>
+
+      <section class="pane" data-pane="hand" hidden>
+        <h2>Your handwriting</h2>
+        <p class="lede">Write a note or sign your name. It is made into a plate, so it can be pressed or foiled like the rest of the card.</p>
+        <button class="btn primary block" id="openpad">Write on the pad</button>
+        <h3>Or use a photo</h3>
+        <p class="lede">Write in dark pen on white paper and take a photo straight on. Imprint keeps only the ink.</p>
+        <label class="btn block" style="cursor:pointer">Upload a photo of your writing<input type="file" accept="image/*" id="photo" class="sr"></label>
+      </section>
+
+      <section class="pane" data-pane="send" hidden>
+        <h2>Send</h2>
+        <p class="lede">Your card is saved in this browser as you work.</p>
+        <button class="btn primary block" id="download">Download as image</button>
+        <div style="height:8px"></div>
+        <button class="btn block" id="share">Copy a link to this card</button>
+        <div style="height:8px"></div>
+        <button class="btn block" id="reset">Start a blank card</button>
+        <p class="guess">Guess: a first version sends the card as an image or a link. Ordering real printed cards, envelopes and the inside of the card are not built yet.</p>
+      </section>
+    </div>
+  </aside>
+</div>
+
+<dialog id="paddlg" aria-labelledby="padtitle">
+  <div class="padhead"><h2 id="padtitle">Write here</h2><button class="iconbtn" id="padclose" aria-label="Close">Close</button></div>
+  <div class="padwrap"><canvas id="pad" width="1200" height="500"></canvas></div>
+  <div class="padfoot">
+    <div class="row">
+      <span style="font-size:13px;font-weight:600">Pen</span>
+      <div class="chips" id="pens">
+        <button class="chip" data-pen="fine" aria-pressed="false">Fine</button>
+        <button class="chip" data-pen="ink" aria-pressed="true">Ink pen</button>
+        <button class="chip" data-pen="brush" aria-pressed="false">Brush</button>
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn" id="padundo">Undo</button>
+      <button class="btn" id="padclear">Clear</button>
+      <button class="btn primary" id="paduse">Place on card</button>
+    </div>
+  </div>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* =========================================================================
+   Data: papers, inks, foils, motifs, templates
+   ========================================================================= */
+const CW = 1000, CH = 1400;            // card plate resolution, 5:7 at 200 dpi
+
+const PAPERS = {
+  cotton:   {name:"Cotton 600", note:"Soft white cotton, the classic letterpress stock. Takes the deepest bite.",
+             col:"#f3efe6", speck:"#c9bfae", tooth:1.0, toothScale:.32, fiber:.12, fiberTint:.02, weave:0, cockle:.15, speckAmt:.0, deckle:0, gloss:.04, shimmer:0, inkTooth:.35},
+  handmade: {name:"Deckle handmade", note:"Torn deckle edges, long visible fibres, a little cockle.",
+             col:"#eee6d6", speck:"#a8977a", tooth:1.15, toothScale:.26, fiber:.65, fiberTint:.05, weave:0, cockle:.7, speckAmt:.008, deckle:1, gloss:.03, shimmer:0, inkTooth:.55},
+  kraft:    {name:"Kraft", note:"Recycled brown board with dark flecks and fibres.",
+             col:"#b48a5e", speck:"#5d4129", tooth:.9, toothScale:.38, fiber:.9, fiberTint:-.08, weave:0, cockle:.2, speckAmt:.05, deckle:0, gloss:.05, shimmer:0, inkTooth:.5},
+  midnight: {name:"Midnight felt", note:"Deep navy with a felt-marked surface. Made for foil.",
+             col:"#1d2640", speck:"#2d3a5e", tooth:.85, toothScale:.55, fiber:.25, fiberTint:.08, weave:0, cockle:.1, speckAmt:.0, deckle:0, gloss:.05, shimmer:0, inkTooth:.3},
+  evergreen:{name:"Evergreen linen", note:"Forest green with a woven linen finish.",
+             col:"#24493b", speck:"#1a3329", tooth:.5, toothScale:.5, fiber:.1, fiberTint:.05, weave:1, cockle:.08, speckAmt:.0, deckle:0, gloss:.06, shimmer:0, inkTooth:.3},
+  berry:    {name:"Berry cotton", note:"Rich cranberry cotton, soft and toothy.",
+             col:"#7a2130", speck:"#5a1622", tooth:1.0, toothScale:.32, fiber:.15, fiberTint:.06, weave:0, cockle:.15, speckAmt:.0, deckle:0, gloss:.04, shimmer:0, inkTooth:.35},
+  pearl:    {name:"Pearl shimmer", note:"A smooth stock with a fine mica sparkle.",
+             col:"#eee8df", speck:"#ffffff", tooth:.35, toothScale:.45, fiber:.05, fiberTint:.0, weave:0, cockle:.05, speckAmt:.0, deckle:0, gloss:.22, shimmer:1, inkTooth:.15},
+};
+
+const INKS = [
+  ["Oxblood","#6e1a24"],["Berry","#a3243b"],["Pine","#1f4a3a"],["Midnight","#1c2742"],
+  ["Charcoal","#2b2a29"],["Pewter","#7d7c78"],["Snow","#f6f3ec"],["Butter","#e8d08a"],
+];
+const FOILS = [
+  ["Gold","#d8ab4f",0],["Pale gold","#e6cd8f",0],["Silver","#c9ccd2",0],["Copper","#c67b4e",0],["Rose gold","#d9a091",0],["Iridescent","#e9e6f2",1],
+];
+const TECH = {
+  letterpress:{label:"Letterpress", note:"Inked and pressed into the paper"},
+  foil:{label:"Hot foil", note:"Metal foil stamped with heat"},
+  deboss:{label:"Blind deboss", note:"Pressed in, no ink"},
+  emboss:{label:"Emboss", note:"Raised from behind, no ink"},
+  print:{label:"Flat print", note:"Ink only, no impression"},
+};
+const FONTS = [
+  ["Cormorant Garamond","Garamond",600,"normal"],
+  ["Cormorant Garamond","Garamond italic",500,"italic"],
+  ["Pinyon Script","Script",400,"normal"],
+  ["Cinzel","Roman capitals",600,"normal"],
+  ["Italiana","Italiana",400,"normal"],
+  ["Karla","Karla",600,"normal"],
+];
+
+/* ---- motifs: drawn in white, centred on 0,0, s = width in plate px ---- */
+const TAU = Math.PI*2;
+function rng(seed){let s=seed>>>0||1;return()=>((s=Math.imul(s^(s>>>15),2246822507)^Math.imul(s^(s>>>13),3266489909),(s^=s>>>16)>>>0)/4294967296)}
+function leafPath(ctx,len,wid,spikes){ // holly leaf along +y from the stem at 0: spike tips joined by scooped edges
+  const tips=[];for(let i=1;i<=spikes;i++){const t=i/(spikes+1);tips.push([wid*Math.pow(Math.sin(Math.PI*t),.7),len*t]);}
+  ctx.beginPath();ctx.moveTo(0,0);
+  const side=dir=>{let prev=dir>0?[0,0]:[0,len];const list=dir>0?[...tips,[0,len]]:[...tips].reverse().concat([[0,0]]);
+    for(const [x,y] of list){const sx=dir>0?x:-x;const px=dir>0?prev[0]:-prev[0];
+      const mx=(px+sx)/2,my=(prev[1]+y)/2;ctx.quadraticCurveTo(mx*.55,my,sx,y);prev=[x,y];}};
+  side(1);side(-1);ctx.closePath();
+}
+function treeShape(ctx,w,h){ // tiered fir, centred
+  const tiers=4,top=-h/2,trunkH=h*.1;
+  ctx.beginPath();
+  for(let i=0;i<tiers;i++){
+    const y0=top+(h-trunkH)*(i/tiers)*.82,y1=top+(h-trunkH)*((i+1)/tiers)+ (i<tiers-1?h*.04:0);
+    const half=w/2*((i+1)/tiers);
+    ctx.moveTo(0,y0);ctx.lineTo(half,y1);ctx.quadraticCurveTo(0,y1-h*.05,-half,y1);ctx.closePath();
+  }
+  ctx.rect(-w*.06,h/2-trunkH-1,w*.12,trunkH+1);
+  ctx.fill();
+}
+function starPath(ctx,r,points=8,inner=.16){
+  ctx.beginPath();
+  for(let k=0;k<points*2;k++){
+    const a=k*Math.PI/points-Math.PI/2;
+    const rr=k%2?r*inner:(points===8&&k%4===2?r*.55:r);
+    ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);
+  }
+  ctx.closePath();
+}
+const MOTIFS = {
+  star:{name:"North star",aspect:1,draw(ctx,s){starPath(ctx,s/2);ctx.fill();}},
+  snowflake:{name:"Snowflake",aspect:1,draw(ctx,s){
+    const r=s/2;ctx.lineCap="round";ctx.lineJoin="round";ctx.lineWidth=s*.038;
+    for(let i=0;i<6;i++){ctx.save();ctx.rotate(i*TAU/6);ctx.beginPath();
+      ctx.moveTo(0,-r*.12);ctx.lineTo(0,-r*.94);
+      for(const [t,l] of [[.36,.3],[.58,.24],[.78,.14]]){ctx.moveTo(0,-r*t);ctx.lineTo(r*l*.75,-r*(t+l*.75));ctx.moveTo(0,-r*t);ctx.lineTo(-r*l*.75,-r*(t+l*.75));}
+      ctx.stroke();ctx.restore();}
+    ctx.beginPath();for(let i=0;i<6;i++){const a=i*TAU/6;ctx.lineTo(Math.sin(a)*r*.16,-Math.cos(a)*r*.16);}ctx.closePath();ctx.stroke();
+  }},
+  tree:{name:"Fir tree",aspect:1.3,draw(ctx,s){treeShape(ctx,s,s*1.3);}},
+  forest:{name:"Little forest",aspect:.42,draw(ctx,s){
+    const h=s*.42,r=rng(7),n=7;
+    for(let i=0;i<n;i++){const t=(i+.5)/n,th=h*(.55+.45*r());ctx.save();ctx.translate(-s/2+t*s,h/2-th/2);treeShape(ctx,th*.62,th);ctx.restore();}
+  }},
+  holly:{name:"Holly",aspect:.62,draw(ctx,s){
+    for(const [a,len] of [[-2.0,.5],[2.0,.5],[Math.PI,.36]]){ctx.save();ctx.rotate(a);ctx.translate(0,s*.03);leafPath(ctx,s*len,s*.12,5);ctx.fill();
+      ctx.globalCompositeOperation="destination-out";ctx.lineWidth=s*.01;ctx.beginPath();ctx.moveTo(0,s*.05);ctx.quadraticCurveTo(s*.01,s*len*.5,0,s*len*.9);ctx.stroke();ctx.globalCompositeOperation="source-over";ctx.restore();}
+    for(const [x,y] of [[-.055,.0],[.055,.0],[.0,.075]]){ctx.beginPath();ctx.arc(x*s,y*s,s*.055,0,TAU);ctx.fill();}
+  }},
+  bauble:{name:"Bauble",aspect:1.25,draw(ctx,s){
+    const r=s*.42,cy=s*.14;
+    ctx.beginPath();ctx.arc(0,cy,r,0,TAU);ctx.fill();
+    ctx.fillRect(-s*.09,cy-r-s*.09,s*.18,s*.11);
+    ctx.lineWidth=s*.025;ctx.beginPath();ctx.arc(0,cy-r-s*.15,s*.06,0,TAU);ctx.stroke();
+    ctx.globalCompositeOperation="destination-out";
+    ctx.lineWidth=s*.03;
+    for(const yy of [-.12,.12]){ctx.beginPath();for(let x=-r;x<=r;x+=s*.02){const y=cy+yy*s+Math.sin(x/s*TAU*3)*s*.03;x===-r?ctx.moveTo(x,y):ctx.lineTo(x,y);}ctx.stroke();}
+    ctx.save();ctx.translate(0,cy);starPath(ctx,s*.09,5,.42);ctx.fill();ctx.restore();
+    ctx.globalCompositeOperation="source-over";
+  }},
+  wreath:{name:"Wreath",aspect:1,draw(ctx,s){
+    const R=s*.36,n=40,r=rng(3);
+    for(let i=0;i<n;i++){const a=i/n*TAU;for(const off of [-1,1]){
+      ctx.save();ctx.rotate(a);ctx.translate(R+off*s*.035,0);ctx.rotate(off*.7+Math.PI/2+(r()-.5)*.3);
+      ctx.beginPath();ctx.ellipse(0,-s*.04,s*.018,s*.055,0,0,TAU);ctx.fill();ctx.restore();}}
+    ctx.lineWidth=s*.012;ctx.beginPath();ctx.arc(0,0,R,0,TAU);ctx.stroke();
+    ctx.save();ctx.translate(0,R+s*.02);
+    for(const d of [-1,1]){ctx.beginPath();ctx.ellipse(d*s*.075,-s*.02,s*.075,s*.045,d*-.35,0,TAU);ctx.fill();
+      ctx.beginPath();ctx.moveTo(d*s*.01,0);ctx.lineTo(d*s*.09,s*.13);ctx.lineTo(d*s*.05,s*.12);ctx.lineTo(d*s*.0,s*.02);ctx.fill();}
+    ctx.beginPath();ctx.arc(0,-s*.015,s*.03,0,TAU);ctx.fill();ctx.restore();
+  }},
+  sprig:{name:"Pine sprig",aspect:.5,draw(ctx,s){
+    ctx.lineCap="round";
+    const pt=t=>[(-.46+t*.92)*s,(.12-t*.24)*s+Math.sin(t*Math.PI)*-s*.05];
+    ctx.lineWidth=s*.014;ctx.beginPath();for(let t=0;t<=1.001;t+=.02){const p=pt(t);t?ctx.lineTo(...p):ctx.moveTo(...p);}ctx.stroke();
+    ctx.lineWidth=s*.011;
+    for(let t=.06;t<.99;t+=.03){const p=pt(t),q=pt(Math.min(1,t+.01));const ang=Math.atan2(q[1]-p[1],q[0]-p[0]);
+      const L=s*(.05+.15*Math.sin(Math.PI*Math.min(1,t*1.1)));
+      for(const side of [-1,1]){const a2=ang+side*.75;ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(p[0]+Math.cos(a2)*L,p[1]+Math.sin(a2)*L);ctx.stroke();}}
+    for(const [t,dy] of [[.34,.09],[.6,.11]]){const p=pt(t);ctx.save();ctx.translate(p[0],p[1]+s*dy);ctx.beginPath();ctx.ellipse(0,0,s*.03,s*.05,0,0,TAU);ctx.fill();
+      ctx.globalCompositeOperation="destination-out";ctx.lineWidth=s*.006;for(let k=-2;k<=2;k++){ctx.beginPath();ctx.moveTo(-s*.03,k*s*.016);ctx.lineTo(s*.03,k*s*.016+s*.01);ctx.stroke();}ctx.restore();}
+  }},
+  frame:{name:"Border",aspect:1.4,draw(ctx,s){
+    const w=s,h=s*1.4;ctx.lineWidth=Math.max(2,s*.006);
+    ctx.strokeRect(-w/2,-h/2,w,h);ctx.lineWidth=Math.max(1,s*.0025);
+    const g=s*.018;ctx.strokeRect(-w/2+g,-h/2+g,w-2*g,h-2*g);
+    for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ctx.save();ctx.translate(x*(w/2-g/2),y*(h/2-g/2));ctx.rotate(Math.PI/4);ctx.fillRect(-s*.014,-s*.014,s*.028,s*.028);ctx.restore();}
+    ctx.save();ctx.translate(0,-h/2+g/2);starPath(ctx,s*.03,8);ctx.fill();ctx.restore();
+  }},
+  snowfall:{name:"Snowfall",aspect:1.4,draw(ctx,s){
+    const r=rng(11),h=s*1.4;
+    for(let i=0;i<70;i++){ctx.beginPath();ctx.arc((r()-.5)*s,(r()-.5)*h,s*(.003+.008*r()*r()),0,TAU);ctx.fill();}
+  }},
+  dove:{name:"Dove",aspect:.8,draw(ctx,s){
+    ctx.save();ctx.scale(s/100,s/100);ctx.translate(-50,-40);
+    ctx.beginPath();
+    ctx.moveTo(8,52);ctx.bezierCurveTo(22,44,30,40,40,42);ctx.bezierCurveTo(44,28,52,10,72,2);ctx.bezierCurveTo(66,16,62,28,60,40);
+    ctx.bezierCurveTo(72,36,82,34,92,36);ctx.bezierCurveTo(86,40,82,44,80,48);ctx.bezierCurveTo(74,60,60,66,46,64);
+    ctx.lineTo(30,76);ctx.lineTo(32,64);ctx.bezierCurveTo(22,62,14,58,8,52);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(92,36);ctx.lineTo(98,35);ctx.lineTo(91,39);ctx.fill();
+    ctx.restore();
+  }},
+};
+
+/* ---- templates ---- */
+let uid=1;const nid=()=>"e"+(uid++);
+function T(o){return Object.assign({id:nid(),x:.5,y:.5,rot:0,technique:"letterpress",color:INKS[0][1],foil:0},o);}
+function txt(o){return T(Object.assign({type:"text",font:0,size:80,align:"center",spacing:0,lh:1.15},o));}
+function mot(o){return T(Object.assign({type:"motif",size:.3},o));}
+const TEMPLATES = [
+  {name:"Midnight & gold",sub:"Foil on navy",make:()=>({paper:"midnight",depth:.55,elements:[
+    mot({motif:"star",y:.25,size:.2,technique:"foil",foil:0}),
+    txt({text:"Merry Christmas",font:2,size:128,y:.47,technique:"foil",foil:0}),
+    txt({text:"WISHING YOU A SEASON OF\nLIGHT AND QUIET JOY",font:3,size:30,y:.64,spacing:6,lh:1.6,technique:"letterpress",color:"#f6f3ec"}),
+    mot({motif:"snowfall",size:1,technique:"foil",foil:2,y:.5}),
+  ]})},
+  {name:"Cotton & holly",sub:"Two-colour letterpress",make:()=>({paper:"cotton",depth:.75,elements:[
+    mot({motif:"frame",size:.86,technique:"deboss"}),
+    mot({motif:"holly",y:.3,size:.3,technique:"letterpress",color:"#1f4a3a"}),
+    txt({text:"Season's Greetings",font:1,size:96,y:.53,technique:"letterpress",color:"#6e1a24"}),
+    txt({text:"FROM OUR HOME TO YOURS",font:3,size:28,y:.64,spacing:7,technique:"letterpress",color:"#1f4a3a"}),
+  ]})},
+  {name:"Kraft woodland",sub:"Snow ink and copper",make:()=>({paper:"kraft",depth:.6,elements:[
+    mot({motif:"forest",y:.7,size:.8,technique:"letterpress",color:"#f6f3ec"}),
+    txt({text:"Joy",font:4,size:230,y:.37,technique:"letterpress",color:"#f6f3ec"}),
+    mot({motif:"star",y:.16,size:.1,technique:"foil",foil:3}),
+    txt({text:"to the world",font:1,size:56,y:.5,technique:"foil",foil:3}),
+  ]})},
+  {name:"Blind snow",sub:"No ink, just the press",make:()=>({paper:"handmade",depth:.9,elements:[
+    mot({motif:"snowflake",y:.4,size:.55,technique:"deboss"}),
+    txt({text:"Peace",font:4,size:110,y:.75,spacing:10,technique:"foil",foil:2}),
+  ]})},
+  {name:"Evergreen wreath",sub:"Gold foil on linen",make:()=>({paper:"evergreen",depth:.5,elements:[
+    mot({motif:"wreath",y:.44,size:.66,technique:"foil",foil:0}),
+    txt({text:"Noël",font:4,size:120,y:.44,technique:"foil",foil:1}),
+    txt({text:"HAPPY HOLIDAYS",font:3,size:28,y:.82,spacing:9,technique:"emboss"}),
+  ]})},
+  {name:"Pearl dove",sub:"Iridescent foil",make:()=>({paper:"pearl",depth:.4,elements:[
+    mot({motif:"dove",y:.36,size:.42,technique:"foil",foil:5}),
+    txt({text:"Peace on Earth",font:2,size:104,y:.62,technique:"letterpress",color:"#7d7c78"}),
+  ]})},
+];
+
+/* =========================================================================
+   State
+   ========================================================================= */
+const STORE="imprint.card.v1";
+let state = null, selected = null;
+const images = new Map();   // src -> HTMLImageElement (handwriting plates)
+
+function blank(){return {paper:"cotton",depth:.7,elements:[]};}
+function load(){
+  try{const s=JSON.parse(localStorage.getItem(STORE));if(s&&s.elements)return s;}catch(e){}
+  return TEMPLATES[1].make();
+}
+let saveT=0;function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(STORE,JSON.stringify(state));}catch(e){}},300);}
+function fixIds(st){for(const e of st.elements){const n=+String(e.id).slice(1);if(n>=uid)uid=n+1;}}
+
+/* =========================================================================
+   Plates: compose ink, foil and press maps on 2D canvases
+   ========================================================================= */
+function mk(w=CW,h=CH){const c=document.createElement("canvas");c.width=w;c.height=h;return c;}
+const cColor=mk(),cHeight=mk(),cFoil=mk(),cTmp=mk();
+const xColor=cColor.getContext("2d"),xHeight=cHeight.getContext("2d",{willReadFrequently:true}),xFoil=cFoil.getContext("2d"),xTmp=cTmp.getContext("2d");
+
+function fontOf(el){const f=FONTS[el.font]||FONTS[0];return `${f[3]} ${f[2]} ${el.size}px "${f[0]}"`;}
+function measure(el){
+  if(el.type==="text"){
+    xTmp.save();xTmp.font=fontOf(el);try{xTmp.letterSpacing=(el.spacing||0)+"px";}catch(e){}
+    const lines=el.text.split("\n");let w=0;for(const l of lines)w=Math.max(w,xTmp.measureText(l).width);
+    xTmp.restore();return {w:w+el.size*.2,h:lines.length*el.size*el.lh+el.size*.25};
+  }
+  if(el.type==="motif"){const m=MOTIFS[el.motif];const s=el.size*CW;return {w:s,h:s*m.aspect};}
+  if(el.type==="hand"){const img=images.get(el.src);const s=el.size*CW;return {w:s,h:img&&img.width?s*img.height/img.width:s*.4};}
+  return {w:0,h:0};
+}
+function drawShape(ctx,el){
+  ctx.save();ctx.translate(el.x*CW,el.y*CH);ctx.rotate((el.rot||0)*Math.PI/180);
+  ctx.fillStyle=ctx.strokeStyle="#fff";
+  if(el.type==="text"){
+    ctx.font=fontOf(el);try{ctx.letterSpacing=(el.spacing||0)+"px";}catch(e){}
+    ctx.textAlign=el.align;ctx.textBaseline="middle";
+    const lines=el.text.split("\n"),lh=el.size*el.lh;const {w}=measure(el);
+    const ax=el.align==="left"?-w/2+el.size*.1:el.align==="right"?w/2-el.size*.1:0;
+    lines.forEach((l,i)=>ctx.fillText(l,ax,(i-(lines.length-1)/2)*lh));
+  }else if(el.type==="motif"){MOTIFS[el.motif].draw(ctx,el.size*CW);}
+  else if(el.type==="hand"){const img=images.get(el.src);if(img&&img.complete){const {w,h}=measure(el);ctx.drawImage(img,-w/2,-h/2,w,h);}}
+  ctx.restore();
+}
+const DEPTH={letterpress:-.6,foil:-.28,deboss:-.85,emboss:.75,print:0};
+function compose(st){
+  xColor.clearRect(0,0,CW,CH);xFoil.clearRect(0,0,CW,CH);
+  xHeight.fillStyle="rgb(128,128,128)";xHeight.fillRect(0,0,CW,CH);
+  const tint=css=>{xTmp.globalCompositeOperation="source-in";xTmp.fillStyle=css;xTmp.fillRect(0,0,CW,CH);xTmp.globalCompositeOperation="source-over";};
+  for(const el of st.elements){
+    xTmp.clearRect(0,0,CW,CH);drawShape(xTmp,el);
+    const t=el.technique;
+    if(t==="letterpress"||t==="print"){
+      tint(el.color);xColor.drawImage(cTmp,0,0);
+      xFoil.globalCompositeOperation="destination-out";xFoil.drawImage(cTmp,0,0);xFoil.globalCompositeOperation="source-over";
+    }else if(t==="foil"){
+      const f=FOILS[el.foil]||FOILS[0];
+      tint(f[1]);xColor.drawImage(cTmp,0,0);
+      tint(f[2]?"rgb(255,255,0)":"rgb(255,0,0)");xFoil.drawImage(cTmp,0,0);
+    }else{ // blind: erase ink beneath so the press reads clean
+      xColor.globalCompositeOperation="destination-out";xColor.drawImage(cTmp,0,0);xColor.globalCompositeOperation="source-over";
+      xFoil.globalCompositeOperation="destination-out";xFoil.drawImage(cTmp,0,0);xFoil.globalCompositeOperation="source-over";
+    }
+    const d=DEPTH[t];
+    if(d){const v=Math.round(128+d*110);tint(`rgb(${v},${v},${v})`);xHeight.drawImage(cTmp,0,0);}
+  }
+  // soften the press: a plate bites with a rounded shoulder
+  const id=xHeight.getImageData(0,0,CW,CH),src=id.data,n=CW*CH;
+  let a=new Float32Array(n),b=new Float32Array(n);
+  for(let i=0;i<n;i++)a[i]=src[i*4];
+  for(let k=0;k<3;k++){boxH(a,b,CW,CH,2);boxV(b,a,CW,CH,2);}
+  const out=new Uint8Array(n*4);
+  for(let i=0;i<n;i++){const v=a[i];out[i*4]=v;out[i*4+1]=v;out[i*4+2]=v;out[i*4+3]=255;}
+  return {color:cColor,foil:cFoil,height:out};
+}
+function boxH(s,d,w,h,r){const iv=1/(r+r+1);for(let y=0;y<h;y++){const o=y*w;let acc=s[o]*(r+1);for(let j=0;j<r;j++)acc+=s[o+Math.min(j,w-1)];
+  for(let x=0;x<w;x++){acc+=s[o+Math.min(x+r,w-1)]-s[o+Math.max(x-r-1,0)];d[o+x]=acc*iv;}}}
+function boxV(s,d,w,h,r){const iv=1/(r+r+1);for(let x=0;x<w;x++){let acc=s[x]*(r+1);for(let j=0;j<r;j++)acc+=s[Math.min(j,h-1)*w+x];
+  for(let y=0;y<h;y++){acc+=s[Math.min(y+r,h-1)*w+x]-s[Math.max(y-r-1,0)*w+x];d[y*w+x]=acc*iv;}}}
+
+/* =========================================================================
+   Renderer: WebGL paper under a lamp
+   ========================================================================= */
+const VS=`attribute vec2 a;varying vec2 vUv;void main(){vUv=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}`;
+const FS=`
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uColor,uHeight,uFoil;
+uniform vec2 uTexel;
+uniform vec3 uLpos,uV;
+uniform vec3 uPaperCol,uSpeckCol;
+uniform float uTooth,uToothScale,uFiber,uFiberTint,uWeave,uCockle,uSpeck,uDeckle,uGloss,uShimmer,uDepth,uInkTooth;
+const vec2 CARD=vec2(${CW}.,${CH}.);
+
+float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+vec2 hash2(vec2 p){return vec2(hash(p),hash(p+19.19));}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
+float fibers(vec2 p){float s=0.;
+  for(int i=0;i<3;i++){float an=float(i)*2.13+.4;vec2 q=mat2(cos(an),sin(an),-sin(an),cos(an))*p;
+    q*=vec2(.012,.16);float n=vn(q+float(i)*17.3);s+=pow(1.-abs(2.*n-1.),14.);}
+  return s;}
+float weave(vec2 p){vec2 q=p*1.7;
+  float wx=pow(abs(sin(q.x)),.5)*(.75+.5*vn(vec2(floor(q.x/3.14159)*.7,q.y*.04)));
+  float wy=pow(abs(sin(q.y)),.5)*(.75+.5*vn(vec2(q.x*.04,floor(q.y/3.14159)*.7+50.)));
+  return (wx+wy)*.35+.15*vn(p*.08);}
+float paperH(vec2 P){
+  float h=uTooth*fbm(P*uToothScale)*.9;
+  h+=uTooth*.35*vn(P*uToothScale*2.7);
+  h+=uFiber*fibers(P)*.55;
+  h+=uWeave*weave(P);
+  h+=uCockle*fbm(P*.004)*14.;
+  return h;}
+float pressH(vec2 uv){return texture2D(uHeight,uv).r-.5;}
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+vec3 hue(float h){return clamp(abs(fract(h+vec3(0.,.333,.667))*6.-3.)-1.,0.,1.);}
+
+void main(){
+  vec2 uv=vUv;vec2 P=uv*CARD;
+  // ---- edge: deckle or a crisp trimmed edge with a hair of rounding
+  float alpha;
+  vec2 d2=min(P,CARD-P);float d=min(d2.x,d2.y);
+  if(uDeckle>.5){float t=5.+22.*fbm(P*.045)+6.*vn(P*.3);alpha=smoothstep(t-1.2,t+1.2,d);}
+  else{vec2 q=abs(P-CARD*.5)-(CARD*.5-6.);float sd=length(max(q,0.))+min(max(q.x,q.y),0.)-6.;alpha=1.-smoothstep(-1.,.5,sd);}
+  if(alpha<=0.){gl_FragColor=vec4(0.);return;}
+
+  // ---- surface height: paper tooth, flattened where the plate bit in, plus the press itself
+  float pr=pressH(uv);
+  float bite=clamp(-pr*2.6,0.,1.);
+  float flatten=1.-.65*bite;
+  float k=uDepth*26.;
+  vec2 e=vec2(1.,0.);
+  float h0=paperH(P);
+  float hx=paperH(P+e.xy),hy=paperH(P+e.yx);
+  float px=pressH(uv+vec2(uTexel.x,0.))-pressH(uv-vec2(uTexel.x,0.));
+  float py=pressH(uv+vec2(0.,uTexel.y))-pressH(uv-vec2(0.,uTexel.y));
+  vec2 gPaper=vec2(hx-h0,hy-h0)*.55*flatten;
+  vec2 gPress=vec2(px,py)*.5*k;
+  vec3 N=normalize(vec3(-(gPaper+gPress),1.));
+
+  vec3 L=normalize(uLpos-vec3(P,0.));
+  vec3 V=normalize(uV);
+  vec3 H=normalize(L+V);
+
+  // ---- paper albedo
+  vec3 paper=lin(uPaperCol);
+  paper*=.95+.1*fbm(P*.008+7.);
+  float fib=fibers(P*1.3+40.);
+  paper*=1.+uFiberTint*fib*2.;
+  vec2 cell=floor(P/3.5);float sp=hash(cell);
+  float speck=step(1.-uSpeck,sp)*smoothstep(.7,.2,length(fract(P/3.5)-.5));
+  speck=max(speck,step(1.-uSpeck*.3,hash(floor(P/9.)))*smoothstep(.45,.1,length(fract(P/9.)-.5))*.8);
+  paper=mix(paper,lin(uSpeckCol),speck);
+
+  // ---- ink: letterpress ink sits on the tooth, misses the deepest valleys, darkens at the bitten edge
+  vec4 ink=texture2D(uColor,uv);
+  vec4 fo=texture2D(uFoil,uv);
+  float foilA=fo.r;
+  float inkA=ink.a*(1.-foilA);
+  float tooth=fbm(P*uToothScale);
+  inkA*=mix(1.,smoothstep(.18,.5,tooth)*.55+.45,uInkTooth*(1.-bite*.7));
+  vec3 inkCol=lin(ink.a>0.?ink.rgb/max(ink.a,.001):vec3(0.));
+  float edge=clamp(length(gPress)*1.2,0.,1.);
+  inkCol*=1.-.22*edge;
+  vec3 alb=mix(paper,inkCol*mix(vec3(1.),paper/max(lin(uPaperCol),.05),.25),inkA);
+
+  // ---- light the paper
+  float ndl=max(dot(N,L),0.);
+  float wrap=max((dot(N,L)+.35)/1.35,0.);
+  float diff=.22+.95*mix(ndl,wrap,.4);
+  float ao=1.-.22*bite;
+  vec3 col=alb*diff*ao;
+  float gl=uGloss*(1.-inkA*.5);
+  col+=vec3(1.,.97,.92)*pow(max(dot(N,H),0.),30.)*gl;
+  // mica sparkle
+  if(uShimmer>0.){vec2 c2=floor(P/2.);vec2 r=hash2(c2)*2.-1.;
+    vec3 Ns=normalize(vec3(r*.55,1.));float s=pow(max(dot(Ns,H),0.),220.)*step(.6,hash(c2+3.))*(1.-inkA);
+    col+=vec3(1.,.96,.92)*s*2.2*uShimmer;}
+
+  // ---- foil: a mirror, so it shows the room it reflects
+  if(foilA>0.){
+    vec3 Nf=normalize(vec3(-gPress*.55+vec2(vn(P*vec2(.6,.03))-.5,vn(P*vec2(.03,.6)+9.)-.5)*.06,1.));
+    vec3 Rr=reflect(-V,Nf);
+    float dl=max(dot(Rr,L),0.);
+    float env=.22+.9*pow(dl,5.)+3.2*pow(dl,70.)
+      +.35*smoothstep(.22,.0,abs(dot(Rr.xy,vec2(.78,.62))+.18))
+      +.18*smoothstep(.3,.0,abs(dot(Rr.xy,vec2(-.6,.8))-.35));
+    vec3 base=inkCol/(1.-.22*edge);
+    if(fo.g>.5){base=mix(vec3(.85),.55+.5*hue(dot(Rr.xy,vec2(.9,.6))*1.6+P.x*.0007+P.y*.0004),.75);}
+    vec3 fc=base*env+vec3(1.,.97,.9)*pow(dl,120.)*1.5;
+    fc*=.9+.1*vn(P*.9);
+    col=mix(col,fc,foilA);
+  }
+  // tone and gamma
+  col=col/(1.+col*.12);
+  col=pow(max(col,0.),vec3(1./2.2));
+  gl_FragColor=vec4(col*alpha,alpha);
+}`;
+
+const R = (()=>{
+  const cv=document.getElementById("card");
+  const gl=cv.getContext("webgl",{premultipliedAlpha:true,alpha:true,antialias:false,preserveDrawingBuffer:true});
+  if(!gl)return null;
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o;};
+  const pg=gl.createProgram();gl.attachShader(pg,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pg,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pg);
+  if(!gl.getProgramParameter(pg,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(pg));
+  gl.useProgram(pg);
+  const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const al=gl.getAttribLocation(pg,"a");gl.enableVertexAttribArray(al);gl.vertexAttribPointer(al,2,gl.FLOAT,false,0,0);
+  const U={};const n=gl.getProgramParameter(pg,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const u=gl.getActiveUniform(pg,i);U[u.name]=gl.getUniformLocation(pg,u.name);}
+  const tex=unit=>{const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);
+    for(const [p,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,p,v);return t;};
+  const tC=tex(0),tH=tex(1),tF=tex(2);
+  gl.uniform1i(U.uColor,0);gl.uniform1i(U.uHeight,1);gl.uniform1i(U.uFoil,2);
+  gl.uniform2f(U.uTexel,1/CW,1/CH);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+  const hex=h=>{h=h.replace("#","");return [0,2,4].map(i=>parseInt(h.substr(i,2),16)/255);};
+  function upload(m){
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tC);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,m.color);
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,tF);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,m.foil);
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tH);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,CW,CH,0,gl.RGBA,gl.UNSIGNED_BYTE,m.height);
+  }
+  function setPaper(p,depth){
+    gl.uniform3fv(U.uPaperCol,hex(p.col));gl.uniform3fv(U.uSpeckCol,hex(p.speck));
+    for(const [u,v] of [["uTooth",p.tooth],["uToothScale",p.toothScale],["uFiber",p.fiber],["uFiberTint",p.fiberTint],["uWeave",p.weave],["uCockle",p.cockle],["uSpeck",p.speckAmt],["uDeckle",p.deckle],["uGloss",p.gloss],["uShimmer",p.shimmer],["uInkTooth",p.inkTooth],["uDepth",depth]])
+      if(U[u])gl.uniform1f(U[u],v);
+  }
+  function draw(w,h,rx,ry){
+    if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
+    gl.viewport(0,0,w,h);
+    // lamp fixed above upper left of the table; the card turns under it
+    const lw=[-760,-980,1500],M=rotXY(rx,ry);
+    const lc=mulT(M,lw),vc=mulT(M,[0,0,1]);
+    gl.uniform3f(U.uLpos,lc[0]+CW/2,lc[1]+CH/2,lc[2]);
+    gl.uniform3f(U.uV,vc[0],vc[1],vc[2]);
+    gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+  return {cv,gl,upload,setPaper,draw};
+})();
+function rotXY(ax,ay){ // CSS rotateX(ax) rotateY(ay), degrees; x right, y down, z toward viewer
+  const a=ax*Math.PI/180,b=ay*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
+  const X=[[1,0,0],[0,ca,-sa],[0,sa,ca]],Y=[[cb,0,sb],[0,1,0],[-sb,0,cb]];
+  return X.map(r=>[0,1,2].map(j=>r[0]*Y[0][j]+r[1]*Y[1][j]+r[2]*Y[2][j]));
+}
+function mulT(M,v){return [0,1,2].map(j=>M[0][j]*v[0]+M[1][j]*v[1]+M[2][j]*v[2]);}
+
+/* =========================================================================
+   Stage: size, tilt, render loop, selection, drag
+   ========================================================================= */
+const stage=document.getElementById("stage"),wrap=document.getElementById("cardwrap"),overlay=document.getElementById("overlay");
+let dispW=0,dispH=0,dpr=1;
+const tilt={x:0,y:0,tx:0,ty:0,hover:false,device:false,drag:false};
+let dirty=true,lastInteract=0;
+function layout(){
+  const r=stage.getBoundingClientRect();
+  const mob=innerWidth<=820;const maxH=r.height-(mob?96:130),maxW=r.width-48;
+  document.getElementById("persp").style.marginTop=mob?"24px":"";
+  dispH=Math.max(200,Math.min(maxH,maxW*CH/CW));dispW=dispH*CW/CH;
+  R&&(R.cv.style.width=dispW+"px",R.cv.style.height=dispH+"px");
+  dpr=Math.min(2,devicePixelRatio||1);
+  dirty=true;drawSel();
+}
+function frame(t){
+  const idle=!tilt.hover&&!tilt.device&&!tilt.drag;
+  if(idle&&t-lastInteract>1200&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+    tilt.tx=Math.sin(t/2600)*7;tilt.ty=Math.sin(t/3700+1)*9;
+  }
+  if(tilt.drag){tilt.tx*=.8;tilt.ty*=.8;}
+  const nx=tilt.x+(tilt.tx-tilt.x)*.12,ny=tilt.y+(tilt.ty-tilt.y)*.12;
+  if(Math.abs(nx-tilt.x)>.005||Math.abs(ny-tilt.y)>.005||dirty){
+    tilt.x=nx;tilt.y=ny;
+    wrap.style.transform=`rotateX(${tilt.x.toFixed(3)}deg) rotateY(${tilt.y.toFixed(3)}deg)`;
+    if(R)R.draw(Math.round(dispW*dpr),Math.round(dispH*dpr),tilt.x,tilt.y);
+    dirty=false;
+  }
+  requestAnimationFrame(frame);
+}
+stage.addEventListener("pointermove",e=>{
+  if(tilt.device||tilt.drag)return;
+  const r=stage.getBoundingClientRect();const px=(e.clientX-r.left)/r.width-.5,py=(e.clientY-r.top)/r.height-.5;
+  tilt.hover=true;lastInteract=performance.now();tilt.tx=-py*22;tilt.ty=px*26;
+});
+stage.addEventListener("pointerleave",()=>{tilt.hover=false;lastInteract=performance.now();if(!tilt.device){tilt.tx=0;tilt.ty=0;}});
+
+// phones: tilt with the device
+const tiltbtn=document.getElementById("tiltbtn");
+if(window.DeviceOrientationEvent&&matchMedia("(pointer:coarse)").matches){
+  tiltbtn.hidden=false;
+  document.getElementById("hinttext").textContent="Drag words to move them";
+  tiltbtn.onclick=async()=>{
+    try{if(typeof DeviceOrientationEvent.requestPermission==="function"&&await DeviceOrientationEvent.requestPermission()!=="granted")return;}catch(e){return;}
+    let base=null;
+    addEventListener("deviceorientation",ev=>{if(ev.beta==null)return;if(!base)base=[ev.beta,ev.gamma];
+      tilt.device=true;tilt.tx=Math.max(-20,Math.min(20,-(ev.beta-base[0])*.8));tilt.ty=Math.max(-20,Math.min(20,(ev.gamma-base[1])*.8));});
+    tiltbtn.hidden=true;toast("Tilt your phone to catch the light");
+  };
+}
+
+function cardPoint(e){
+  const r=R.cv.getBoundingClientRect();
+  return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height];
+}
+function hit(u,v){
+  for(let i=state.elements.length-1;i>=0;i--){
+    const el=state.elements[i];const {w,h}=measure(el);
+    const a=-(el.rot||0)*Math.PI/180;let dx=u*CW-el.x*CW,dy=v*CH-el.y*CH;
+    const rx=dx*Math.cos(a)-dy*Math.sin(a),ry=dx*Math.sin(a)+dy*Math.cos(a);
+    const pad=14;
+    // full-card decorations are only picked near their edges so they don't block what sits inside
+    if(el.type==="motif"&&(el.motif==="frame"||el.motif==="snowfall")&&el.size>.6){
+      if(Math.abs(rx)<w/2+pad&&Math.abs(ry)<h/2+pad&&(Math.abs(rx)>w/2-30||Math.abs(ry)>h/2-30))return el;continue;}
+    if(Math.abs(rx)<w/2+pad&&Math.abs(ry)<h/2+pad)return el;
+  }
+  return null;
+}
+let drag=null;
+R&&R.cv.addEventListener("pointerdown",e=>{
+  const [u,v]=cardPoint(e);const el=hit(u,v);
+  select(el?el.id:null);
+  if(el){drag={el,u,v,x:el.x,y:el.y,moved:false};tilt.drag=true;wrap.classList.add("drag");R.cv.setPointerCapture(e.pointerId);e.preventDefault();}
+});
+R&&R.cv.addEventListener("pointermove",e=>{
+  if(!drag)return;const [u,v]=cardPoint(e);
+  drag.el.x=Math.min(1,Math.max(0,drag.x+u-drag.u));drag.el.y=Math.min(1,Math.max(0,drag.y+v-drag.v));drag.moved=true;
+  drawSel();schedule();
+});
+const endDrag=()=>{if(!drag)return;drag=null;tilt.drag=false;wrap.classList.remove("drag");lastInteract=performance.now();save();};
+R&&R.cv.addEventListener("pointerup",endDrag);R&&R.cv.addEventListener("pointercancel",endDrag);
+addEventListener("keydown",e=>{
+  if(!selected||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.querySelector("dialog[open]"))return;
+  const el=byId(selected);if(!el)return;const st=e.shiftKey?.02:.004;
+  const mv={ArrowLeft:[-st,0],ArrowRight:[st,0],ArrowUp:[0,-st],ArrowDown:[0,st]}[e.key];
+  if(mv){el.x+=mv[0];el.y+=mv[1];e.preventDefault();changed();}
+  if(e.key==="Delete"||e.key==="Backspace"){removeEl(el.id);e.preventDefault();}
+  if(e.key==="Escape")select(null);
+});
+
+function drawSel(){
+  overlay.innerHTML="";
+  const el=selected&&byId(selected);if(!el)return;
+  const {w,h}=measure(el);const d=document.createElement("div");d.className="sel";
+  d.style.left=((el.x*CW-w/2)/CW*100)+"%";d.style.top=((el.y*CH-h/2)/CH*100)+"%";
+  d.style.width=(w/CW*100)+"%";d.style.height=(h/CH*100)+"%";d.style.rotate=(el.rot||0)+"deg";
+  d.dataset.label=TECH[el.technique].label;overlay.appendChild(d);
+}
+
+/* ---- recompose when the card changes, at most once a frame ---- */
+let pending=false;
+function schedule(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;rebuild();});}
+function rebuild(){
+  if(!R)return;
+  const p=PAPERS[state.paper]||PAPERS.cotton;
+  R.upload(compose(state));R.setPaper(p,state.depth);dirty=true;
+}
+function changed(){schedule();drawSel();save();renderLayers();}
+
+/* =========================================================================
+   Panel
+   ========================================================================= */
+const $=s=>document.querySelector(s);
+const byId=id=>state.elements.find(e=>e.id===id);
+function h(tag,attrs={},...kids){const el=document.createElement(tag);for(const [k,v] of Object.entries(attrs)){if(k.startsWith("on"))el.addEventListener(k.slice(2),v);else if(v!==false&&v!=null)el.setAttribute(k,v===true?"":v);}for(const c of kids.flat())if(c!=null)el.append(c.nodeType?c:document.createTextNode(c));return el;}
+function toast(msg){const t=$("#toast");t.textContent=msg;t.classList.add("on");clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove("on"),2200);}
+
+// tabs
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function showTab(name){
+  document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===name));
+  document.querySelectorAll(".pane").forEach(p=>p.hidden=p.dataset.pane!==name);
+}
+
+// papers
+function renderPapers(){
+  const box=$("#papers");box.innerHTML="";
+  for(const [k,p] of Object.entries(PAPERS)){
+    box.append(h("button",{class:"paperbtn","aria-pressed":state.paper===k,onclick:()=>{state.paper=k;changed();renderPapers();}},
+      h("span",{class:"swatch",style:`background:${p.col}${p.deckle?";clip-path:polygon(0 2%,8% 0,20% 1%,35% 0,50% 2%,66% 0,80% 1%,100% 0,99% 20%,100% 40%,98% 60%,100% 80%,99% 100%,80% 98%,60% 100%,40% 99%,20% 100%,0 98%,1% 80%,0 60%,2% 40%,0 20%)":""}`}),
+      h("span",{},h("b",{},p.name),h("span",{},p.note))));
+  }
+  $("#depth").value=state.depth;
+}
+$("#depth").oninput=e=>{state.depth=+e.target.value;R&&R.setPaper(PAPERS[state.paper],state.depth);dirty=true;save();};
+
+// words
+const WORD_PRESETS={
+  greeting:()=>txt({text:"Merry Christmas",font:2,size:110,y:.45}),
+  message:()=>txt({text:"Wishing you warmth, rest\nand a very happy new year",font:1,size:48,y:.6}),
+  names:()=>txt({text:"with love, from all of us",font:1,size:44,y:.8}),
+  year:()=>txt({text:String(new Date().getFullYear()),font:3,size:34,spacing:12,y:.9}),
+};
+document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{
+  const el=WORD_PRESETS[b.dataset.add]();const p=PAPERS[state.paper];
+  el.y=freeY(el,el.y);
+  if(luma(p.col)<.35){el.technique="foil";el.foil=0;}
+  addEl(el);
+});
+function freeY(el,pref){ // nearest height on the card where the new line doesn't sit on top of another
+  const {h:eh}=measure(el);let best=pref,bestScore=1e9;
+  for(let y=.1;y<=.92;y+=.01){let over=0;
+    for(const o of state.elements){if(o.type==="motif"&&(o.motif==="frame"||o.motif==="snowfall"))continue;const m=measure(o);
+      over+=Math.max(0,Math.min(y*CH+eh/2,o.y*CH+m.h/2)-Math.max(y*CH-eh/2,o.y*CH-m.h/2));}
+    const sc=over*10+Math.abs(y-pref)*CH;if(sc<bestScore){bestScore=sc;best=y;}}
+  return best;
+}
+function luma(hex){const v=parseInt(hex.slice(1),16);return ((v>>16&255)*.299+(v>>8&255)*.587+(v&255)*.114)/255;}
+function addEl(el){state.elements.push(el);select(el.id);changed();
+  if(innerWidth<=820)$("#inspector").scrollIntoView({behavior:"smooth",block:"start"});}
+function removeEl(id){state.elements=state.elements.filter(e=>e.id!==id);if(selected===id)select(null);changed();}
+
+// art
+function renderMotifs(){
+  const box=$("#motifs");box.innerHTML="";
+  for(const [k,m] of Object.entries(MOTIFS)){
+    const c=document.createElement("canvas");c.width=c.height=128;const x=c.getContext("2d");
+    x.translate(64,64);const s=Math.min(104,104/m.aspect);x.fillStyle=x.strokeStyle="#fff";m.draw(x,s);
+    x.globalCompositeOperation="source-in";x.fillStyle="#3b342c";x.fillRect(-64,-64,128,128);
+    box.append(h("button",{class:"motif",onclick:()=>{
+      const dark=luma(PAPERS[state.paper].col)<.35;
+      const full=k==="frame"||k==="snowfall";
+      addEl(mot({motif:k,size:full?.86:.32,y:full?.5:.35,technique:dark?"foil":"letterpress",color:INKS[0][1]}));
+    }},c,m.name));
+  }
+}
+
+// layer list on the start pane
+function label(el){return el.type==="text"?el.text.split("\n")[0].slice(0,26)||"Text":el.type==="motif"?MOTIFS[el.motif].name:"Handwriting";}
+function renderLayers(){
+  const ul=$("#layers");ul.innerHTML="";
+  if(!state.elements.length){ul.append(h("li",{class:"lede"},"Nothing yet. Add words, art or your handwriting."));return;}
+  [...state.elements].reverse().forEach(el=>ul.append(h("li",{},h("button",{"aria-current":el.id===selected,onclick:()=>select(el.id)},h("span",{},label(el)),h("small",{},TECH[el.technique].label)))));
+}
+
+// inspector for the selected element
+function select(id){selected=id;renderInspector();drawSel();renderLayers();}
+function renderInspector(){
+  const box=$("#inspector");const el=selected&&byId(selected);
+  box.hidden=!el;box.innerHTML="";if(!el)return;
+  const upd=(fn,rebuildInspector)=>e=>{fn(e);changed();if(rebuildInspector)renderInspector();};
+  box.append(h("div",{class:"head"},h("b",{},label(el)),h("button",{class:"iconbtn",onclick:()=>select(null)},"Done")));
+
+  if(el.type==="text"){
+    const ta=h("textarea",{rows:2,"aria-label":"Text"});ta.value=el.text;ta.oninput=()=>{el.text=ta.value;changed();box.querySelector(".head b").textContent=label(el);};
+    box.append(ta);
+    const fs=h("select",{"aria-label":"Typeface",onchange:upd(e=>el.font=+e.target.value)},...FONTS.map((f,i)=>h("option",{value:i,selected:i===el.font},f[1])));
+    box.append(h("label",{class:"f"},"Typeface"),fs);
+  }
+  box.append(h("label",{class:"f"},"Finish ",h("small",{},TECH[el.technique].note)));
+  box.append(h("div",{class:"chips"},...Object.entries(TECH).map(([k,t])=>h("button",{class:"chip","aria-pressed":el.technique===k,onclick:upd(()=>el.technique=k,true)},t.label))));
+  if(el.technique==="letterpress"||el.technique==="print"){
+    box.append(h("label",{class:"f"},"Ink"),h("div",{class:"dots"},...INKS.map(([n,c])=>h("button",{class:"dot",title:n,"aria-label":n,"aria-pressed":el.color===c,style:`background:${c}`,onclick:upd(()=>el.color=c,true)}))));
+  }else if(el.technique==="foil"){
+    box.append(h("label",{class:"f"},"Foil"),h("div",{class:"dots"},...FOILS.map(([n,c,holo],i)=>h("button",{class:"dot",title:n,"aria-label":n,"aria-pressed":el.foil===i,style:`background:${holo?"linear-gradient(135deg,#f3c6d3,#c8e3f4,#d8f3c8,#f4e7c0)":`radial-gradient(circle at 35% 30%,#fff9,transparent 45%),${c}`}`,onclick:upd(()=>el.foil=i,true)}))));
+  }
+  const range=(lab,min,max,step,get,set)=>{const r=h("input",{type:"range",min,max,step,"aria-label":lab});r.value=get();r.oninput=()=>{set(+r.value);changed();};return [h("label",{class:"f"},lab),r];};
+  if(el.type==="text"){
+    box.append(...range("Size",16,300,1,()=>el.size,v=>el.size=v));
+    box.append(...range("Letter spacing",-4,24,.5,()=>el.spacing||0,v=>el.spacing=v));
+    box.append(h("label",{class:"f"},"Align"),h("div",{class:"chips"},...["left","center","right"].map(a=>h("button",{class:"chip","aria-pressed":el.align===a,onclick:upd(()=>el.align=a,true)},a[0].toUpperCase()+a.slice(1)))));
+  }else{
+    box.append(...range("Size",.04,1.1,.005,()=>el.size,v=>el.size=v));
+  }
+  box.append(...range("Rotation",-45,45,.5,()=>el.rot||0,v=>el.rot=v));
+  box.append(h("div",{class:"row",style:"margin-top:12px"},
+    h("button",{class:"btn",onclick:()=>{const i=state.elements.indexOf(el);if(i<state.elements.length-1){state.elements.splice(i,1);state.elements.splice(i+1,0,el);changed();}}},"Bring forward"),
+    h("button",{class:"btn",onclick:()=>{const c=Object.assign({},el,{id:nid(),x:Math.min(.95,el.x+.03),y:Math.min(.95,el.y+.03)});addEl(c);}},"Duplicate"),
+    h("button",{class:"btn",onclick:()=>removeEl(el.id)},"Remove")));
+}
+
+/* =========================================================================
+   Handwriting pad
+   ========================================================================= */
+const dlg=$("#paddlg"),pad=$("#pad"),px=pad.getContext("2d");
+let strokes=[],cur=null,pen="ink";
+const PENS={fine:{w:3.2,vary:.25},ink:{w:6,vary:.55},brush:{w:13,vary:.85}};
+$("#openpad").onclick=()=>{dlg.showModal();redrawPad();};
+$("#padclose").onclick=()=>dlg.close();
+$("#padclear").onclick=()=>{strokes=[];redrawPad();};
+$("#padundo").onclick=()=>{strokes.pop();redrawPad();};
+document.querySelectorAll("#pens .chip").forEach(b=>b.onclick=()=>{pen=b.dataset.pen;document.querySelectorAll("#pens .chip").forEach(c=>c.setAttribute("aria-pressed",c===b));});
+function padPt(e){const r=pad.getBoundingClientRect();return {x:(e.clientX-r.left)/r.width*pad.width,y:(e.clientY-r.top)/r.height*pad.height,p:e.pressure,t:e.timeStamp,type:e.pointerType};}
+pad.addEventListener("pointerdown",e=>{pad.setPointerCapture(e.pointerId);cur={pen,pts:[padPt(e)]};strokes.push(cur);redrawPad();});
+pad.addEventListener("pointermove",e=>{if(!cur)return;const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];for(const ev of evs)cur.pts.push(padPt(ev));redrawPad();});
+const padUp=()=>{cur=null;};pad.addEventListener("pointerup",padUp);pad.addEventListener("pointercancel",padUp);
+function strokeWidths(s){
+  const P=PENS[s.pen],out=[];let w=P.w;
+  for(let i=0;i<s.pts.length;i++){
+    const a=s.pts[i],b=s.pts[Math.max(0,i-1)];
+    let target;
+    if(a.type==="pen"&&a.p>0)target=P.w*(.35+1.3*a.p);
+    else{const v=Math.hypot(a.x-b.x,a.y-b.y)/Math.max(1,a.t-b.t);target=P.w*(1+P.vary*.6-Math.min(1,v/2.2)*P.vary);}
+    w+=(target-w)*.35;out.push(w);
+  }
+  // taper the ends like a lifted nib
+  const n=out.length;for(let i=0;i<Math.min(6,n);i++){const f=.45+.55*i/6;out[i]*=f;out[n-1-i]*=f;}
+  return out;
+}
+function paintStrokes(ctx,col){
+  ctx.fillStyle=ctx.strokeStyle=col;ctx.lineCap="round";ctx.lineJoin="round";
+  for(const s of strokes){
+    const ws=strokeWidths(s),p=s.pts;
+    if(p.length===1){ctx.beginPath();ctx.arc(p[0].x,p[0].y,ws[0]/2,0,TAU);ctx.fill();continue;}
+    for(let i=1;i<p.length;i++){
+      const a=p[i-1],b=p[i],m0=i>1?{x:(p[i-2].x+a.x)/2,y:(p[i-2].y+a.y)/2}:a,m1={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+      ctx.lineWidth=(ws[i-1]+ws[i])/2;ctx.beginPath();ctx.moveTo(m0.x,m0.y);ctx.quadraticCurveTo(a.x,a.y,m1.x,m1.y);ctx.stroke();
+    }
+  }
+}
+function redrawPad(){px.clearRect(0,0,pad.width,pad.height);paintStrokes(px,"#1d1a17");}
+$("#paduse").onclick=()=>{
+  if(!strokes.length){toast("Write something first");return;}
+  const c=mk(pad.width,pad.height);paintStrokes(c.getContext("2d"),"#000");
+  placeInk(c);strokes=[];dlg.close();
+};
+// photo of handwriting: keep only the dark ink
+$("#photo").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;const img=new Image();
+  img.onload=()=>{
+    const sc=Math.min(1,1600/Math.max(img.width,img.height));const c=mk(Math.round(img.width*sc),Math.round(img.height*sc));const x=c.getContext("2d",{willReadFrequently:true});
+    x.drawImage(img,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),p=d.data;
+    // local background estimate: blur a small copy, ink is what is much darker than its surroundings
+    const sw=Math.max(8,Math.round(c.width/24)),shh=Math.max(8,Math.round(c.height/24));const s=mk(sw,shh),sx=s.getContext("2d",{willReadFrequently:true});sx.drawImage(c,0,0,sw,shh);
+    const bg=mk(c.width,c.height),bx=bg.getContext("2d",{willReadFrequently:true});bx.imageSmoothingQuality="high";bx.drawImage(s,0,0,c.width,c.height);const bd=bx.getImageData(0,0,c.width,c.height).data;
+    for(let i=0;i<p.length;i+=4){const L=.299*p[i]+.587*p[i+1]+.114*p[i+2],B=.299*bd[i]+.587*bd[i+1]+.114*bd[i+2];
+      const a=Math.max(0,Math.min(1,((B-L)/Math.max(30,B)-.12)/.22));p[i]=p[i+1]=p[i+2]=0;p[i+3]=a*255;}
+    x.putImageData(d,0,0);placeInk(c);URL.revokeObjectURL(img.src);e.target.value="";
+  };
+  img.src=URL.createObjectURL(f);
+};
+function placeInk(c){
+  // crop to the ink
+  const x=c.getContext("2d",{willReadFrequently:true}),d=x.getImageData(0,0,c.width,c.height).data;
+  let x0=c.width,y0=c.height,x1=0,y1=0;
+  for(let y=0;y<c.height;y++)for(let xx=0;xx<c.width;xx++)if(d[(y*c.width+xx)*4+3]>40){if(xx<x0)x0=xx;if(xx>x1)x1=xx;if(y<y0)y0=y;if(y>y1)y1=y;}
+  if(x1<=x0){toast("Couldn't find any ink in that image");return;}
+  const pad=10;x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(c.width-1,x1+pad);y1=Math.min(c.height-1,y1+pad);
+  const sc=Math.min(1,900/(x1-x0));const o=mk(Math.round((x1-x0)*sc),Math.round((y1-y0)*sc));o.getContext("2d").drawImage(c,x0,y0,x1-x0,y1-y0,0,0,o.width,o.height);
+  const src=o.toDataURL("image/png");
+  const img=new Image();img.onload=()=>{images.set(src,img);
+    const dark=luma(PAPERS[state.paper].col)<.35;
+    addEl(T({type:"hand",src,size:Math.min(.7,.7*o.width/900+.2),y:.78,technique:dark?"foil":"letterpress",color:"#1c2742"}));
+    toast("Your handwriting is on the card. Drag it into place.");
+  };img.src=src;
+}
+function loadImages(st){return Promise.all(st.elements.filter(e=>e.type==="hand"&&!images.has(e.src)).map(e=>new Promise(res=>{const i=new Image();i.onload=i.onerror=()=>{images.set(e.src,i);res();};i.src=e.src;})));}
+
+/* =========================================================================
+   Templates, export, share
+   ========================================================================= */
+async function snapshot(st,w,rx=4,ry=-6){
+  await loadImages(st);
+  const p=PAPERS[st.paper];R.upload(compose(st));R.setPaper(p,st.depth);
+  R.draw(w,Math.round(w*CH/CW),rx,ry);
+  const url=R.cv.toDataURL("image/png");
+  return url;
+}
+async function renderTemplates(){
+  const box=$("#templates");box.innerHTML="";
+  const imgs=TEMPLATES.map(t=>{const im=h("img",{alt:""});box.append(h("button",{class:"tpl",onclick:()=>useTemplate(t)},im,h("b",{},t.name),h("span",{},t.sub)));return im;});
+  if(!R)return;
+  for(let i=0;i<TEMPLATES.length;i++){imgs[i].src=await snapshot(TEMPLATES[i].make(),300);await new Promise(r=>setTimeout(r,0));}
+  rebuild();layout();
+}
+function useTemplate(t){
+  if(state.elements.length&&!confirmReplace())return;
+  state=t.make();select(null);renderPapers();changed();
+}
+let replaceArmed=0;
+function confirmReplace(){ // a second tap within 3s replaces; avoids a blocking dialog
+  const now=Date.now();if(now-replaceArmed<3000){replaceArmed=0;return true;}
+  replaceArmed=now;toast("Tap again to replace your card");return false;
+}
+$("#reset").onclick=()=>{if(state.elements.length&&!confirmReplace())return;state=blank();select(null);renderPapers();changed();showTab("words");};
+$("#download").onclick=async()=>{
+  if(!R)return;const url=await snapshot(state,1500,3,-5);rebuild();
+  const a=h("a",{href:url,download:"imprint-christmas-card.png"});document.body.append(a);a.click();a.remove();
+};
+async function pack(obj){
+  const bytes=new TextEncoder().encode(JSON.stringify(obj));
+  if(!window.CompressionStream)return "j"+btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  const z=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  let s="";for(let i=0;i<z.length;i+=8192)s+=String.fromCharCode(...z.subarray(i,i+8192));
+  return "z"+btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+async function unpack(str){
+  const b=atob(str.slice(1).replace(/-/g,"+").replace(/_/g,"/"));const u=Uint8Array.from(b,c=>c.charCodeAt(0));
+  if(str[0]==="j")return JSON.parse(new TextDecoder().decode(u));
+  return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text());
+}
+$("#share").onclick=async()=>{
+  const url=location.origin+location.pathname+"#card="+await pack(state);
+  try{await navigator.clipboard.writeText(url);toast("Link copied");}catch(e){prompt("Copy this link",url);}
+};
+
+/* =========================================================================
+   Boot
+   ========================================================================= */
+(async function boot(){
+  state=load();
+  if(location.hash.startsWith("#card=")){try{state=await unpack(location.hash.slice(6));history.replaceState(null,"",location.pathname);}catch(e){toast("That card link couldn't be opened");}}
+  fixIds(state);
+  if(!R){$("#persp").innerHTML='<p class="nogl">This browser can\'t show the paper preview (WebGL is off). Try a recent Chrome, Safari or Firefox.</p>';}
+  renderPapers();renderMotifs();renderLayers();
+  layout();addEventListener("resize",layout);
+  try{await Promise.race([Promise.all(FONTS.map(f=>document.fonts.load(`${f[3]} ${f[2]} 40px "${f[0]}"`))),new Promise(r=>setTimeout(r,2500))]);}catch(e){}
+  await loadImages(state);
+  rebuild();requestAnimationFrame(frame);
+  renderTemplates();
+  document.fonts&&document.fonts.addEventListener("loadingdone",()=>{schedule();drawSel();});
+})();
+</script>
+</body>
+</html>

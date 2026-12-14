@@ -2,6 +2,7 @@
 
 Static experiments, no build step.
 
+- `imprint/` — Imprint: Christmas card studio with WebGL paper, letterpress, foil, deboss and handwriting plates.
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 
