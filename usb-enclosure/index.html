@@ -212,8 +212,10 @@ const SPEC = [
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
 const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS };
-const STORE = 'usb-enclosure-case-v8';
-const C = { ...DEF, ...(JSON.parse(localStorage.getItem(STORE) || '{}')) };
+const STORE = 'usb-enclosure-case-v9';
+// v9 deepened the deboss to 0.8 mm: carry older saved settings over, but let the new depth through.
+const saved = JSON.parse(localStorage.getItem(STORE) || 'null') ?? (({ textDepth, ...rest }) => rest)(JSON.parse(localStorage.getItem('usb-enclosure-case-v8') || '{}'));
+const C = { ...DEF, ...saved };
 
 /* ---------- Renderer ---------- */
 const view = document.getElementById('view');

@@ -18,7 +18,7 @@ export const DRIVE = {
 export const CASE_DEFAULTS = {
   clearance: 0.25, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
   frontCatch: 0.25,
-  textLid: 1, textSize: 7, textDepth: 0.6, textShift: 0, textFlip: 0,
+  textLid: 1, textSize: 7, textDepth: 0.8, textShift: 0, textFlip: 0,
   bottomMark: 2, markSize: 13, markShift: 0,   // bottomMark: 0 none, 1 the word, 2 the traced mark
   capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 7, capTip: 1.0, capSnap: 0.4, capSlot: 6,
   wings: 1, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
