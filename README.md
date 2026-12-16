@@ -5,6 +5,9 @@ Static experiments, no build step.
 - `photo-meadow/` — Photo Meadow: photo → touchable 3D grass field under the photo's own sky (WebGL2, instanced blades coloured from the photo).
 - `living-strands/` — Living Strands: photo or video → swaying strands that are characters up close (WebGL2).
 - `holo-disc/` — Holo Disc: photo or selfie → hologram imprint on a black, white or pink disc that reacts to tilt; saves a PNG.
+- `jelly-paint/` — Jelly Paint: photo → painterly shader (gradient-following strokes, fixed dither speckle, rough paper edge) with a springy soft-body drag; saves a PNG.
+- `keepsake-note/` — Keepsake Note: photo → line engraving on a pastel note with animated guilloche, rosette, ornamental band and a foil flower; three colourways; saves a PNG. An original keepsake design that carries no real currency wording.
+- `soft-dabs/` — Soft Dabs: photo → field of soft round dabs with a draggable bar of light and Light / Wind sliders.
 - `m20x-ear/` — ATH-M20x earcup mockup (three.js) for fitting a wing: parametric shape, wing gizmo, measure, import STL/OBJ/GLB/STEP, export STL/GLB.
 - `imprint/` — Imprint: Christmas card studio with WebGL paper, letterpress, foil, deboss and handwriting plates.
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.

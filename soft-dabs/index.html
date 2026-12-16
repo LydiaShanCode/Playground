@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Soft Dabs</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#efeeea;color:#7a5b50;font:12px/1.3 ui-monospace,Menlo,Consolas,monospace;overflow:hidden;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.top{position:fixed;top:calc(18px + env(safe-area-inset-top));left:0;right:0;display:flex;gap:16px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 14px}
+.sl{display:flex;align-items:center;gap:8px}
+input[type=range]{width:84px;accent-color:#8a5a4c}
+.bar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px}
+button,label.btn{appearance:none;border:1px solid rgba(122,91,80,.35);border-radius:999px;padding:9px 16px;background:rgba(255,255,255,.5);color:inherit;font:inherit;cursor:pointer}
+button:active,label.btn:active{background:rgba(122,91,80,.15)}
+input[type=file]{display:none}
+.cap{position:fixed;left:0;right:0;bottom:calc(70px + env(safe-area-inset-bottom));text-align:center;opacity:.8;transition:opacity .8s;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="top">
+  <span class="sl">Light<input id="light" type="range" min="0" max="1.5" step="0.01" value="1"></span>
+  <span class="sl">Wind<input id="wind" type="range" min="0" max="2" step="0.01" value="0.8"></span>
+</div>
+<div class="cap" id="hint">"drag the light across"</div>
+<div class="bar">
+  <label class="btn">Photo<input id="file" type="file" accept="image/*"></label>
+  <button id="sample">Sample</button>
+</div>
+<script>
+const cv=document.getElementById('c'),hint=document.getElementById('hint');
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false});
+if(!gl){hint.textContent='This needs WebGL2';throw 0;}
+const N=46000;
+function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
+const P=gl.createProgram();
+gl.attachShader(P,sh(gl.VERTEX_SHADER,`#version 300 es
+precision highp float;
+layout(location=0) in vec4 aI; // x,y in the picture, two randoms
+uniform sampler2D uTex;uniform vec2 uRes,uLP,uTilt;uniform vec4 uFrame;uniform float uTime,uWind,uLight,uSize;
+out vec4 vCol;
+void main(){
+  vec2 q=aI.xy;
+  float w=sin(q.x*7.+q.y*4.-uTime*1.1)+.6*sin(q.x*17.-q.y*9.+uTime*1.9+aI.z*6.283);
+  vec2 wob=uWind*(vec2(.006,.002)*w+.004*vec2(sin(uTime*1.7+aI.w*40.),cos(uTime*1.3+aI.z*40.)));
+  vec3 c=textureLod(uTex,q,2.2).rgb;
+  float l=dot(c,vec3(.3,.59,.11));
+  // a slanted bar of window light that can be dragged around
+  vec2 d=q-uLP;vec2 ax=normalize(vec2(.42,-1.));
+  float across=dot(d,vec2(-ax.y,ax.x)),along=dot(d,ax);
+  float beam=exp(-across*across/.012)*smoothstep(.75,.1,abs(along));
+  beam*=.6+.4*sin(across*60.+aI.z*6.283+uTime*.6*uWind);
+  float lit=clamp(beam*uLight*(.45+.9*l),0.,1.);
+  c=mix(vec3(dot(c,vec3(.333))),c,1.25)*.92+.06;
+  c=mix(c,vec3(1.,.985,.95),lit*.82);
+  vec2 edge=min(q,1.-q);
+  float fade=smoothstep(0.,.075,edge.x+(aI.z-.5)*.03)*smoothstep(0.,.075,edge.y+(aI.w-.5)*.03);
+  vec2 p=q+wob+uTilt*.012*(l-.4);
+  vec2 px=mix(uFrame.xy,uFrame.zw,p);
+  gl_Position=vec4(px/uRes*2.-1.,0.,1.);
+  gl_PointSize=uSize*(.55+.9*aI.w)*(1.+.7*lit)*(1.+.35*(1.-fade));
+  vCol=vec4(c,(.42+.3*lit)*fade);
+}`));
+gl.attachShader(P,sh(gl.FRAGMENT_SHADER,`#version 300 es
+precision mediump float;in vec4 vCol;out vec4 o;
+void main(){vec2 d=gl_PointCoord-.5;float r=length(d)*2.;float a=smoothstep(1.,.35,r)*vCol.a;float ring=1.+.18*smoothstep(.3,.75,r);o=vec4(vCol.rgb*ring*a,a);}`));
+gl.linkProgram(P);if(!gl.getProgramParameter(P,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(P));
+gl.useProgram(P);
+const U={};for(const n of['uTex','uRes','uLP','uTilt','uFrame','uTime','uWind','uLight','uSize'])U[n]=gl.getUniformLocation(P,n);
+const inst=new Float32Array(N*4);for(let i=0;i<N*4;i++)inst[i]=Math.random();
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,inst,gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
+
+const tex=gl.createTexture();let imgA=1;
+function setImage(src){
+  const k=Math.min(1,1024/Math.max(src.width,src.height));
+  const c=document.createElement('canvas');c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);
+  c.getContext('2d').drawImage(src,0,0,c.width,c.height);imgA=c.width/c.height;
+  gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+}
+function sample(){ // a bed by a garden window
+  const c=document.createElement('canvas');c.width=1000;c.height=760;const x=c.getContext('2d');
+  x.fillStyle='#5d6a4c';x.fillRect(0,0,1000,760);
+  let seed=5;const rn=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  for(let i=0;i<500;i++){x.fillStyle=`rgb(${60+rn()*120|0},${130+rn()*110|0},${40+rn()*70|0})`;x.beginPath();x.arc(rn()*1000,rn()*250,8+rn()*22,0,7);x.fill();}
+  for(let i=0;i<160;i++){x.fillStyle=`rgb(${220+rn()*35|0},${60+rn()*90|0},${130+rn()*90|0})`;x.beginPath();x.arc(rn()*1000,225+rn()*40,6+rn()*12,0,7);x.fill();}
+  x.fillStyle='#b9c2b2';for(const px of[170,470,770])x.fillRect(px,0,70,270);x.fillRect(0,0,1000,22);
+  x.fillStyle='#6b6a58';x.fillRect(0,270,1000,500);
+  x.fillStyle='#57493f';x.fillRect(270,215,470,70);
+  let g=x.createLinearGradient(150,300,850,760);g.addColorStop(0,'#6f5fc0');g.addColorStop(.45,'#c260c9');g.addColorStop(1,'#8a6ad8');
+  x.fillStyle=g;x.beginPath();x.moveTo(250,290);x.lineTo(760,290);x.lineTo(1000,760);x.lineTo(0,760);x.closePath();x.fill();
+  g=x.createLinearGradient(380,300,640,760);g.addColorStop(0,'#f3c6ee');g.addColorStop(1,'#e58fd6');
+  x.fillStyle=g;x.beginPath();x.moveTo(430,290);x.lineTo(610,290);x.lineTo(760,760);x.lineTo(400,760);x.closePath();x.fill();
+  x.fillStyle='#f4eef6';x.beginPath();x.ellipse(505,270,130,42,0,0,7);x.fill();
+  x.fillStyle='#4a3028';x.beginPath();x.ellipse(505,262,50,36,0,0,7);x.fill();
+  x.fillStyle='#e7b596';x.beginPath();x.ellipse(505,278,34,26,0,0,7);x.fill();
+  setImage(c);
+}
+let W=1,H=1,dpr=1,frame=[0,0,1,1],lp=[.55,.45],lpT=[.55,.45],tilt=[0,0],tgt=[0,0],lastInput=-1e9,down=false;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=cv.width=Math.round(innerWidth*dpr);H=cv.height=Math.round(innerHeight*dpr);gl.viewport(0,0,W,H);}
+addEventListener('resize',resize);resize();
+function layout(){const mw=W*.9,mh=H*.68;let w=mw,h=w/imgA;if(h>mh){h=mh;w=h*imgA;}const x0=(W-w)/2,y0=(H-h)/2+H*.01;frame=[x0,y0,x0+w,y0+h];}
+const pick=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{setImage(im);URL.revokeObjectURL(im.src);};im.src=URL.createObjectURL(f);e.target.value='';};
+document.getElementById('file').onchange=pick;document.getElementById('sample').onclick=sample;
+const light=document.getElementById('light'),wind=document.getElementById('wind');
+const toQ=e=>[(e.clientX*dpr-frame[0])/(frame[2]-frame[0]),((innerHeight-e.clientY)*dpr-frame[1])/(frame[3]-frame[1])];
+let tiltOn=false;
+function ori(e){if(e.gamma==null)return;tgt=[Math.max(-1,Math.min(1,e.gamma/30)),Math.max(-1,Math.min(1,-(e.beta-45)/30))];}
+function enableTilt(){if(tiltOn)return;tiltOn=true;const D=window.DeviceOrientationEvent;if(!D)return;
+  if(D.requestPermission)D.requestPermission().then(r=>{if(r==='granted')addEventListener('deviceorientation',ori);}).catch(()=>{});else addEventListener('deviceorientation',ori);}
+cv.addEventListener('pointerdown',e=>{enableTilt();down=true;cv.setPointerCapture(e.pointerId);lpT=toQ(e);lastInput=performance.now();hint.style.opacity=0;});
+cv.addEventListener('pointermove',e=>{if(down){lpT=toQ(e);lastInput=performance.now();}else if(e.pointerType==='mouse')tgt=[e.clientX/innerWidth*2-1,-(e.clientY/innerHeight*2-1)];});
+addEventListener('pointerup',()=>down=false);addEventListener('pointercancel',()=>down=false);
+
+gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+function frameFn(ms){
+  const t=ms/1000;
+  if(ms-lastInput>5000)lpT=[.5+.3*Math.sin(t*.22),.45+.08*Math.sin(t*.31)];
+  lp[0]+=(lpT[0]-lp[0])*.06;lp[1]+=(lpT[1]-lp[1])*.06;tilt[0]+=(tgt[0]-tilt[0])*.08;tilt[1]+=(tgt[1]-tilt[1])*.08;
+  layout();
+  gl.clearColor(.937,.933,.918,1);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.uniform1i(U.uTex,0);gl.uniform2f(U.uRes,W,H);gl.uniform2fv(U.uLP,lp);gl.uniform2fv(U.uTilt,tilt);gl.uniform4fv(U.uFrame,frame);
+  gl.uniform1f(U.uTime,t);gl.uniform1f(U.uWind,+wind.value);gl.uniform1f(U.uLight,+light.value);
+  gl.uniform1f(U.uSize,Math.sqrt((frame[2]-frame[0])*(frame[3]-frame[1])/N)*4.8);
+  gl.drawArrays(gl.POINTS,0,N);
+  requestAnimationFrame(frameFn);
+}
+sample();requestAnimationFrame(frameFn);
+setTimeout(()=>hint.style.opacity=0,7000);
+</script>
+</body>
+</html>
