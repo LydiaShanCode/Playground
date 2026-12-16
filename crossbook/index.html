@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crossbook: tax controls for global spend</title>
+<style>
+:root{
+  --bg:#F4F2EC;--surface:#fff;--ink:#141414;--ink2:#3a3a36;--muted:#75736b;--line:#e2dfd6;--line2:#efede6;
+  --lime:#E4F222;--red:#b8412a;--red-bg:#fbeae5;--amber:#8a5a10;--amber-bg:#fbf1dc;--green:#25673f;--green-bg:#e5f2e8;
+  --r:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+a{color:inherit}
+.app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:100vh}
+/* sidebar */
+.side{position:sticky;top:0;height:100vh;padding:22px 14px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:650;font-size:18px;letter-spacing:-.02em;padding:2px 10px 22px}
+.logo i{width:20px;height:20px;background:var(--ink);border-radius:5px;position:relative;display:inline-block}
+.logo i:after{content:"";position:absolute;right:3px;bottom:3px;width:8px;height:8px;background:var(--lime);border-radius:2px}
+.nav a{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:8px;text-decoration:none;color:var(--ink2);font-weight:500}
+.nav a:hover{background:rgba(20,20,20,.05)}
+.nav a.on{background:var(--ink);color:#fff}
+.nav a .n{font-size:12px;min-width:20px;text-align:center;border-radius:20px;padding:0 6px;background:var(--lime);color:var(--ink);font-weight:600}
+.side .foot{margin-top:auto;padding:10px;color:var(--muted);font-size:12px;line-height:1.45}
+.side .ent{font-size:12px;color:var(--muted);padding:14px 10px 6px;text-transform:uppercase;letter-spacing:.06em}
+.side .ents{padding:0 10px;font-size:13px;color:var(--ink2);display:grid;gap:3px}
+/* main */
+main{padding:34px 40px 80px;max-width:1320px;width:100%;min-width:0}
+.eyebrow{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:0 0 10px}
+h1{font-size:40px;line-height:1.04;letter-spacing:-.035em;font-weight:620;margin:0 0 10px;max-width:880px}
+h1 mark{background:var(--lime);padding:0 .12em;border-radius:3px}
+.lede{color:var(--ink2);font-size:16px;max-width:720px;margin:0 0 28px}
+h2{font-size:20px;letter-spacing:-.02em;font-weight:620;margin:0}
+h3{font-size:15px;font-weight:620;margin:0}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.spacer{flex:1}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+.kpi span{display:block;font-size:12.5px;color:var(--muted);font-weight:500}
+.kpi b{display:block;font-size:28px;letter-spacing:-.03em;font-weight:620;margin-top:4px;font-variant-numeric:tabular-nums}
+.kpi small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.kpi.hl{background:var(--lime);border-color:var(--lime)}
+.kpi.hl span,.kpi.hl small{color:#3d3f12}
+.kpi.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.kpi.dark span,.kpi.dark small{color:#bdbbb3}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.card-h{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.card-h p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.card-b{padding:16px 18px}
+.grid2{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;align-items:start}
+.stack{display:grid;gap:16px}
+/* buttons and controls */
+.btn{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;font-weight:550;cursor:pointer;white-space:nowrap;text-decoration:none;font-size:13.5px}
+.btn:hover{background:#2b2b28}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.ghost:hover{border-color:var(--ink);background:transparent}
+.btn.lime{background:var(--lime);border-color:var(--lime);color:var(--ink)}
+.btn.lime:hover{filter:brightness(.96)}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px;border-radius:7px}
+.btn:disabled{opacity:.4;cursor:default}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;background:var(--surface)}
+.seg button{border:0;background:transparent;padding:5px 11px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--ink2);font-weight:500}
+.seg button.on{background:var(--ink);color:#fff}
+select,input[type=search]{height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 10px;font-size:13.5px}
+input[type=search]{width:200px}
+select:focus,input:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.toggle{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--ink2);user-select:none}
+.toggle input{appearance:none;width:32px;height:18px;border-radius:20px;background:var(--line);position:relative;cursor:pointer;margin:0;transition:background .15s}
+.toggle input:after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
+.toggle input:checked{background:var(--ink)}
+.toggle input:checked:after{left:16px;background:var(--lime)}
+/* tables */
+.tw{overflow:auto;max-height:600px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;background:#faf9f5;z-index:1;text-align:left;font-weight:550;color:var(--muted);font-size:12px;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid var(--line2);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:#fbfaf6}
+td.num,th.num{text-align:right}
+.sub{display:block;color:var(--muted);font-size:12px}
+.dim{color:var(--muted)}
+.strike{text-decoration:line-through;color:var(--muted)}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:550;padding:2px 8px;border-radius:20px;white-space:nowrap;background:var(--line2);color:var(--ink2)}
+.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.8}
+.badge.ok{background:var(--green-bg);color:var(--green)}
+.badge.warn{background:var(--amber-bg);color:var(--amber)}
+.badge.bad{background:var(--red-bg);color:var(--red)}
+.badge.lime{background:var(--lime);color:var(--ink)}
+.badge.ink{background:var(--ink);color:#fff}
+.badge.plain:before{display:none}
+.flag{font-size:15px;margin-right:6px}
+/* overview modules */
+.mods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:22px}
+.mod{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:10px;text-decoration:none;transition:border-color .15s}
+.mod:hover{border-color:var(--ink)}
+.mod .big{font-size:34px;font-weight:620;letter-spacing:-.035em;line-height:1}
+.mod p{margin:0;color:var(--ink2)}
+.mod .mini{display:flex;gap:16px;font-size:12.5px;color:var(--muted);margin-top:auto;padding-top:12px;border-top:1px solid var(--line2)}
+.mod .mini b{color:var(--ink);font-weight:600}
+.num-tag{display:inline-flex;width:22px;height:22px;border-radius:6px;background:var(--ink);color:var(--lime);font-weight:650;font-size:12px;align-items:center;justify-content:center}
+.alerts{list-style:none;margin:0;padding:0}
+.alerts li{display:flex;gap:14px;align-items:flex-start;padding:14px 18px;border-bottom:1px solid var(--line2)}
+.alerts li:last-child{border-bottom:0}
+.alerts .ic{flex:none;width:8px;height:8px;border-radius:50%;margin-top:7px}
+.alerts .ic.bad{background:var(--red)}.alerts .ic.warn{background:#d79a2b}.alerts .ic.info{background:var(--ink)}
+.alerts b{font-weight:600}
+.alerts p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.alerts .go{margin-left:auto;flex:none}
+/* claims */
+.claim{padding:14px 18px;border-bottom:1px solid var(--line2);display:grid;gap:8px}
+.claim:last-child{border-bottom:0}
+.claim .top{display:flex;gap:10px;align-items:baseline}
+.claim .amt{margin-left:auto;font-weight:620;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:6px;background:var(--line2);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.bar .s{background:var(--ink)}.bar .r{background:var(--lime)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+/* rules */
+.rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.rule{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--surface)}
+.rule h3{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.rule ul{margin:0;padding-left:16px;color:var(--ink2);font-size:13px}
+.rule li{margin:3px 0}
+/* locations */
+.tl{display:grid;grid-template-columns:200px 1fr;align-items:center;gap:0 14px}
+.tl .who{padding:10px 0;border-bottom:1px solid var(--line2);font-weight:550}
+.tl .track{position:relative;height:42px;border-bottom:1px solid var(--line2)}
+.tl .track:before{content:"";position:absolute;left:0;right:0;top:20px;height:2px;background:var(--line2)}
+.tl .trip{position:absolute;top:12px;height:18px;border-radius:4px;min-width:4px;cursor:default}
+.tl .trip.plan{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.55) 0 3px,transparent 3px 6px)}
+.tl .today{position:absolute;top:0;bottom:0;width:2px;background:var(--red);z-index:2}
+.months{display:flex;font-size:11px;color:var(--muted)}
+.months span{flex:1;border-left:1px solid var(--line2);padding-left:4px}
+.prog{position:relative;height:8px;background:var(--line2);border-radius:8px;min-width:160px}
+.prog i{position:absolute;left:0;top:0;bottom:0;border-radius:8px;background:var(--ink)}
+.prog i.p{background:repeating-linear-gradient(135deg,#9a988f 0 3px,#c7c4bb 3px 6px)}
+.prog .m{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--lime);box-shadow:0 0 0 1px var(--ink)}
+.slider{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink2)}
+.slider input{accent-color:var(--ink);width:180px}
+.note{font-size:12.5px;color:var(--muted);margin:14px 0 0}
+.empty{padding:40px;text-align:center;color:var(--muted)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:9px;font-size:13.5px;opacity:0;transition:.2s;pointer-events:none;z-index:50;display:flex;gap:8px;align-items:center}
+.toast:before{content:"";width:8px;height:8px;border-radius:2px;background:var(--lime)}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.disclaimer{margin-top:36px;font-size:12px;color:var(--muted);max-width:760px}
+@media (max-width:1080px){.grid2{grid-template-columns:1fr}.mods{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .side{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:12px;border-right:0;border-bottom:1px solid var(--line)}
+  .logo{padding:0 8px 0 4px}
+  .nav{display:flex;gap:2px;overflow:auto;width:100%}
+  .nav a{white-space:nowrap;gap:6px}
+  .side .foot,.side .ent,.side .ents{display:none}
+  main{padding:22px 16px 60px}
+  h1{font-size:30px}
+  .tl{grid-template-columns:110px 1fr}
+  input[type=search]{width:100%}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="logo"><i></i>Crossbook</div>
+    <nav class="nav" id="nav"></nav>
+    <div class="ent">Entities</div>
+    <div class="ents" id="ents"></div>
+    <div class="foot">Tax year 2026<br>Data as of Dec 4, 2026<br>Sample data</div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------- dates and formatting ---------- */
+const TODAY = '2026-12-04';
+const D = s => Math.round(Date.UTC(+s.slice(0,4), +s.slice(5,7)-1, +s.slice(8,10)) / 864e5);
+const fromD = n => new Date(n * 864e5).toISOString().slice(0,10);
+const T = D(TODAY), Y0 = D('2026-01-01'), Y1 = D('2026-12-31'), YLEN = Y1 - Y0 + 1;
+const fdate = (s, y) => new Date(D(s)*864e5).toLocaleDateString('en-US', {month:'short', day:'numeric', year: y ? 'numeric' : undefined, timeZone:'UTC'});
+const usd = (n, d=0) => (n < 0 ? '−' : '') + '$' + Math.abs(n).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
+const money = (n, cur) => n.toLocaleString('en-US', {style:'currency', currency:cur, maximumFractionDigits: cur === 'JPY' ? 0 : 2});
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const daysLeft = s => D(s) - T;
+
+/* ---------- reference data (simplified for the prototype) ---------- */
+const FX = {USD:1, GBP:1.27, EUR:1.08, CAD:0.73, JPY:0.0067, AUD:0.66, SGD:0.74};
+const EU = new Set(['DE','FR','NL','IE']);
+const C = {
+  US:{name:'United States', flag:'🇺🇸', cur:'USD', tax:'Sales tax', rate:0, color:'#141414'},
+  GB:{name:'United Kingdom', flag:'🇬🇧', cur:'GBP', tax:'VAT', rate:.20, rates:{Travel:0}, rec:{Entertainment:0}, note:{Entertainment:'Business entertainment VAT is blocked'}, color:'#5f6f86'},
+  DE:{name:'Germany', flag:'🇩🇪', cur:'EUR', tax:'VAT', rate:.19, rates:{Lodging:.07}, note:{Entertainment:'Recoverable with a full Bewirtungsbeleg'}, color:'#b49a6c'},
+  FR:{name:'France', flag:'🇫🇷', cur:'EUR', tax:'VAT', rate:.20, rates:{Lodging:.10, Meals:.10, Travel:.10}, rec:{Lodging:0, Travel:0}, note:{Lodging:'VAT on staff accommodation is blocked', Travel:'VAT on passenger transport is blocked'}, color:'#7c9cb0'},
+  NL:{name:'Netherlands', flag:'🇳🇱', cur:'EUR', tax:'VAT', rate:.21, rates:{Lodging:.09, Meals:.09, Travel:.09}, rec:{Meals:0, Entertainment:0}, note:{Meals:'Food and drink in restaurants is excluded', Entertainment:'Food and drink in restaurants is excluded'}, color:'#d0763a'},
+  IE:{name:'Ireland', flag:'🇮🇪', cur:'EUR', tax:'VAT', rate:.23, rates:{Lodging:.135, Meals:.135, Travel:0}, rec:{Lodging:0, Meals:0, Entertainment:0}, note:{Lodging:'Accommodation VAT is non-deductible', Meals:'Food and drink VAT is non-deductible', Entertainment:'Entertainment VAT is non-deductible'}, color:'#4f8a5f'},
+  JP:{name:'Japan', flag:'🇯🇵', cur:'JPY', tax:'Consumption tax', rate:.10, note:{_doc:'Needs a qualified invoice with the supplier T-number'}, color:'#c0504d'},
+  CA:{name:'Canada', flag:'🇨🇦', cur:'CAD', tax:'HST', rate:.13, rec:{Meals:.5, Entertainment:.5}, note:{Meals:'Input tax credit limited to 50%', Entertainment:'Input tax credit limited to 50%'}, color:'#9b4a6b'},
+  AU:{name:'Australia', flag:'🇦🇺', cur:'AUD', tax:'GST', rate:.10, rec:{Entertainment:0}, note:{Entertainment:'Entertainment GST is generally not claimable'}, color:'#c9a227'},
+  SG:{name:'Singapore', flag:'🇸🇬', cur:'SGD', tax:'GST', rate:.09, color:'#6a5acd'},
+};
+const ENT = {US:'Halden Inc.', GB:'Halden UK Ltd', DE:'Halden GmbH', CA:'Halden Canada Inc.', JP:'Halden KK'};
+const US_PAYROLL_STATES = ['NY','CA','TX'];
+
+const EMP = [
+  {id:'priya', name:'Priya Nair', role:'Sales Director', entity:'GB', home:'GB', signs:true, trips:[
+    ['US','2026-02-02','2026-03-20'],['US','2026-04-13','2026-05-22'],['FR','2026-06-08','2026-06-12','ok'],['US','2026-09-07','2026-10-16'],['US','2026-11-09','2026-11-27'],['US','2026-12-07','2026-12-18']]},
+  {id:'marcus', name:'Marcus Webb', role:'VP Partnerships', entity:'US', home:'US', state:'NY', signs:true, trips:[
+    ['GB','2026-03-02','2026-03-06'],['DE','2026-06-15','2026-06-19','ok'],['FR','2026-06-22','2026-06-26','missing'],['NL','2026-10-05','2026-10-09','ok']]},
+  {id:'lena', name:'Lena Hoffmann', role:'Solutions Engineer', entity:'DE', home:'DE', trips:[
+    ['FR','2026-01-12','2026-01-16','ok'],['NL','2026-03-09','2026-03-13','ok'],['IE','2026-05-04','2026-05-08','ok'],['GB','2026-07-06','2026-07-10'],['FR','2026-09-14','2026-10-23','missing']]},
+  {id:'tomas', name:'Tomás Ruiz', role:'Implementation Lead', entity:'US', home:'US', state:'TX', trips:[
+    ['CA','2026-01-19','2026-03-27'],['CA','2026-08-03','2026-09-25']]},
+  {id:'aiko', name:'Aiko Tanaka', role:'Partner Manager', entity:'JP', home:'JP', trips:[
+    ['SG','2026-04-06','2026-04-10'],['AU','2026-07-13','2026-07-24'],['US','2026-10-19','2026-10-23']]},
+  {id:'owen', name:'Owen Fraser', role:'Account Executive', entity:'CA', home:'CA', signs:true, trips:[
+    ['US','2026-02-09','2026-02-13'],['US','2026-05-11','2026-05-15'],['GB','2026-11-02','2026-11-06']]},
+  {id:'sofia', name:'Sofia Marino', role:'Customer Success Lead', entity:'DE', home:'DE', trips:[
+    ['IE','2026-02-02','2026-05-29','ok'],['IE','2026-09-07','2026-10-02','missing']]},
+  {id:'daniel', name:'Daniel Okafor', role:'Software Engineer', entity:'GB', home:'GB', trips:[
+    ['NL','2026-03-16','2026-03-20','ok'],['DE','2026-04-20','2026-04-24','ok'],['SG','2026-08-10','2026-08-21'],['JP','2026-11-16','2026-11-20']]},
+  {id:'hannah', name:'Hannah Lee', role:'Product Designer', entity:'US', home:'US', state:'CO', remoteSince:'2026-03-01', trips:[
+    ['GB','2026-06-01','2026-06-05']]},
+  {id:'ravi', name:'Ravi Menon', role:'Engineering Manager', entity:'US', home:'US', state:'CA', trips:[
+    ['JP','2026-01-26','2026-02-06'],['DE','2026-12-14','2026-12-18','missing']]},
+].map(e => ({...e, trips: e.trips.map(([c,s,en,cert]) => ({c, s, e:en, cert}))}));
+const EMPS = Object.fromEntries(EMP.map(e => [e.id, e]));
+
+/* ---------- seeded sample expenses, generated from the trips ---------- */
+function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const R = rng(20261204);
+const pick = a => a[Math.floor(R() * a.length)];
+const between = (a, b) => a + R() * (b - a);
+const MERCH = {
+  US:{Lodging:['The Lexington Hotel','Marriott Downtown','Hyatt Place'],Meals:['Sweetgreen','Balthazar','Joe’s Pizza'],Entertainment:['Del Frisco’s','Keens Steakhouse'],Travel:['Uber','Amtrak','Yellow Cab']},
+  GB:{Lodging:['The Hoxton','Premier Inn','Hilton Tower Bridge'],Meals:['Dishoom','Pret A Manger','Wahaca'],Entertainment:['Hawksmoor','The Ivy'],Travel:['Addison Lee','Heathrow Express']},
+  DE:{Lodging:['Motel One','25hours Hotel','Hotel Adlon'],Meals:['Einstein Kaffee','Brauhaus Lemke','Vapiano'],Entertainment:['Borchardt','Tim Raue'],Travel:['Deutsche Bahn','FREE NOW']},
+  FR:{Lodging:['Hôtel Le Marais','Novotel Gare de Lyon','citizenM'],Meals:['Le Comptoir','Paul','Café de Flore'],Entertainment:['Le Train Bleu','Septime'],Travel:['G7 Taxi','SNCF']},
+  NL:{Lodging:['Hotel V','Pulitzer Amsterdam'],Meals:['Café Loetje','Foodhallen'],Entertainment:['De Kas'],Travel:['NS','TCA Taxi']},
+  IE:{Lodging:['The Dean','Jurys Inn'],Meals:['Bewley’s','Brother Hubbard'],Entertainment:['Chapter One'],Travel:['Irish Rail','FreeNow']},
+  JP:{Lodging:['Hotel Gracery','Park Hyatt Tokyo'],Meals:['Ichiran','Tsuta'],Entertainment:['Sushi Saito'],Travel:['JR East','Nihon Kotsu Taxi']},
+  CA:{Lodging:['Fairmont Royal York','The Drake'],Meals:['Pai','Tim Hortons'],Entertainment:['Canoe'],Travel:['Beck Taxi','UP Express']},
+  AU:{Lodging:['QT Sydney','Ovolo Woolloomooloo'],Meals:['Bills','Mr Wong'],Entertainment:['Quay'],Travel:['13cabs']},
+  SG:{Lodging:['Hotel G','Marina Bay Sands'],Meals:['Lau Pa Sat','Toast Box'],Entertainment:['Burnt Ends'],Travel:['Grab','ComfortDelGro']},
+};
+const DOC_LABEL = {valid:'Valid tax invoice', receipt:'Receipt only', entity:'Wrong entity on invoice', missing:'No document', requested:'Invoice requested'};
+let EXP = [];
+function addExp(emp, c, date, cat, amtUsd){
+  const cur = C[c].cur, local = amtUsd / FX[cur];
+  const r = R(), doc = r < .64 ? 'valid' : r < .80 ? 'receipt' : r < .89 ? 'entity' : 'missing';
+  EXP.push({id:'x' + (EXP.length + 1), emp:emp.id, entity:emp.entity, c, date, cat, merchant:pick(MERCH[c][cat]),
+    gross: cur === 'JPY' ? Math.round(local) : Math.round(local * 100) / 100, cur, doc});
+}
+for (const emp of EMP){
+  for (const t of emp.trips){
+    const s = D(t.s), e = Math.min(D(t.e), T);
+    if (s > T) continue;
+    const days = e - s + 1;
+    for (let n = s; n < e; n += 7){ const nights = Math.max(1, Math.min(7, e - n)); addExp(emp, t.c, fromD(n + nights), 'Lodging', nights * between(170, 360)); }
+    const meals = Math.max(1, Math.min(5, Math.round(days / 4)));
+    for (let i = 0; i < meals; i++) addExp(emp, t.c, fromD(s + Math.floor(R() * days)), 'Meals', between(18, 95) * (days > 10 ? 3 : 1));
+    if (emp.signs || R() < .5) addExp(emp, t.c, fromD(s + Math.floor(R() * days)), 'Entertainment', between(220, 760));
+    addExp(emp, t.c, fromD(s), 'Travel', between(25, 140));
+  }
+  for (let i = 0; i < 3; i++){
+    const d = Y0 + Math.floor(R() * (T - Y0));
+    addExp(emp, emp.home, fromD(d), ['Meals','Entertainment','Travel'][i], between(40, 420));
+  }
+}
+EXP.sort((a, b) => b.date.localeCompare(a.date));
+
+/* ---------- VAT rules ---------- */
+function route(entity, c, date){
+  const cc = C[c];
+  if (!cc.rate) return {type:'none', label:'No VAT charged', key:'none'};
+  if (entity === c) return {type:'domestic', label:`${ENT[entity]} VAT return`, short:'Domestic return', deadline:'2027-02-07', key:'dom-' + entity};
+  if (EU.has(entity) && EU.has(c)) return {type:'refund', label:`EU refund (8th Directive) · ${cc.name}`, short:'8th Directive', deadline:'2027-09-30', key:'eu8-' + entity + c};
+  if (EU.has(c)) return {type:'refund', label:`13th Directive claim · ${cc.name}`, short:'13th Directive', deadline:'2027-06-30', key:'eu13-' + entity + c};
+  if (c === 'GB'){ const early = date < '2026-07-01'; return {type:'refund', label:`UK overseas refund · ${early ? 'Jul 2025–Jun 2026' : 'Jul 2026–Jun 2027'}`, short:'UK overseas refund', deadline: early ? '2026-12-31' : '2027-12-31', key:'gb-' + entity + (early ? 'a' : 'b')}; }
+  return {type:'none', label:'No refund route for non-residents', key:'none'};
+}
+function derive(x){
+  const cc = C[x.c];
+  const rate = (cc.rates && x.cat in cc.rates) ? cc.rates[x.cat] : cc.rate;
+  const tax = x.gross * rate / (1 + rate) * FX[x.cur];
+  const pct = (cc.rec && x.cat in cc.rec) ? cc.rec[x.cat] : 1;
+  const rt = route(x.entity, x.c, x.date);
+  const potential = rt.type === 'none' ? 0 : tax * pct;
+  const ok = x.doc === 'valid';
+  return {rate, tax, pct, rt, potential, secured: ok ? potential : 0, atRisk: ok ? 0 : potential,
+    blocked: rt.type === 'none' ? tax : tax * (1 - pct), why: pct < 1 ? (cc.note && cc.note[x.cat]) : rt.type === 'none' && tax > 0 ? rt.label : ''};
+}
+
+/* ---------- taxable benefits ---------- */
+let BEN = [
+  {id:'b1', emp:'marcus', c:'US', type:'Home office stipend', amount:900, exempt:0, rule:'Paid as a flat stipend with no receipts, so it is a non-accountable plan: all of it is wages.', form:'W-2 · Box 1', status:'review'},
+  {id:'b2', emp:'hannah', c:'US', type:'Home office stipend', amount:900, exempt:0, rule:'Non-accountable plan: all of it is wages.', form:'W-2 · Box 1', status:'review'},
+  {id:'b3', emp:'tomas', c:'US', type:'Per diem above federal rate (Toronto)', amount:122*110, exempt:122*104, rule:'Paid $110/day against a $104/day federal M&IE rate for 122 days. The excess is wages.', form:'W-2 · Box 1', status:'queued'},
+  {id:'b4', emp:'marcus', c:'US', type:'Gym membership', amount:600, exempt:0, rule:'Off-site gym memberships are taxable.', form:'W-2 · Box 1', status:'review'},
+  {id:'b5', emp:'ravi', c:'US', type:'Holiday gift card', amount:150, exempt:0, rule:'Cash equivalents never qualify as de minimis.', form:'W-2 · Box 1', status:'review'},
+  {id:'b6', emp:'hannah', c:'US', type:'Branded hoodie', amount:60, exempt:60, rule:'Low-value non-cash item: de minimis, not taxable.', form:'None', status:'sent'},
+  {id:'b7', emp:'priya', c:'GB', type:'Home working allowance', amount:480, exempt:288, rule:'£10/week paid; £6/week is tax-free without evidence.', form:'Payrolled benefit / P11D', status:'review'},
+  {id:'b8', emp:'priya', c:'GB', type:'Subsistence above HMRC benchmark (US)', amount:146*70, exempt:146*61, rule:'£70/day paid against a £61/day benchmark rate for 146 days.', form:'PSA or P11D', status:'review'},
+  {id:'b9', emp:'daniel', c:'GB', type:'Gym membership', amount:540, exempt:0, rule:'Benefit in kind, reportable in full.', form:'P11D', status:'queued'},
+  {id:'b10', emp:'daniel', c:'GB', type:'Christmas gift', amount:45, exempt:45, rule:'Trivial benefit of £50 or less: exempt.', form:'None', status:'sent'},
+  {id:'b11', emp:'lena', c:'DE', type:'Meal allowance above Pauschale (France)', amount:45*65, exempt:45*58, rule:'€65/day paid against the €58/day statutory rate for 45 days.', form:'Lohnabrechnung', status:'review'},
+  {id:'b12', emp:'sofia', c:'DE', type:'Meal allowance above Pauschale (Ireland)', amount:143*60, exempt:143*58, rule:'€60/day paid against the €58/day statutory rate for 143 days.', form:'Lohnabrechnung', status:'review'},
+  {id:'b13', emp:'sofia', c:'DE', type:'Gym subsidy (Sachbezug)', amount:480, exempt:480, rule:'€40/month stays under the €50/month non-cash limit.', form:'None', status:'sent'},
+  {id:'b14', emp:'lena', c:'DE', type:'Gift card (December)', amount:75, exempt:0, rule:'Over the €50/month limit, so the whole amount is taxable, not just the excess.', form:'Lohnabrechnung', status:'review'},
+  {id:'b15', emp:'owen', c:'CA', type:'Gym membership', amount:720, exempt:0, rule:'Taxable benefit.', form:'T4 · Box 40', status:'review'},
+  {id:'b16', emp:'owen', c:'CA', type:'Non-cash holiday gift', amount:300, exempt:300, rule:'Under the $500/year non-cash gift allowance.', form:'None', status:'sent'},
+  {id:'b17', emp:'aiko', c:'JP', type:'Remote work allowance', amount:60000, exempt:0, rule:'A flat allowance with no expense settlement is taxable salary.', form:'Year-end adjustment', status:'review'},
+];
+const MARGINAL = {US:.32, GB:.40, DE:.42, CA:.43, JP:.33};
+const BEN_RULES = [
+  ['US','United States',['Accountable plan: receipts within 60 days, excess returned within 120','Per diem above the federal rate is wages','Cash and gift cards are never de minimis']],
+  ['GB','United Kingdom',['Homeworking: £6/week without evidence','Trivial benefits: £50 per gift','Subsistence above benchmark rates is taxable']],
+  ['DE','Germany',['Meal allowances above the Verpflegungspauschale are taxable','Sachbezug: €50/month; over it, the whole amount is taxable']],
+  ['CA','Canada',['Non-cash gifts: up to $500/year tax-free','Gym and cash allowances are T4 income']],
+  ['JP','Japan',['Flat remote-work allowances are salary','Commuting allowance tax-free up to ¥150,000/month']],
+];
+
+/* ---------- state ---------- */
+const S = {vatFilter:'taxed', vatCountry:'', vatQ:'', benCountry:'', benStatus:'all', grossUp:false, pe:90, locAll:false};
+function toast(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600); }
+function download(name, rows){
+  const csv = rows.map(r => r.map(v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g,'""') + '"' : v).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- computed views ---------- */
+function vatStats(){
+  let potential = 0, secured = 0, atRisk = 0, blocked = 0, fixable = 0;
+  const groups = {};
+  for (const x of EXP){
+    const d = derive(x);
+    potential += d.potential; secured += d.secured; atRisk += d.atRisk; blocked += d.blocked;
+    if (d.atRisk > 0 && x.doc !== 'requested') fixable++;
+    if (d.potential > 0){
+      const g = groups[d.rt.key] ||= {key:d.rt.key, label:d.rt.label, short:d.rt.short, entity:x.entity, deadline:d.rt.deadline, type:d.rt.type, secured:0, atRisk:0, n:0, items:[]};
+      g.secured += d.secured; g.atRisk += d.atRisk; g.n++; g.items.push(x);
+    }
+  }
+  return {potential, secured, atRisk, blocked, fixable, groups:Object.values(groups).sort((a, b) => a.deadline.localeCompare(b.deadline) || (b.secured + b.atRisk) - (a.secured + a.atRisk))};
+}
+function benDerived(b){
+  const taxable = Math.max(0, b.amount - b.exempt), cur = C[b.c].cur;
+  const grossed = taxable / (1 - MARGINAL[b.c]);
+  return {taxable, cur, taxUsd: taxable * FX[cur], grossUsd: grossed * FX[cur]};
+}
+function benStats(){
+  let items = 0, taxUsd = 0, pending = 0, pendingUsd = 0, exemptUsd = 0;
+  for (const b of BEN){ const d = benDerived(b); exemptUsd += Math.min(b.exempt, b.amount) * FX[d.cur]; if (d.taxable > 0){ items++; taxUsd += d.taxUsd; if (b.status !== 'sent'){ pending++; pendingUsd += d.taxUsd; } } }
+  return {items, taxUsd, pending, pendingUsd, exemptUsd};
+}
+function presence(){
+  const out = [];
+  for (const e of EMP){
+    const by = {};
+    for (const t of e.trips){
+      if (t.c === e.home) continue;
+      const s = Math.max(D(t.s), Y0), en = Math.min(D(t.e), Y1);
+      const o = by[t.c] ||= {emp:e, c:t.c, done:0, plan:0, certNeeded:false, certMissing:[]};
+      o.done += Math.max(0, Math.min(en, T) - s + 1);
+      o.plan += Math.max(0, en - Math.max(s, T + 1) + 1);
+      if (EU.has(t.c)){ o.certNeeded = true; if (t.cert === 'missing') o.certMissing.push(t); }
+    }
+    for (const o of Object.values(by)){
+      o.total = o.done + o.plan;
+      o.level = o.total >= 183 ? 'over' : o.total >= S.pe ? 'pe' : o.total >= S.pe * .66 ? 'watch' : 'ok';
+      out.push(o);
+    }
+  }
+  return out.sort((a, b) => b.total - a.total);
+}
+const levelBadge = o => ({
+  over:'<span class="badge bad">Over 183 days</span>',
+  pe: o.emp.signs ? '<span class="badge bad">PE review: signs contracts</span>' : '<span class="badge warn">PE review</span>',
+  watch:'<span class="badge warn">Watch</span>',
+  ok:'<span class="badge ok">Within limits</span>'}[o.level]);
+const stateAlerts = () => EMP.filter(e => e.home === 'US' && e.state && !US_PAYROLL_STATES.includes(e.state));
+
+/* ---------- pages ---------- */
+const PAGES = {
+  overview:{label:'Overview', render:renderOverview},
+  vat:{label:'VAT recovery', render:renderVat, count:() => vatStats().fixable},
+  benefits:{label:'Taxable benefits', render:renderBen, count:() => benStats().pending},
+  locations:{label:'Work locations', render:renderLoc, count:() => presence().filter(o => o.level !== 'ok').length + stateAlerts().length},
+};
+function renderNav(cur){
+  document.getElementById('nav').innerHTML = Object.entries(PAGES).map(([k, p]) => {
+    const n = p.count ? p.count() : 0;
+    return `<a href="#/${k}" class="${k === cur ? 'on' : ''}"><span>${p.label}</span>${n ? `<span class="n">${n}</span>` : ''}</a>`;
+  }).join('');
+  document.getElementById('ents').innerHTML = Object.entries(ENT).map(([c, n]) => `<div><span class="flag">${C[c].flag}</span>${n}</div>`).join('');
+}
+
+function renderOverview(){
+  const v = vatStats(), b = benStats(), p = presence();
+  const pe = p.filter(o => o.level === 'pe' || o.level === 'over');
+  const alerts = [];
+  const gbEarly = v.groups.filter(g => g.deadline === '2026-12-31');
+  if (gbEarly.length){ const amt = gbEarly.reduce((s, g) => s + g.secured + g.atRisk, 0); alerts.push(['bad', `UK overseas VAT refund closes in ${daysLeft('2026-12-31')} days`, `${usd(amt)} claimable on UK spend from Jul 2025 to Jun 2026 by non-UK entities. Claims close Dec 31, 2026.`, 'vat']); }
+  for (const o of p.filter(o => o.level === 'over' || (o.level === 'pe' && o.emp.signs))) alerts.push(['bad', `${o.emp.name}: ${o.total} days in ${C[o.c].name} this year`, `${o.emp.role} at ${ENT[o.emp.entity]}${o.emp.signs ? ', and signs contracts: a dependent-agent PE risk' : ''}. ${o.plan ? o.plan + ' of those days are planned travel.' : ''}`, 'locations']);
+  if (v.atRisk) alerts.push(['warn', `${usd(v.atRisk)} of VAT at risk from missing or invalid invoices`, `${v.fixable} expenses need a valid tax invoice before they can be claimed.`, 'vat']);
+  for (const o of p.filter(o => o.certMissing.length)) alerts.push(['warn', `${o.emp.name}: no A1 / certificate of coverage for ${C[o.c].name}`, o.certMissing.map(t => `${fdate(t.s)}–${fdate(t.e)}${D(t.s) > T ? ' (planned)' : ''}`).join(', ') + '. Without it, host-country social security can apply.', 'locations']);
+  for (const e of stateAlerts()) alerts.push(['warn', `${e.name} works from ${e.state}, where ${ENT.US} doesn't withhold`, `Remote since ${fdate(e.remoteSince, 1)}. Register for ${e.state} withholding and unemployment insurance.`, 'locations']);
+  if (b.pending) alerts.push(['info', `${b.pending} taxable benefits not yet in payroll`, `${usd(b.pendingUsd)} of taxable value. The December payroll cutoff is Dec 15.`, 'benefits']);
+  return `
+  <p class="eyebrow">Overview · Tax year 2026</p>
+  <h1>Close the tax gaps in <mark>global spend</mark>.</h1>
+  <p class="lede">VAT you can reclaim, benefits that belong in payroll, and where your people actually work, all from the same expense data.</p>
+  <div class="mods">
+    <a class="mod" href="#/vat"><div class="row"><span class="num-tag">1</span><h3>VAT recovery</h3></div>
+      <div class="big">${usd(v.potential)}</div><p>reclaimable VAT found in employee spend</p>
+      <div class="mini"><span><b>${usd(v.secured)}</b> secured</span><span><b>${usd(v.atRisk)}</b> at risk</span></div></a>
+    <a class="mod" href="#/benefits"><div class="row"><span class="num-tag">2</span><h3>Taxable benefits</h3></div>
+      <div class="big">${b.items}</div><p>reimbursements that count as employee income</p>
+      <div class="mini"><span><b>${usd(b.taxUsd)}</b> taxable</span><span><b>${b.pending}</b> not in payroll</span></div></a>
+    <a class="mod" href="#/locations"><div class="row"><span class="num-tag">3</span><h3>Work locations</h3></div>
+      <div class="big">${pe.length}</div><p>people over the PE review threshold of ${S.pe} days</p>
+      <div class="mini"><span><b>${p.filter(o => o.certMissing.length).length}</b> missing A1</span><span><b>${stateAlerts().length}</b> state nexus</span></div></a>
+  </div>
+  <div class="card"><div class="card-h"><div><h2>Needs attention</h2><p>Sorted by deadline and exposure</p></div></div>
+    <ul class="alerts">${alerts.map(([lv, t, d, to]) => `<li><span class="ic ${lv}"></span><div><b>${esc(t)}</b><p>${esc(d)}</p></div><a class="btn ghost sm go" href="#/${to}">Review</a></li>`).join('')}</ul>
+  </div>`;
+}
+
+function renderVat(){
+  const v = vatStats();
+  let rows = EXP.map(x => ({x, d:derive(x)}));
+  if (S.vatFilter === 'taxed') rows = rows.filter(r => r.d.tax > 0);
+  if (S.vatFilter === 'fix') rows = rows.filter(r => r.d.atRisk > 0);
+  if (S.vatFilter === 'secured') rows = rows.filter(r => r.d.secured > 0);
+  if (S.vatFilter === 'blocked') rows = rows.filter(r => r.d.blocked > 0.005);
+  if (S.vatCountry) rows = rows.filter(r => r.x.c === S.vatCountry);
+  if (S.vatQ){ const q = S.vatQ.toLowerCase(); rows = rows.filter(r => (r.x.merchant + ' ' + EMPS[r.x.emp].name + ' ' + r.x.cat).toLowerCase().includes(q)); }
+  const docBadge = x => `<span class="badge ${x.doc === 'valid' ? 'ok' : x.doc === 'requested' ? 'plain' : x.doc === 'missing' ? 'bad' : 'warn'}">${DOC_LABEL[x.doc]}</span>`;
+  const countries = [...new Set(EXP.map(x => x.c))].sort((a, b) => C[a].name.localeCompare(C[b].name));
+  const max = Math.max(...v.groups.map(g => g.secured + g.atRisk));
+  return `
+  <p class="eyebrow">1 · VAT recovery</p>
+  <h1>Reclaim the VAT your team already paid.</h1>
+  <p class="lede">Every expense is checked against the rules where it was spent: the rate, what can be recovered, whether the document counts as a tax invoice, and which claim it belongs to.</p>
+  <div class="kpis">
+    <div class="kpi hl"><span>Reclaimable VAT</span><b>${usd(v.potential)}</b><small>across ${EXP.length} expenses</small></div>
+    <div class="kpi"><span>Secured</span><b>${usd(v.secured)}</b><small>valid tax invoice on file</small></div>
+    <div class="kpi"><span>At risk</span><b>${usd(v.atRisk)}</b><small>${v.fixable} invoices to chase</small></div>
+    <div class="kpi"><span>Not recoverable</span><b>${usd(v.blocked)}</b><small>blocked by local rules or no route</small></div>
+  </div>
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><div><h2>Claims and deadlines</h2><p>Each reclaimable amount, grouped by where it gets claimed. Exports include secured invoices only.</p></div><span class="spacer"></span>
+      <div class="legend"><span><i style="background:var(--ink)"></i>Secured</span><span><i style="background:var(--lime)"></i>At risk</span></div></div>
+    <div class="tw" style="max-height:none"><table>
+      <thead><tr><th>Claim</th><th>Entity</th><th class="num">Expenses</th><th style="width:22%">Secured vs at risk</th><th class="num">Reclaimable</th><th>Due</th><th></th></tr></thead>
+      <tbody>${v.groups.map(g => { const dl = daysLeft(g.deadline), tot = g.secured + g.atRisk; return `<tr>
+        <td><b style="font-weight:550">${esc(g.label)}</b></td>
+        <td class="dim">${ENT[g.entity]}</td>
+        <td class="num">${g.n}</td>
+        <td><div class="bar" style="width:${Math.max(8, tot / max * 100)}%"><i class="s" style="width:${g.secured / tot * 100}%"></i><i class="r" style="flex:1"></i></div></td>
+        <td class="num"><b style="font-weight:600">${usd(tot)}</b>${g.atRisk ? `<span class="sub">${usd(g.atRisk)} at risk</span>` : ''}</td>
+        <td><span class="badge ${dl < 60 ? 'bad' : dl < 240 ? 'warn' : 'plain'}">${fdate(g.deadline, 1)} · ${dl} days</span><span class="sub">${g.type === 'domestic' ? 'Next VAT return' : 'Refund claim deadline'}</span></td>
+        <td class="num"><button class="btn ghost sm" data-act="exportClaim" data-key="${g.key}" ${g.secured ? '' : 'disabled'}>Export claim pack</button></td>
+      </tr>`; }).join('')}</tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <div class="card-h">
+      <div class="seg" data-seg="vatFilter">${[['taxed','Taxed'],['fix','Needs invoice'],['secured','Secured'],['blocked','Blocked'],['all','All']].map(([k, l]) => `<button data-v="${k}" class="${S.vatFilter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <select data-model="vatCountry"><option value="">All countries</option>${countries.map(c => `<option value="${c}" ${S.vatCountry === c ? 'selected' : ''}>${C[c].name}</option>`).join('')}</select>
+      <input type="search" placeholder="Search merchant or person" data-model="vatQ" value="${esc(S.vatQ)}">
+      <span class="spacer"></span>
+      <button class="btn sm" data-act="requestAll" ${v.fixable ? '' : 'disabled'}>Request ${v.fixable} invoices</button>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>Date</th><th>Expense</th><th>Country</th><th class="num">Amount</th><th class="num">Tax (USD)</th><th class="num">Reclaimable</th><th>Document</th><th></th></tr></thead>
+      <tbody>${rows.length ? rows.map(({x, d}) => `<tr>
+        <td class="dim" style="white-space:nowrap">${fdate(x.date)}</td>
+        <td><b style="font-weight:550">${esc(x.merchant)}</b><span class="sub">${x.cat} · ${esc(EMPS[x.emp].name)} · ${ENT[x.entity]}</span></td>
+        <td style="white-space:nowrap"><span class="flag">${C[x.c].flag}</span>${C[x.c].name}${d.rate ? `<span class="sub">${+(d.rate * 100).toFixed(1)}% ${C[x.c].tax}</span>` : ''}</td>
+        <td class="num" style="white-space:nowrap">${money(x.gross, x.cur)}</td>
+        <td class="num">${d.tax ? usd(d.tax, 2) : '<span class="dim">–</span>'}</td>
+        <td class="num">${d.potential ? `<b style="font-weight:600">${usd(d.potential, 2)}</b>` : d.tax ? '<span class="strike">' + usd(d.tax, 2) + '</span>' : '<span class="dim">–</span>'}
+          <span class="sub">${d.potential ? esc(d.rt.short) : esc(d.why || '')}${d.potential && d.why ? ' · ' + Math.round(d.pct * 100) + '% · ' + esc(d.why) : ''}</span></td>
+        <td>${d.potential || x.doc === 'valid' ? docBadge(x) : '<span class="dim">Not needed</span>'}${x.c === 'JP' && x.doc !== 'valid' && d.potential ? '<span class="sub">Needs supplier T-number</span>' : ''}</td>
+        <td class="num">${d.atRisk ? (x.doc === 'requested' ? `<button class="btn ghost sm" data-act="received" data-id="${x.id}">Mark received</button>` : `<button class="btn ghost sm" data-act="request" data-id="${x.id}">Request</button>`) : ''}</td>
+      </tr>`).join('') : '<tr><td colspan="8" class="empty">No expenses match.</td></tr>'}</tbody>
+    </table></div>
+  </div>
+  <h2 style="margin:26px 0 12px">Local rules applied</h2>
+  <div class="rules">${Object.entries(C).filter(([, c]) => c.note).map(([k, c]) => `<div class="rule"><h3><span class="flag">${c.flag}</span>${c.name}</h3><div class="dim" style="font-size:12.5px;margin-bottom:6px">${Math.round(c.rate * 100)}% standard ${c.tax}</div><ul>${[...new Set(Object.values(c.note))].map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>`).join('')}</div>`;
+}
+
+function renderBen(){
+  const b = benStats();
+  let rows = BEN;
+  if (S.benCountry) rows = rows.filter(x => x.c === S.benCountry);
+  if (S.benStatus === 'taxable') rows = rows.filter(x => benDerived(x).taxable > 0);
+  if (S.benStatus === 'pending') rows = rows.filter(x => benDerived(x).taxable > 0 && x.status !== 'sent');
+  const queued = BEN.filter(x => x.status === 'queued' && benDerived(x).taxable > 0);
+  const st = {review:'<span class="badge warn">Needs review</span>', queued:'<span class="badge lime">Queued for payroll</span>', sent:'<span class="badge ok">In payroll</span>'};
+  return `
+  <p class="eyebrow">2 · Taxable benefits</p>
+  <h1>Put taxable reimbursements on the payslip.</h1>
+  <p class="lede">Some reimbursements count as income. Crossbook applies each country's thresholds, works out the taxable part, and sends it to the right payroll with the right reporting code.</p>
+  <div class="kpis">
+    <div class="kpi hl"><span>Taxable value</span><b>${usd(b.taxUsd)}</b><small>${b.items} items this year</small></div>
+    <div class="kpi"><span>Not yet in payroll</span><b>${b.pending}</b><small>${usd(b.pendingUsd)} · Dec cutoff Dec 15</small></div>
+    <div class="kpi"><span>Kept out as exempt</span><b>${usd(b.exemptUsd)}</b><small>within local thresholds</small></div>
+    <div class="kpi dark"><span>Employer cost if grossed up</span><b>${usd(BEN.reduce((s, x) => s + benDerived(x).grossUsd, 0))}</b><small>at illustrative marginal rates</small></div>
+  </div>
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h">
+      <div class="seg" data-seg="benStatus">${[['all','All'],['taxable','Taxable'],['pending','Not in payroll']].map(([k, l]) => `<button data-v="${k}" class="${S.benStatus === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <select data-model="benCountry"><option value="">All payrolls</option>${['US','GB','DE','CA','JP'].map(c => `<option value="${c}" ${S.benCountry === c ? 'selected' : ''}>${C[c].name}</option>`).join('')}</select>
+      <label class="toggle"><input type="checkbox" data-model="grossUp" ${S.grossUp ? 'checked' : ''}>Gross up (company pays the tax)</label>
+      <span class="spacer"></span>
+      <button class="btn ghost sm" data-act="queueAll">Approve all</button>
+      <button class="btn sm" data-act="sendPayroll" ${queued.length ? '' : 'disabled'}>Send ${queued.length} to payroll</button>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>Employee</th><th>Benefit</th><th class="num">Paid</th><th class="num">Exempt</th><th class="num">Taxable</th>${S.grossUp ? '<th class="num">Grossed up</th>' : ''}<th>Reporting</th><th>Status</th><th></th></tr></thead>
+      <tbody>${rows.map(x => { const d = benDerived(x), e = EMPS[x.emp]; return `<tr>
+        <td><b style="font-weight:550">${esc(e.name)}</b><span class="sub"><span class="flag" style="font-size:12px">${C[x.c].flag}</span>${ENT[x.c]}</span></td>
+        <td>${esc(x.type)}<span class="sub" style="max-width:360px">${esc(x.rule)}</span></td>
+        <td class="num">${money(x.amount, d.cur)}</td>
+        <td class="num dim">${x.exempt ? money(Math.min(x.exempt, x.amount), d.cur) : '–'}</td>
+        <td class="num">${d.taxable ? `<b style="font-weight:600">${money(d.taxable, d.cur)}</b>` : '<span class="badge ok plain">Exempt</span>'}</td>
+        ${S.grossUp ? `<td class="num">${d.taxable ? money(d.taxable / (1 - MARGINAL[x.c]), d.cur) : '–'}</td>` : ''}
+        <td class="dim">${esc(x.form)}</td>
+        <td>${d.taxable ? st[x.status] : '<span class="dim">Nothing to report</span>'}</td>
+        <td class="num">${d.taxable && x.status === 'review' ? `<button class="btn ghost sm" data-act="approve" data-id="${x.id}">Approve</button>` : ''}</td>
+      </tr>`; }).join('')}</tbody>
+    </table></div>
+  </div>
+  <h2 style="margin:26px 0 12px">Thresholds by payroll country</h2>
+  <div class="rules">${BEN_RULES.map(([c, n, l]) => `<div class="rule"><h3><span class="flag">${C[c].flag}</span>${n}</h3><ul>${l.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`).join('')}</div>`;
+}
+
+function renderLoc(){
+  const p = presence();
+  const months = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+  const monthsFull = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const usedC = [...new Set(EMP.flatMap(e => e.trips.map(t => t.c)))];
+  const todayPct = (T - Y0) / YLEN * 100;
+  const shown = S.locAll ? p : p.filter(o => o.level !== 'ok' || o.certMissing.length || o.total >= 10);
+  return `
+  <p class="eyebrow">3 · Work locations</p>
+  <h1>Know where your people work before a tax authority does.</h1>
+  <p class="lede">Travel and expense data show the days each person spends in each country. Crossbook compares them with the limits for corporate presence (PE), personal tax residency and social security.</p>
+  <div class="kpis">
+    <div class="kpi hl"><span>Over PE review threshold</span><b>${p.filter(o => o.level === 'pe' || o.level === 'over').length}</b><small>${S.pe}+ days in one country</small></div>
+    <div class="kpi"><span>Approaching 183 days</span><b>${p.filter(o => o.total >= 137).length}</b><small>75% of the residency threshold</small></div>
+    <div class="kpi"><span>Missing A1 / CoC</span><b>${p.filter(o => o.certMissing.length).length}</b><small>EU social security cover</small></div>
+    <div class="kpi"><span>Unregistered US states</span><b>${stateAlerts().length}</b><small>remote employees</small></div>
+  </div>
+  <div class="card" style="margin-bottom:16px">
+    <div class="card-h"><div><h2>Days by country, 2026</h2><p>Home-country days excluded. Hatched bars are planned travel.</p></div><span class="spacer"></span>
+      <label class="slider">PE review at <input type="range" min="30" max="183" step="1" value="${S.pe}" data-model="pe"><b style="min-width:58px">${S.pe} days</b></label>
+      <label class="toggle"><input type="checkbox" data-model="locAll" ${S.locAll ? 'checked' : ''}>Show short trips (${p.length - shown.length})</label></div>
+    <div class="tw" style="max-height:none"><table>
+      <thead><tr><th>Employee</th><th>Country</th><th class="num">Days</th><th style="width:34%">Toward 183 days <span class="dim" style="font-weight:400">(lime: PE threshold)</span></th><th>Status</th><th>Social security</th></tr></thead>
+      <tbody>${shown.map(o => `<tr>
+        <td><b style="font-weight:550">${esc(o.emp.name)}</b><span class="sub">${esc(o.emp.role)} · ${ENT[o.emp.entity]}</span></td>
+        <td><span class="flag">${C[o.c].flag}</span>${C[o.c].name}</td>
+        <td class="num"><b style="font-weight:600">${o.total}</b>${o.plan ? `<span class="sub">${o.done} so far + ${o.plan} planned</span>` : ''}</td>
+        <td><div class="prog"><i class="p" style="width:${Math.min(100, o.total / 183 * 100)}%"></i><i style="width:${Math.min(100, o.done / 183 * 100)}%"></i><span class="m" style="left:${S.pe / 183 * 100}%"></span></div></td>
+        <td>${levelBadge(o)}</td>
+        <td>${o.certNeeded ? (o.certMissing.length ? `<span class="badge bad">A1 missing</span><span class="sub">${o.certMissing.map(t => fdate(t.s) + '–' + fdate(t.e)).join(', ')}</span>` : '<span class="badge ok">A1 on file</span>') : '<span class="dim">Not required</span>'}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><div class="card-h"><div><h2>Travel timeline</h2><p>Red line: today</p></div><span class="spacer"></span>
+      <div class="legend">${usedC.map(c => `<span><i style="background:${C[c].color}"></i>${c}</span>`).join('')}</div></div>
+      <div class="card-b">
+        <div class="tl"><div></div><div class="months">${months.map((m, i) => `<span title="${monthsFull[i]}">${innerWidth > 760 ? monthsFull[i] : m}</span>`).join('')}</div>
+        ${EMP.map(e => `<div class="who">${esc(e.name)}<span class="sub">${C[e.home].flag} ${e.state ? e.state + ', ' : ''}${C[e.home].name}</span></div>
+          <div class="track"><span class="today" style="left:${todayPct}%"></span>${e.trips.map(t => { const s = D(t.s) - Y0, en = D(t.e) - Y0 + 1; return `<span class="trip ${D(t.s) > T ? 'plan' : ''}" title="${C[t.c].name}: ${fdate(t.s)}–${fdate(t.e)} (${en - s} days)" style="left:${s / YLEN * 100}%;width:${(en - s) / YLEN * 100}%;background-color:${C[t.c].color}"></span>`; }).join('')}</div>`).join('')}
+        </div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card"><div class="card-h"><div><h2>US state nexus</h2><p>Remote employees outside registered states</p></div></div>
+        <div class="card-b">${stateAlerts().map(e => `<div style="display:grid;gap:6px"><div class="row"><b style="font-weight:600">${esc(e.name)}</b><span class="badge warn">${e.state}: not registered</span></div>
+          <div class="dim" style="font-size:13px">Working remotely from ${e.state} since ${fdate(e.remoteSince, 1)}. ${ENT.US} withholds in ${US_PAYROLL_STATES.join(', ')} only.</div>
+          <div class="row"><button class="btn sm" data-act="stateTask" data-id="${e.id}">Create registration task</button></div></div>`).join('') || '<span class="dim">All remote employees are in registered states.</span>'}</div>
+      </div>
+      <div class="card"><div class="card-h"><div><h2>How the thresholds work</h2></div></div>
+        <div class="card-b" style="font-size:13px;color:var(--ink2);display:grid;gap:8px">
+          <div><b>Permanent establishment (PE).</b> Long stays, or anyone who habitually signs contracts abroad, can make the company taxable there. Treaties often use 183 days for service PEs; many teams review well before that.</div>
+          <div><b>Personal residency.</b> Around 183 days usually makes a person tax resident and can trigger withholding in the host country.</div>
+          <div><b>Social security.</b> Inside the EU and EEA, an A1 certificate (or a certificate of coverage under a treaty) keeps people in their home system.</div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------- router and events ---------- */
+function render(){
+  const k = (location.hash.replace('#/', '') || 'overview');
+  const page = PAGES[k] ? k : 'overview';
+  renderNav(page);
+  const main = document.getElementById('main');
+  main.innerHTML = PAGES[page].render() + `<p class="disclaimer">Prototype with sample data. Tax rules, rates and thresholds are simplified for illustration and are not tax advice.</p>`;
+  document.title = `${PAGES[page].label} · Crossbook`;
+}
+window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+document.addEventListener('click', ev => {
+  const seg = ev.target.closest('[data-seg] button');
+  if (seg){ S[seg.parentElement.dataset.seg] = seg.dataset.v; render(); return; }
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, id = b.dataset.id;
+  if (act === 'request'){ EXP.find(x => x.id === id).doc = 'requested'; toast('Invoice request sent to the supplier and the employee'); }
+  if (act === 'received'){ EXP.find(x => x.id === id).doc = 'valid'; toast('Invoice checked and attached. VAT is now secured.'); }
+  if (act === 'requestAll'){ let n = 0; for (const x of EXP){ if (derive(x).atRisk > 0 && x.doc !== 'requested'){ x.doc = 'requested'; n++; } } toast(`${n} invoice requests sent`); }
+  if (act === 'exportClaim'){
+    const g = vatStats().groups.find(g => g.key === b.dataset.key);
+    download(`claim-${g.key}.csv`, [['Date','Entity','Employee','Merchant','Category','Country','Gross','Currency','Tax rate','Reclaimable (USD)'],
+      ...g.items.filter(x => x.doc === 'valid').map(x => { const d = derive(x); return [x.date, ENT[x.entity], EMPS[x.emp].name, x.merchant, x.cat, x.c, x.gross, x.cur, d.rate, d.potential.toFixed(2)]; })]);
+    toast('Claim pack exported with secured invoices only');
+  }
+  if (act === 'approve'){ BEN.find(x => x.id === id).status = 'queued'; toast('Approved and queued for the next payroll run'); }
+  if (act === 'queueAll'){ let n = 0; for (const x of BEN) if (x.status === 'review' && benDerived(x).taxable > 0){ x.status = 'queued'; n++; } toast(n ? `${n} items approved` : 'Nothing left to review'); }
+  if (act === 'sendPayroll'){
+    const q = BEN.filter(x => x.status === 'queued' && benDerived(x).taxable > 0);
+    download('payroll-benefits-2026-12.csv', [['Payroll','Employee','Benefit','Taxable','Currency','Grossed up','Reporting'],
+      ...q.map(x => { const d = benDerived(x); return [ENT[x.c], EMPS[x.emp].name, x.type, d.taxable.toFixed(2), d.cur, S.grossUp ? (d.taxable / (1 - MARGINAL[x.c])).toFixed(2) : '', x.form]; })]);
+    q.forEach(x => x.status = 'sent');
+    toast(`${q.length} items sent to ${new Set(q.map(x => x.c)).size} payrolls`);
+  }
+  if (act === 'stateTask'){ toast(`Task created: register ${EMPS[id].state} withholding for ${EMPS[id].name}`); }
+  render();
+});
+document.addEventListener('input', ev => {
+  const m = ev.target.dataset.model; if (!m) return;
+  const t = ev.target;
+  if (t.type === 'range'){ t.nextElementSibling.textContent = t.value + ' days'; return; }
+  S[m] = t.type === 'checkbox' ? t.checked : t.value;
+  const focusSearch = t.type === 'search', pos = t.selectionStart;
+  render();
+  if (focusSearch){ const n = document.querySelector(`[data-model="${m}"]`); n.focus(); n.setSelectionRange(pos, pos); }
+});
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (t.type === 'range' && t.dataset.model){ S[t.dataset.model] = +t.value; render(); }
+  if (t.tagName === 'SELECT' && t.dataset.model){ S[t.dataset.model] = t.value; render(); }
+});
+render();
+</script>
+</body>
+</html>
