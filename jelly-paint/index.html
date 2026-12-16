@@ -6,19 +6,23 @@
 <title>Jelly Paint</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#e9e4da;color:#3b362d;overflow:hidden;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:#ebe6dc;color:#1d1b18;overflow:hidden;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
+.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase}
 .ui button,.ui label.b{background:none;border:0;border-bottom:1px solid transparent;padding:11px 1px 5px;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;opacity:.75}
 .ui button:active,.ui label.b:active{opacity:1;border-bottom-color:currentColor}
 .ui .sl{display:flex;align-items:center;gap:8px;opacity:.75}
 input[type=range]{width:80px;height:20px;accent-color:currentColor}
 input[type=file]{display:none}
-.hint{position:fixed;top:calc(16px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;opacity:.6;transition:opacity .8s;pointer-events:none}
+.hint{position:fixed;top:calc(52px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.6;transition:opacity .8s;pointer-events:none}
+.mast{position:fixed;top:calc(16px + env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:baseline;pointer-events:none;}
+.mast a{pointer-events:auto;color:inherit;text-decoration:none;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;padding:8px 0;opacity:.8}
+.mast span{font:400 19px/1 "Iowan Old Style","Hoefler Text",Baskerville,"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;letter-spacing:-.01em}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div class="mast"><a href="/">Playground</a><span>Jelly Paint</span></div>
 <div class="hint" id="hint">Pull the painting and let go</div>
 <div class="ui">
   <label class="b">Photo<input id="file" type="file" accept="image/*"></label>

@@ -6,19 +6,27 @@
 <title>Photo Meadow</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#0c0d10;color:#fff;font:14px/1.3 ui-sans-serif,system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:#151412;color:#f3f0e9;font:14px/1.3 ui-sans-serif,system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.7)}
 .ui button,.ui label.b{background:none;border:0;border-bottom:1px solid transparent;padding:11px 1px 5px;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-shadow:inherit;cursor:pointer;opacity:.85}
 .ui button:active,.ui label.b:active{opacity:1;border-bottom-color:currentColor}
 .ui .sl{display:flex;align-items:center;gap:8px;opacity:.85}
 input[type=range]{width:74px;height:20px;accent-color:currentColor}
 input[type=file]{display:none}
-.hint{position:fixed;top:calc(16px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.7);opacity:.8;transition:opacity .8s;pointer-events:none}
+.hint{position:fixed;top:calc(52px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.7);opacity:.8;transition:opacity .8s;pointer-events:none}
+.scrim{position:fixed;left:0;right:0;pointer-events:none}
+.scrim.t{top:0;height:120px;background:linear-gradient(rgba(12,11,10,.5),rgba(12,11,10,0))}
+.scrim.b{bottom:0;height:150px;background:linear-gradient(rgba(12,11,10,0),rgba(12,11,10,.6))}
+.mast{position:fixed;top:calc(16px + env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:baseline;pointer-events:none;text-shadow:0 1px 8px rgba(0,0,0,.75);}
+.mast a{pointer-events:auto;color:inherit;text-decoration:none;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;padding:8px 0;opacity:.8}
+.mast span{font:400 19px/1 "Iowan Old Style","Hoefler Text",Baskerville,"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;letter-spacing:-.01em}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div class="scrim t"></div><div class="scrim b"></div>
+<div class="mast"><a href="/">Playground</a><span>Photo Meadow</span></div>
 <div class="hint" id="hint">Drag through the grass. Tilt to look around</div>
 <div class="ui">
   <label class="b">Photo<input id="file" type="file" accept="image/*"></label>

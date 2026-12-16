@@ -6,17 +6,21 @@
 <title>Keepsake Note</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#e8e5df;color:#2f2c28;font:14px/1.3 ui-sans-serif,system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:#e7e2d7;color:#1d1b18;font:14px/1.3 ui-sans-serif,system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
+.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase}
 .ui button,.ui label.b{background:none;border:0;border-bottom:1px solid transparent;padding:11px 1px 5px;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;opacity:.75}
 .ui button:active,.ui label.b:active,.ui .on{opacity:1;border-bottom-color:currentColor}
 input[type=file]{display:none}
-.hint{position:fixed;top:calc(10px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;opacity:.6;transition:opacity .8s;pointer-events:none}
+.hint{position:fixed;top:calc(52px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.6;transition:opacity .8s;pointer-events:none}
+.mast{position:fixed;top:calc(16px + env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:baseline;pointer-events:none;}
+.mast a{pointer-events:auto;color:inherit;text-decoration:none;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;padding:8px 0;opacity:.8}
+.mast span{font:400 19px/1 "Iowan Old Style","Hoefler Text",Baskerville,"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;letter-spacing:-.01em}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div class="mast"><a href="/">Playground</a><span>Keepsake Note</span></div>
 <div class="hint" id="hint">Tilt or drag to shift the lines</div>
 <div class="ui">
   <label class="b">Photo<input id="file" type="file" accept="image/*"></label>
@@ -51,7 +55,7 @@ void main(){
   vec2 U=vec2(q.x*400.,(1.-q.y)*800.);      // design units, y down
   float v=1.-q.y,ph=uTime*.12+uTilt.x*1.6,ph2=uTime*.09-uTilt.y*1.6;
 
-  vec3 bg=vec3(.91,.898,.875);
+  vec3 bg=vec3(.906,.886,.843);
   vec2 sd=(fc-(uFrame.xy+uFrame.zw)*.5-vec2(4.,-7.)*S)/(sz*.5);
   bg*=1.-.16*smoothstep(1.035,.99,max(abs(sd.x),abs(sd.y)));
 
@@ -162,7 +166,7 @@ gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl
 let W=1,H=1,dpr=1,frame=[0,0,1,1],tilt=[0,0],tgt=[.3,.2],lastInput=-1e9,down=false;
 function resize(){dpr=Math.min(devicePixelRatio||1,2.5);W=cv.width=Math.round(innerWidth*dpr);H=cv.height=Math.round(innerHeight*dpr);gl.viewport(0,0,W,H);}
 addEventListener('resize',resize);resize();
-function layout(){const top=34*dpr,bot=92*dpr;let h=H-top-bot,w=h/2;if(w>W*.92){w=W*.92;h=w*2;}const x0=(W-w)/2,y0=bot+(H-top-bot-h)/2;frame=[x0,y0,x0+w,y0+h];}
+function layout(){const top=78*dpr,bot=92*dpr;let h=H-top-bot,w=h/2;if(w>W*.92){w=W*.92;h=w*2;}const x0=(W-w)/2,y0=bot+(H-top-bot-h)/2;frame=[x0,y0,x0+w,y0+h];}
 const pick=e=>{const f=e.target.files[0];if(f)load(URL.createObjectURL(f));e.target.value='';};
 document.getElementById('file').onchange=pick;document.getElementById('sample').onclick=sample;
 document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{theme=+b.dataset.t;document.querySelectorAll('.sw').forEach(x=>x.classList.toggle('on',x===b));});

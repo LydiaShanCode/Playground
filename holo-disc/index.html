@@ -6,19 +6,23 @@
 <title>Holo Disc</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#050506;color:#d9d9dc;overflow:hidden;overscroll-behavior:none;transition:color .3s}
+html,body{margin:0;height:100%;background:#050506;color:#e7e2d7;overflow:hidden;overscroll-behavior:none;transition:color .3s}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
+.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase}
 .ui button,.ui label.b{background:none;border:0;border-bottom:1px solid transparent;padding:11px 1px 5px;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;opacity:.75}
 .ui button:active,.ui label.b:active,.ui .on{opacity:1;border-bottom-color:currentColor}
 .ui .sl{display:flex;align-items:center;gap:8px;opacity:.75}
 input[type=range]{width:70px;height:20px;accent-color:currentColor}
 input[type=file]{display:none}
-.hint{position:fixed;top:calc(16px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;opacity:.6;transition:opacity .8s;pointer-events:none}
+.hint{position:fixed;top:calc(52px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.6;transition:opacity .8s;pointer-events:none}
+.mast{position:fixed;top:calc(16px + env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:baseline;pointer-events:none;}
+.mast a{pointer-events:auto;color:inherit;text-decoration:none;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;padding:8px 0;opacity:.8}
+.mast span{font:400 19px/1 "Iowan Old Style","Hoefler Text",Baskerville,"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;letter-spacing:-.01em}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div class="mast"><a href="/">Playground</a><span>Holo Disc</span></div>
 <div class="hint" id="hint">Tilt or drag to turn the disc</div>
 <div class="ui">
   <label class="b">Selfie<input id="selfie" type="file" accept="image/*" capture="user"></label>
@@ -57,7 +61,7 @@ float img(vec2 p){
   float m=smoothstep(0.,.02,q.x)*smoothstep(1.,.98,q.x)*smoothstep(0.,.02,q.y)*smoothstep(1.,.98,q.y);
   return mix(.5,smoothstep(.05,.95,l),m*uHas);
 }
-vec3 backdrop(){return uMode==0?vec3(.018,.018,.022):(uMode==1?vec3(.955,.955,.95):vec3(.93,.905,.9));}
+vec3 backdrop(){return uMode==0?vec3(.018,.018,.022):(uMode==1?vec3(.953,.941,.914):vec3(.925,.894,.878));}
 void main(){
   vec2 ctr=uRes*vec2(.5,.545);
   vec2 s=(gl_FragCoord.xy-ctr)/uR;
@@ -186,7 +190,7 @@ addEventListener('resize',resize);resize();
 const pick=e=>{const f=e.target.files[0];if(!f)return;load(URL.createObjectURL(f));e.target.value='';};
 document.getElementById('file').onchange=pick;document.getElementById('selfie').onchange=pick;
 document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{mode=+b.dataset.m;document.querySelectorAll('.sw').forEach(x=>x.classList.toggle('on',x===b));
-  document.body.style.background=['#050506','#f3f3f2','#edE7e6'][mode];document.body.style.color=mode?'#2b2b2e':'#d9d9dc';});
+  document.body.style.background=['#050506','#f3f0e9','#ece4e0'][mode];document.body.style.color=mode?'#1d1b18':'#e7e2d7';});
 
 let tiltOn=false;
 function ori(e){if(e.gamma==null)return;tgt=[Math.max(-1,Math.min(1,e.gamma/32)),Math.max(-1,Math.min(1,-(e.beta-45)/32))];lastInput=performance.now();}
