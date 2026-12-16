@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Selected Works — a walk-through gallery</title>
+<style>
+  :root {
+    --ink: #24211e;
+    --muted: #7d766d;
+    --paper: #fbf9f5;
+    --line: #e4ded4;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e9e4dc; color: var(--ink); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+  canvas#scene { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas#scene.dragging { cursor: grabbing; }
+  canvas#scene.over-art { cursor: zoom-in; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+
+  /* intro */
+  #intro {
+    position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px;
+    background: rgba(240, 236, 229, .78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    transition: opacity .5s ease, visibility .5s;
+  }
+  #intro.hidden { opacity: 0; visibility: hidden; }
+  .intro-card { max-width: 460px; text-align: center; }
+  .eyebrow { letter-spacing: .22em; text-transform: uppercase; font-size: 11px; color: var(--muted); }
+  #intro h1 { font: 400 54px/1 var(--serif); letter-spacing: -.02em; margin: 14px 0 12px; }
+  #intro h1 em { color: var(--muted); }
+  #intro p { color: var(--muted); margin: 0 auto 26px; max-width: 38ch; }
+  .enter {
+    border: 0; background: var(--ink); color: #fff; padding: 14px 26px; border-radius: 999px;
+    font-size: 15px; letter-spacing: .01em; min-width: 220px; transition: transform .15s ease, opacity .2s;
+  }
+  .enter:hover { transform: translateY(-1px); }
+  .enter:disabled { opacity: .45; cursor: progress; transform: none; }
+  .keys { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 26px; color: var(--muted); font-size: 12.5px; }
+  kbd { font: 11px/1 var(--sans); border: 1px solid #cfc7bb; border-bottom-width: 2px; border-radius: 5px; padding: 3px 6px; background: #fff; color: var(--ink); }
+  .touch-only { display: none; }
+  @media (pointer: coarse) { .touch-only { display: inline; } .mouse-only { display: none; } }
+
+  /* HUD */
+  #hud-title { position: fixed; top: 18px; left: 22px; z-index: 5; pointer-events: none; }
+  #hud-title b { font: 400 20px/1 var(--serif); display: block; }
+  #hud-title span { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+  #hud-actions { position: fixed; top: 16px; right: 18px; z-index: 5; display: flex; gap: 8px; }
+  .chip {
+    border: 1px solid rgba(36, 33, 30, .14); background: rgba(251, 249, 245, .82); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-radius: 999px; padding: 8px 14px; font-size: 13px;
+  }
+  .chip:hover { background: #fff; }
+  #hint {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 5; pointer-events: none;
+    font-size: 12.5px; color: var(--muted); background: rgba(251, 249, 245, .78); padding: 7px 14px; border-radius: 999px;
+    white-space: nowrap; transition: opacity .4s;
+  }
+  #cross {
+    position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; z-index: 4; pointer-events: none;
+    border-radius: 50%; background: rgba(36, 33, 30, .55); box-shadow: 0 0 0 1.5px rgba(255,255,255,.7);
+    transition: width .2s, height .2s, margin .2s, background .2s; display: none;
+  }
+  body.locked #cross { display: block; }
+  #cross.on { width: 22px; height: 22px; margin: -11px 0 0 -11px; background: transparent; box-shadow: 0 0 0 1.5px rgba(36,33,30,.6), inset 0 0 0 1.5px rgba(255,255,255,.7); }
+  #tip {
+    position: fixed; left: 50%; top: calc(50% + 24px); transform: translateX(-50%); z-index: 4; pointer-events: none;
+    font-size: 12.5px; background: rgba(251, 249, 245, .88); padding: 5px 11px; border-radius: 999px; opacity: 0; transition: opacity .2s; white-space: nowrap;
+  }
+  #tip.on { opacity: 1; }
+
+  /* inspect panel */
+  #panel {
+    position: fixed; right: 22px; bottom: 22px; z-index: 6; width: 300px; padding: 18px 20px 16px;
+    background: rgba(251, 249, 245, .94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 40px rgba(60, 45, 30, .12);
+    transform: translateY(16px); opacity: 0; visibility: hidden; transition: transform .35s ease, opacity .35s ease, visibility .35s;
+  }
+  body.inspecting #panel { transform: none; opacity: 1; visibility: visible; }
+  body.inspecting #hint, body.inspecting #hud-actions { opacity: 0; pointer-events: none; }
+  #p-count { font-size: 11px; letter-spacing: .18em; color: var(--muted); }
+  #p-title { font: 400 26px/1.1 var(--serif); margin: 8px 0 4px; }
+  #p-note { color: var(--muted); margin: 0; }
+  .p-nav { display: flex; gap: 8px; margin-top: 16px; }
+  .p-nav button { flex: 1; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 9px 0; }
+  .p-nav button:hover { border-color: #bdb4a7; }
+  .p-nav .back { flex: 1.6; background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  /* joystick (touch) */
+  #joy {
+    position: fixed; left: 26px; bottom: 30px; width: 116px; height: 116px; border-radius: 50%; z-index: 5; display: none; touch-action: none;
+    background: rgba(251, 249, 245, .42); border: 1px solid rgba(36, 33, 30, .14); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  #joy i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(36, 33, 30, .55); }
+  body.touch.walking #joy { display: block; }
+  body.touch #hint { bottom: auto; top: 64px; }
+
+  @media (max-width: 640px) {
+    #intro h1 { font-size: 42px; }
+    #panel { left: 12px; right: 12px; bottom: 12px; width: auto; padding: 14px 16px 12px; }
+    #p-title { font-size: 22px; }
+    #hud-title { top: 14px; left: 16px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud-title"><span>Gallery</span><b>Selected Works</b></div>
+<div id="hud-actions">
+  <button class="chip" id="tour">Guided tour</button>
+</div>
+<div id="hint"><span class="mouse-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk · mouse to look · click a work to view it</span><span class="touch-only">Drag to look · joystick to walk · tap a work</span></div>
+<div id="cross"></div>
+<div id="tip"></div>
+
+<div id="panel" aria-live="polite">
+  <div id="p-count">01 / 15</div>
+  <div id="p-title">Title</div>
+  <p id="p-note">Note</p>
+  <div class="p-nav">
+    <button id="p-prev" aria-label="Previous work">←</button>
+    <button id="p-back" class="back">Back to walking</button>
+    <button id="p-next" aria-label="Next work">→</button>
+  </div>
+</div>
+
+<div id="joy"><i></i></div>
+
+<div id="intro">
+  <div class="intro-card">
+    <div class="eyebrow">A walk-through exhibition</div>
+    <h1>Selected <em>Works</em></h1>
+    <p>Fifteen drawings and paintings, hung in a quiet room. Walk around, or take the guided tour.</p>
+    <button class="enter" id="enter" disabled>Loading 0%</button>
+    <div class="keys">
+      <span class="mouse-only"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> walk</span>
+      <span class="mouse-only"><kbd>Shift</kbd> stroll faster</span>
+      <span class="mouse-only"><kbd>←</kbd> <kbd>→</kbd> next work</span>
+      <span class="mouse-only"><kbd>Esc</kbd> release mouse</span>
+      <span class="touch-only">Drag to look around · joystick to walk · tap a painting to step up to it</span>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from './vendor/three.module.js';
+
+/* ------------------------------------------------------------------
+   The collection. Titles and notes are placeholders: rename freely.
+   wall: back | left | right | centerFront | centerBack
+   u: position along the wall (metres, + is to the viewer's right)
+   h: hung height of the image in metres (wide pieces use w instead)
+   ------------------------------------------------------------------ */
+const ARTIST = '';            // e.g. 'Your Name': shown on the entrance wall and the labels
+const MEDIUM = 'Digital drawing';
+const ART = [
+  { file: '01-buckle-blue',       title: 'Buckle',            note: 'Study in blue',          wall: 'centerFront', u: -1.9, h: 1.6, frame: 'black' },
+  { file: '02-buckle-pink',       title: 'Buckle',            note: 'Study in blue on pink',  wall: 'centerFront', u:  1.9, h: 1.6, frame: 'black' },
+  { file: '03-reach',             title: 'Reach',             note: 'Magenta pencil',         wall: 'right', u:  5.5, h: 1.5, frame: 'white' },
+  { file: '08-gust',              title: 'Gust',              note: 'Pencil and grey wash',   wall: 'right', u:  1.8, h: 1.45, frame: 'oak' },
+  { file: '11-tea',               title: 'Off the Hook',      note: 'Ink and colour',         wall: 'right', u: -1.8, w: 1.6, frame: 'oak' },
+  { file: '06-space-buns',        title: 'Space Buns',        note: 'Pencil sketch',          wall: 'right', u: -5.5, h: 1.5, frame: 'white' },
+  { file: '13-coral-rider',       title: 'Coral Rider',       note: 'Ink on coral',           wall: 'back',  u:  7,   h: 1.9, frame: 'black' },
+  { file: '12-unplugged',         title: 'Unplugged',         note: 'Ink and colour',         wall: 'back',  u:  0,   w: 2.7, frame: 'white' },
+  { file: '10-in-bloom',          title: 'In Bloom',          note: 'Painted colour',         wall: 'back',  u: -7,   h: 1.9, frame: 'oak' },
+  { file: '04-glance-ink',        title: 'Sideways Glance',   note: 'Black',                  wall: 'centerBack', u: -1.9, h: 1.6, frame: 'black' },
+  { file: '05-glance-pencil',     title: 'Sideways Glance',   note: 'Grey',                   wall: 'centerBack', u:  1.9, h: 1.6, frame: 'black' },
+  { file: '07-over-the-shoulder', title: 'Over the Shoulder', note: 'Pencil and soft colour', wall: 'left',  u:  5.5, h: 1.5, frame: 'white' },
+  { file: '14-rose',              title: 'Rose',              note: 'Pencil and watercolour', wall: 'left',  u:  1.8, h: 1.5, frame: 'oak' },
+  { file: '09-afternoon',         title: 'Afternoon',         note: 'Pencil and watercolour', wall: 'left',  u: -1.8, h: 1.5, frame: 'oak' },
+  { file: '15-blue-hour',         title: 'Blue Hour',         note: 'Flat colour and texture',wall: 'left',  u: -5.5, h: 1.5, frame: 'white' },
+];
+
+/* ---------------- room ---------------- */
+const ROOM = { w: 24, d: 18, h: 5 };            // x: -12..12, z: -9..9
+const CENTER_WALL = { x0: -4.5, x1: 4.5, z0: 0.85, z1: 1.15, h: 3.6 };
+const BENCH = { x0: -1.25, x1: 1.25, z0: -4.3, z1: -3.8 };
+const EYE = 1.62, RADIUS = 0.35, ART_Y = 1.65;
+
+const WALLS = {
+  back:        { p: new THREE.Vector3(0, 0, -ROOM.d / 2),        n: new THREE.Vector3(0, 0, 1) },
+  left:        { p: new THREE.Vector3(-ROOM.w / 2, 0, 0),        n: new THREE.Vector3(1, 0, 0) },
+  right:       { p: new THREE.Vector3(ROOM.w / 2, 0, 0),         n: new THREE.Vector3(-1, 0, 0) },
+  centerFront: { p: new THREE.Vector3(0, 0, CENTER_WALL.z1),     n: new THREE.Vector3(0, 0, 1) },
+  centerBack:  { p: new THREE.Vector3(0, 0, CENTER_WALL.z0),     n: new THREE.Vector3(0, 0, -1) },
+};
+const UP = new THREE.Vector3(0, 1, 0);
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;   // keep the artwork colours true
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#efebe4');
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 100);
+// tall (portrait) screens get a taller vertical FOV so the sides are not cropped away
+function fitFov() {
+  const a = innerWidth / innerHeight;
+  camera.fov = a >= 1 ? 62 : Math.min(84, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(31)) / Math.sqrt(a))));
+  camera.aspect = a; camera.updateProjectionMatrix();
+}
+fitFov();
+
+// three.js uses physical light units: diffuse = albedo * intensity / PI
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cfc1, 2.75));
+const sun = new THREE.DirectionalLight(0xfff4e6, 1.5);
+sun.position.set(-6, 10, 7);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xe8eeff, 0.7);
+fill.position.set(8, 6, -8);
+scene.add(fill);
+
+/* ---------------- procedural textures ---------------- */
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = maxAniso;
+  return t;
+}
+function rand(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+
+const floorTex = canvasTex(1024, 1024, (g, w, h) => {
+  const r = rand(7), rows = 8, rh = h / rows;
+  for (let i = 0; i < rows; i++) {
+    let x = -r() * 600;
+    while (x < w) {
+      const len = 380 + r() * 520;
+      const l = 74 + r() * 6, hue = 31 + r() * 5, sat = 30 + r() * 10;
+      g.fillStyle = `hsl(${hue} ${sat}% ${l}%)`;
+      g.fillRect(x, i * rh, len, rh);
+      g.globalAlpha = 0.09;
+      for (let k = 0; k < 14; k++) {             // grain
+        g.strokeStyle = r() > .5 ? '#7a5a3a' : '#fff6e8';
+        g.lineWidth = 0.6 + r() * 1.4;
+        const y = i * rh + r() * rh;
+        g.beginPath(); g.moveTo(x, y);
+        g.bezierCurveTo(x + len * .3, y + (r() - .5) * 8, x + len * .7, y + (r() - .5) * 8, x + len, y + (r() - .5) * 6);
+        g.stroke();
+      }
+      g.globalAlpha = 0.35; g.fillStyle = '#8a6a4b';
+      g.fillRect(x, i * rh, 1.5, rh);             // plank end
+      g.globalAlpha = 1;
+      x += len;
+    }
+    g.fillStyle = 'rgba(110,80,55,.35)'; g.fillRect(0, i * rh, w, 1.5);
+  }
+});
+floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+floorTex.repeat.set(ROOM.w / 1.5, ROOM.d / 1.5);
+
+const poolTex = canvasTex(256, 256, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.45, 'rgba(255,255,255,.45)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+
+/* ---------------- architecture ---------------- */
+const wallMat = new THREE.MeshStandardMaterial({ color: '#f1ede6', roughness: 0.95 });
+const ceilMat = new THREE.MeshStandardMaterial({ color: '#f6f4f0', roughness: 1 });
+const baseMat = new THREE.MeshStandardMaterial({ color: '#d9d2c7', roughness: 0.8 });
+const darkMat = new THREE.MeshStandardMaterial({ color: '#2a2724', roughness: 0.5, metalness: 0.2 });
+const occluders = [];
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d),
+  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55 }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ceilMat);
+ceil.rotation.x = Math.PI / 2; ceil.position.y = ROOM.h;
+scene.add(ceil);
+
+// skylight panels
+const skyMat = new THREE.MeshBasicMaterial({ color: '#fffdf8' });
+for (const x of [-6, 0, 6]) {
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 11), skyMat);
+  s.rotation.x = Math.PI / 2; s.position.set(x, ROOM.h - 0.005, 0);
+  scene.add(s);
+  const rim = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 11.3), baseMat);
+  rim.rotation.x = Math.PI / 2; rim.position.set(x, ROOM.h - 0.003, 0);
+  scene.add(rim);
+}
+
+function wallPlane(len, n, center) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(len, ROOM.h), wallMat);
+  m.position.copy(center).setY(ROOM.h / 2);
+  m.lookAt(m.position.clone().add(n));
+  scene.add(m); occluders.push(m);
+  const b = new THREE.Mesh(new THREE.BoxGeometry(len, 0.1, 0.02), baseMat);   // skirting
+  b.position.copy(center).setY(0.05).addScaledVector(n, 0.01);
+  b.lookAt(b.position.clone().add(n));
+  scene.add(b);
+}
+wallPlane(ROOM.w, new THREE.Vector3(0, 0, 1),  new THREE.Vector3(0, 0, -ROOM.d / 2));
+wallPlane(ROOM.w, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, ROOM.d / 2));
+wallPlane(ROOM.d, new THREE.Vector3(1, 0, 0),  new THREE.Vector3(-ROOM.w / 2, 0, 0));
+wallPlane(ROOM.d, new THREE.Vector3(-1, 0, 0), new THREE.Vector3(ROOM.w / 2, 0, 0));
+
+// free-standing partition
+{
+  const W = CENTER_WALL.x1 - CENTER_WALL.x0, D = CENTER_WALL.z1 - CENTER_WALL.z0;
+  const cw = new THREE.Mesh(new THREE.BoxGeometry(W, CENTER_WALL.h, D), wallMat);
+  cw.position.set(0, CENTER_WALL.h / 2, (CENTER_WALL.z0 + CENTER_WALL.z1) / 2);
+  scene.add(cw); occluders.push(cw);
+  const sk = new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 0.1, D + 0.02), baseMat);
+  sk.position.set(0, 0.05, cw.position.z); scene.add(sk);
+  // soft contact shadow
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.8, D + 1.0),
+    new THREE.MeshBasicMaterial({ map: poolTex, color: '#6b5540', transparent: true, opacity: 0.22, depthWrite: false }));
+  sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.003, cw.position.z); scene.add(sh);
+}
+
+// bench
+{
+  const top = new THREE.Mesh(new THREE.BoxGeometry(BENCH.x1 - BENCH.x0, 0.07, BENCH.z1 - BENCH.z0),
+    new THREE.MeshStandardMaterial({ color: '#8a6446', roughness: 0.55 }));
+  top.position.set(0, 0.44, (BENCH.z0 + BENCH.z1) / 2); scene.add(top);
+  for (const x of [BENCH.x0 + 0.12, BENCH.x1 - 0.12]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.41, BENCH.z1 - BENCH.z0 - 0.04), darkMat);
+    leg.position.set(x, 0.205, top.position.z); scene.add(leg);
+  }
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.2),
+    new THREE.MeshBasicMaterial({ map: poolTex, color: '#5a4532', transparent: true, opacity: 0.3, depthWrite: false }));
+  sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.003, top.position.z); scene.add(sh);
+}
+
+// entrance wall lettering
+{
+  const tex = canvasTex(2048, 640, (g, w, h) => {
+    g.fillStyle = '#2c2925'; g.textAlign = 'center';
+    g.font = '400 210px "Iowan Old Style", Palatino, Georgia, serif';
+    g.fillText('Selected Works', w / 2, 300);
+    g.fillStyle = '#857d72';
+    g.font = '500 54px ui-sans-serif, system-ui, sans-serif';
+    const sub = (ARTIST ? ARTIST + '   ·   ' : '') + 'DRAWINGS & PAINTINGS';
+    g.letterSpacing = '14px';
+    g.fillText(sub, w / 2, 450);
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  m.position.set(0, 2.7, ROOM.d / 2 - 0.01); m.rotation.y = Math.PI;
+  scene.add(m);
+}
+
+/* ---------------- artworks ---------------- */
+const FRAMES = {
+  black: new THREE.MeshStandardMaterial({ color: '#1f1d1b', roughness: 0.45 }),
+  white: new THREE.MeshStandardMaterial({ color: '#f7f6f2', roughness: 0.6 }),
+  oak:   new THREE.MeshStandardMaterial({ color: '#b48a5e', roughness: 0.6 }),
+};
+const matMat = new THREE.MeshBasicMaterial({ color: '#f6f4ef' });
+const pickables = [];       // meshes that open an artwork
+const pieces = [];          // { center, n, outerW, outerH, ... }
+
+function labelTexture(a) {
+  return canvasTex(560, 300, (g, w, h) => {
+    g.fillStyle = '#fbfaf7'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#24211e'; g.font = 'italic 400 46px "Iowan Old Style", Palatino, Georgia, serif';
+    g.fillText(a.title, 34, 78);
+    g.fillStyle = '#6f685f'; g.font = '400 28px ui-sans-serif, system-ui, sans-serif';
+    let y = 130;
+    if (ARTIST) { g.fillText(ARTIST, 34, y); y += 42; }
+    g.fillText(a.note, 34, y); y += 42;
+    g.fillText(MEDIUM, 34, y);
+  });
+}
+
+function hang(a, tex, i) {
+  const wall = WALLS[a.wall];
+  const n = wall.n.clone();
+  const right = new THREE.Vector3().crossVectors(n.clone().negate(), UP).normalize();
+  const aspect = tex.image.width / tex.image.height;
+  const ih = a.h ?? a.w / aspect, iw = a.w ?? a.h * aspect;
+  const mat = 0.07, fw = 0.035, depth = 0.045;
+  const outerW = iw + 2 * (mat + fw), outerH = ih + 2 * (mat + fw);
+
+  const center = wall.p.clone().addScaledVector(right, a.u).setY(ART_Y);
+  const g = new THREE.Group();
+  g.position.copy(center);
+  g.lookAt(center.clone().add(n));
+  scene.add(g);
+
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(outerW, outerH, depth), FRAMES[a.frame]);
+  frame.position.z = depth / 2;
+  g.add(frame);
+  const matte = new THREE.Mesh(new THREE.PlaneGeometry(iw + 2 * mat, ih + 2 * mat), matMat);
+  matte.position.z = depth + 0.001;
+  g.add(matte);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(iw, ih), new THREE.MeshBasicMaterial({ map: tex }));
+  pic.position.z = depth + 0.002;
+  g.add(pic);
+
+  // light pool washing the wall, and a ceiling spot aimed at the work
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(outerW + 2.2, outerH + 2.6),
+    new THREE.MeshBasicMaterial({ map: poolTex, color: '#fff3df', transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pool.position.set(0, 0.35, 0.004);
+  g.add(pool);
+
+  const lamp = new THREE.Group();
+  lamp.position.copy(center).addScaledVector(n, 1.5).setY(ROOM.h - 0.32);
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.2, 20), darkMat);
+  can.rotation.x = Math.PI / 2;
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.052, 20), new THREE.MeshBasicMaterial({ color: '#fff8e8' }));
+  lens.position.z = 0.101;
+  lamp.add(can, lens);
+  lamp.lookAt(center);
+  scene.add(lamp);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 8), darkMat);
+  stem.position.copy(lamp.position).setY(ROOM.h - 0.15);
+  scene.add(stem);
+
+  // wall label
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.15), new THREE.MeshBasicMaterial({ map: labelTexture(a) }));
+  lab.position.copy(center).addScaledVector(right, outerW / 2 + 0.32).addScaledVector(n, 0.004).setY(1.28);
+  lab.lookAt(lab.position.clone().add(n));
+  scene.add(lab);
+
+  for (const m of [frame, matte, pic]) { m.userData.art = i; pickables.push(m); }
+  pieces[i] = { center, n, outerW, outerH, right };
+}
+
+// ceiling tracks for the lamps
+function track(len, at, alongX) {
+  const t = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.04, 0.03, alongX ? 0.04 : len), darkMat);
+  t.position.copy(at).setY(ROOM.h - 0.015);
+  scene.add(t);
+}
+track(ROOM.w - 1, new THREE.Vector3(0, 0, -ROOM.d / 2 + 1.5), true);
+track(ROOM.d - 1, new THREE.Vector3(-ROOM.w / 2 + 1.5, 0, 0), false);
+track(ROOM.d - 1, new THREE.Vector3(ROOM.w / 2 - 1.5, 0, 0), false);
+track(9, new THREE.Vector3(0, 0, CENTER_WALL.z1 + 1.5), true);
+track(9, new THREE.Vector3(0, 0, CENTER_WALL.z0 - 1.5), true);
+
+/* ---------------- loading ---------------- */
+const enterBtn = document.getElementById('enter');
+const manager = new THREE.LoadingManager();
+manager.onProgress = (_u, done, total) => { enterBtn.textContent = `Loading ${Math.round(done / total * 100)}%`; };
+const loader = new THREE.TextureLoader(manager);
+await Promise.all(ART.map((a, i) => loader.loadAsync(`art/${a.file}.jpg`).then(t => hang(a, t, i))));
+enterBtn.disabled = false;
+enterBtn.textContent = 'Enter the gallery';
+
+/* ---------------- player ---------------- */
+const isTouch = matchMedia('(pointer: coarse)').matches;
+if (isTouch) document.body.classList.add('touch');
+document.body.classList.add('walking');
+
+const player = { pos: new THREE.Vector3(0, EYE, innerWidth < innerHeight ? 8.5 : 7.4), yaw: 0, pitch: -0.02, vel: new THREE.Vector3(), bob: 0 };
+let mode = 'walk';          // walk | glide | inspect
+let current = -1;
+let glide = null;
+const keys = new Set();
+const joy = { x: 0, y: 0 };
+
+function applyCamera() {
+  camera.position.copy(player.pos);
+  camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+}
+applyCamera();
+
+function collide(p) {
+  const r = RADIUS;
+  p.x = THREE.MathUtils.clamp(p.x, -ROOM.w / 2 + r, ROOM.w / 2 - r);
+  p.z = THREE.MathUtils.clamp(p.z, -ROOM.d / 2 + r, ROOM.d / 2 - r);
+  for (const b of [CENTER_WALL, BENCH]) {
+    const x0 = b.x0 - r, x1 = b.x1 + r, z0 = b.z0 - r, z1 = b.z1 + r;
+    if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1) {
+      const push = [[p.x - x0, 'x', x0], [x1 - p.x, 'x', x1], [p.z - z0, 'z', z0], [z1 - p.z, 'z', z1]].sort((a, b) => a[0] - b[0])[0];
+      p[push[1]] = push[2];
+    }
+  }
+}
+
+/* ---------------- glide / inspect ---------------- */
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+function angleTo(from, to) { let d = (to - from) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return from + d; }
+
+function glideTo(pos, yaw, pitch, dur, done, toShift = { x: 0, y: 0 }) {
+  glide = { t: 0, dur, from: { pos: player.pos.clone(), yaw: player.yaw, pitch: player.pitch, shift: { ...shift } },
+            to: { pos, yaw: angleTo(player.yaw, yaw), pitch, shift: toShift }, done };
+  mode = 'glide';
+}
+
+// Frame the work in the screen area the label panel leaves free. The projection
+// is shifted (setViewOffset) rather than the camera tilted, so frames stay square.
+const panelEl = document.getElementById('panel');
+const shift = { x: 0, y: 0 };
+function freeArea() {
+  const narrow = innerWidth <= 640;
+  const r = panelEl.getBoundingClientRect();
+  const px = narrow ? 0 : innerWidth - r.left;               // panel strip on the right
+  const py = narrow ? innerHeight - r.top : 0;               // panel strip at the bottom
+  return { narrow, px, py, top: narrow ? 70 : 0 };
+}
+function viewPoint(i) {
+  const p = pieces[i];
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), aspect = camera.aspect;
+  const f = freeArea();
+  const fracW = (innerWidth - f.px) / innerWidth, fracH = (innerHeight - f.py - f.top) / innerHeight;
+  const margin = f.narrow ? 1.12 : 1.22;
+  const d = Math.max(p.outerH / 2 * margin / (tanV * fracH), p.outerW / 2 * margin / (tanV * aspect * fracW), 0.9);
+  return { pos: p.center.clone().addScaledVector(p.n, d), yaw: Math.atan2(p.n.x, p.n.z), pitch: 0,
+           shift: { x: f.px / 2, y: (f.py - f.top) / 2 } };
+}
+function applyShift() {
+  if (Math.abs(shift.x) < 0.5 && Math.abs(shift.y) < 0.5) camera.clearViewOffset();
+  else camera.setViewOffset(innerWidth, innerHeight, shift.x, shift.y, innerWidth, innerHeight);
+}
+
+const panel = { count: document.getElementById('p-count'), title: document.getElementById('p-title'), note: document.getElementById('p-note') };
+function inspect(i) {
+  i = (i + ART.length) % ART.length;
+  current = i;
+  if (document.pointerLockElement) document.exitPointerLock();
+  const a = ART[i];
+  panel.count.textContent = `${String(i + 1).padStart(2, '0')} / ${ART.length}`;
+  panel.title.textContent = a.title;
+  panel.note.textContent = [a.note, MEDIUM].join(' · ');
+  document.body.classList.add('inspecting');
+  document.body.classList.remove('walking');
+  setTip(-1);
+  const v = viewPoint(i);
+  const far = player.pos.distanceTo(v.pos);
+  glideTo(v.pos, v.yaw, v.pitch, THREE.MathUtils.clamp(far * 0.22, 0.7, 2.2), () => { mode = 'inspect'; }, v.shift);
+}
+
+function leaveInspect(lock) {
+  if (current < 0) return;
+  const p = pieces[current];
+  const back = p.center.clone().addScaledVector(p.n, Math.max(2.4, p.outerW * 1.1)).setY(EYE);
+  collide(back);
+  document.body.classList.remove('inspecting');
+  document.body.classList.add('walking');
+  glideTo(back, Math.atan2(p.n.x, p.n.z), 0, 0.8, () => { mode = 'walk'; current = -1; });
+  if (lock && !isTouch) canvas.requestPointerLock?.();
+}
+
+document.getElementById('p-prev').onclick = () => inspect(current - 1);
+document.getElementById('p-next').onclick = () => inspect(current + 1);
+document.getElementById('p-back').onclick = () => leaveInspect(true);
+document.getElementById('tour').onclick = () => inspect(0);
+
+/* ---------------- intro ---------------- */
+enterBtn.onclick = () => {
+  document.getElementById('intro').classList.add('hidden');
+  if (!isTouch) canvas.requestPointerLock?.();
+  setTimeout(() => document.getElementById('hint').style.opacity = 0, 9000);
+};
+
+/* ---------------- input ---------------- */
+document.addEventListener('pointerlockchange', () => {
+  document.body.classList.toggle('locked', document.pointerLockElement === canvas);
+});
+
+addEventListener('keydown', e => {
+  if (document.getElementById('intro').classList.contains('hidden') === false) return;
+  const k = e.key.toLowerCase();
+  if (mode === 'inspect' || mode === 'glide' && current >= 0) {
+    if (k === 'arrowright' || k === 'd') inspect(current + 1);
+    else if (k === 'arrowleft' || k === 'a') inspect(current - 1);
+    else if (k === 'escape' || k === 's' || k === 'arrowdown' || k === ' ') leaveInspect(k !== 'escape');
+    e.preventDefault();
+    return;
+  }
+  keys.add(k);
+  if (k.startsWith('arrow') || k === ' ') e.preventDefault();
+});
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+
+const SENS = 0.0022;
+function look(dx, dy, s = SENS) {
+  player.yaw -= dx * s;
+  player.pitch = THREE.MathUtils.clamp(player.pitch - dy * s, -1.15, 1.15);
+}
+
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+function pick(x, y) {
+  ndc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  raycaster.far = 14;
+  const hit = raycaster.intersectObjects([...pickables, ...occluders], false)[0];
+  return hit && hit.object.userData.art !== undefined ? hit.object.userData.art : -1;
+}
+
+const tipEl = document.getElementById('tip'), crossEl = document.getElementById('cross');
+let tipFor = -2;
+function setTip(i) {
+  if (i === tipFor) return;
+  tipFor = i;
+  crossEl.classList.toggle('on', i >= 0);
+  tipEl.classList.toggle('on', i >= 0 && document.pointerLockElement === canvas);
+  canvas.classList.toggle('over-art', i >= 0 && !document.pointerLockElement);
+  if (i >= 0) tipEl.textContent = `Click to view · ${ART[i].title}`;
+}
+
+const drags = new Map();
+let mouse = null;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  drags.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() });
+  if (!document.pointerLockElement) canvas.classList.add('dragging');
+});
+canvas.addEventListener('pointermove', e => {
+  if (document.pointerLockElement === canvas) {
+    if (mode === 'walk') look(e.movementX, e.movementY);
+    return;
+  }
+  if (e.pointerType === 'mouse') mouse = { x: e.clientX, y: e.clientY };
+  const d = drags.get(e.pointerId);
+  if (!d || mode !== 'walk') return;
+  look(-(e.clientX - d.x), -(e.clientY - d.y), isTouch ? 0.0042 : 0.0032);   // drag the world
+  d.x = e.clientX; d.y = e.clientY;
+});
+function endDrag(e) {
+  const d = drags.get(e.pointerId);
+  drags.delete(e.pointerId);
+  if (!drags.size) canvas.classList.remove('dragging');
+  if (!d || e.type === 'pointercancel') return;
+  const moved = Math.hypot(e.clientX - d.sx, e.clientY - d.sy), quick = performance.now() - d.t < 450;
+  if (moved > 7 || !quick) return;
+  // a click / tap
+  if (mode === 'inspect') return;
+  const locked = document.pointerLockElement === canvas;
+  const i = locked ? pick(innerWidth / 2, innerHeight / 2) : pick(e.clientX, e.clientY);
+  if (i >= 0) inspect(i);
+  else if (!locked && !isTouch && mode === 'walk') canvas.requestPointerLock?.();
+}
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerleave', () => { mouse = null; });
+
+// joystick
+{
+  const el = document.getElementById('joy'), knob = el.firstElementChild;
+  let id = null;
+  const set = (e) => {
+    const r = el.getBoundingClientRect(), R = r.width / 2;
+    let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+    const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+    joy.x = x; joy.y = y;
+    knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
+  };
+  el.addEventListener('pointerdown', e => { id = e.pointerId; el.setPointerCapture(id); set(e); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
+  const up = e => { if (e.pointerId !== id) return; id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+
+addEventListener('resize', () => {
+  fitFov();
+  renderer.setSize(innerWidth, innerHeight);
+  if (mode === 'inspect' && current >= 0) {          // re-frame for the new size
+    const v = viewPoint(current);
+    player.pos.copy(v.pos); Object.assign(shift, v.shift);
+  }
+  applyShift();
+});
+
+/* ---------------- loop ---------------- */
+const timer = new THREE.Timer();
+const fwd = new THREE.Vector3(), rgt = new THREE.Vector3(), wish = new THREE.Vector3();
+renderer.setAnimationLoop((t) => {
+  timer.update(t);
+  const dt = Math.min(timer.getDelta(), 0.05);
+
+  if (mode === 'glide') {
+    glide.t += dt / glide.dur;
+    const k = ease(Math.min(glide.t, 1));
+    player.pos.lerpVectors(glide.from.pos, glide.to.pos, k);
+    player.yaw = THREE.MathUtils.lerp(glide.from.yaw, glide.to.yaw, k);
+    player.pitch = THREE.MathUtils.lerp(glide.from.pitch, glide.to.pitch, k);
+    shift.x = THREE.MathUtils.lerp(glide.from.shift.x, glide.to.shift.x, k);
+    shift.y = THREE.MathUtils.lerp(glide.from.shift.y, glide.to.shift.y, k);
+    applyShift();
+    if (glide.t >= 1) { const d = glide.done; glide = null; d && d(); }
+  } else if (mode === 'walk') {
+    fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    rgt.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+    wish.set(0, 0, 0);
+    if (keys.has('w') || keys.has('arrowup')) wish.add(fwd);
+    if (keys.has('s') || keys.has('arrowdown')) wish.sub(fwd);
+    if (keys.has('d')) wish.add(rgt);
+    if (keys.has('a')) wish.sub(rgt);
+    if (keys.has('arrowleft')) player.yaw += 1.8 * dt;
+    if (keys.has('arrowright')) player.yaw -= 1.8 * dt;
+    wish.addScaledVector(fwd, -joy.y).addScaledVector(rgt, joy.x);
+    const len = wish.length();
+    if (len > 1) wish.divideScalar(len);
+    const speed = keys.has('shift') ? 4.6 : 2.4;
+    player.vel.lerp(wish.multiplyScalar(speed), 1 - Math.exp(-dt * 9));
+    player.pos.addScaledVector(player.vel, dt);
+    collide(player.pos);
+    const v = player.vel.length();
+    player.bob += v * dt * 2.4;
+    player.pos.y = EYE + Math.sin(player.bob * 2) * 0.018 * Math.min(v / 2.4, 1);
+
+    // what are we looking at?
+    const locked = document.pointerLockElement === canvas;
+    if (locked) setTip(pick(innerWidth / 2, innerHeight / 2));
+    else if (mouse && !drags.size) setTip(pick(mouse.x, mouse.y));
+    else setTip(-1);
+  }
+
+  applyCamera();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
