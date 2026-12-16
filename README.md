@@ -5,6 +5,7 @@ Static experiments, no build step.
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 - `room-visuals/` — Room Visuals: listens through the mic and drives visuals from BPM, key, genre, rhythm and melodic phrasing.
+- `card-gallery/` — Pressed cards: an open canvas of watercolour-paper cards with debossed names and dates.
 
 ## Run locally
 
