@@ -8,20 +8,20 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#07090a;color:#fff;font:14px/1.3 ui-sans-serif,system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.bar{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100vw - 20px);padding:8px;border-radius:22px;background:rgba(18,18,22,.6);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.14)}
-button,label.btn{appearance:none;border:0;border-radius:14px;padding:10px 14px;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-weight:600;cursor:pointer}
-button:active,label.btn:active{background:rgba(255,255,255,.28)}
-.sl{display:flex;align-items:center;gap:6px;padding:0 6px;font-size:12px;opacity:.9}
-input[type=range]{width:80px;accent-color:#fff}
+.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+.ui button,.ui label.b{background:none;border:0;border-bottom:1px solid transparent;padding:11px 1px 5px;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-shadow:inherit;cursor:pointer;opacity:.85}
+.ui button:active,.ui label.b:active{opacity:1;border-bottom-color:currentColor}
+.ui .sl{display:flex;align-items:center;gap:8px;opacity:.85}
+input[type=range]{width:74px;height:20px;accent-color:currentColor}
 input[type=file]{display:none}
-.hint{position:fixed;top:calc(16px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:8px 14px;border-radius:14px;background:rgba(18,18,22,.55);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:13px;white-space:nowrap;transition:opacity .8s;pointer-events:none}
+.hint{position:fixed;top:calc(16px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;text-shadow:0 1px 6px rgba(0,0,0,.7);opacity:.8;transition:opacity .8s;pointer-events:none}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="hint" id="hint">Drag to stir the wind · pinch or Zoom to see the characters</div>
-<div class="bar">
-  <label class="btn">Photo / video<input id="file" type="file" accept="image/*,video/*"></label>
+<div class="hint" id="hint">Drag to stir the wind. Zoom in to read it</div>
+<div class="ui">
+  <label class="b">Photo or video<input id="file" type="file" accept="image/*,video/*"></label>
   <button id="sample">Sample</button>
   <span class="sl">Zoom<input id="zoom" type="range" min="0" max="1" step="0.001" value="0"></span>
   <span class="sl">Wind<input id="wind" type="range" min="0" max="2" step="0.01" value="1"></span>
@@ -74,7 +74,7 @@ void main(){
   float ink=texture(uAtlas,gu).r;
   float gv=smoothstep(5.,13.,uScale);
   float a=max(body*mix(1.,.34,gv),ink*gv);
-  vec3 col=mix(vCol*(.5+.6*vUV.y),vCol*1.45+.08,ink*gv);
+  vec3 col=mix(vCol*(.74+.4*vUV.y),vCol*1.45+.08,ink*gv);
   o=vec4(col*a,a);
 }`));
 gl.linkProgram(P);if(!gl.getProgramParameter(P,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(P));
@@ -115,7 +115,7 @@ function refresh(){
   let r=0,g=0,b=0;
   for(let i=0;i<count;i++){const R=d[i*4],G=d[i*4+1],B=d[i*4+2];const l=(R*.299+G*.587+B*.114)/255;lum[i]=l;
     col[i*4]=R;col[i*4+1]=G;col[i*4+2]=B;col[i*4+3]=l*255;r+=R;g+=G;b+=B;}
-  bg=[r/count/255*.16,g/count/255*.16,b/count/255*.16];
+  bg=[r/count/255*.3,g/count/255*.3,b/count/255*.3];
   for(let y=0,i=0;y<rows;y++)for(let x=0;x<cols;x++,i++){
     const xm=x>0?x-1:x,xp=x<cols-1?x+1:x,ym=y>0?y-1:y,yp=y<rows-1?y+1:y;
     const gx=lum[y*cols+xp]-lum[y*cols+xm],gy=lum[yp*cols+x]-lum[ym*cols+x];
@@ -127,18 +127,8 @@ function refresh(){
   gl.bindBuffer(gl.ARRAY_BUFFER,bCol);gl.bufferData(gl.ARRAY_BUFFER,col,gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER,bDir);gl.bufferData(gl.ARRAY_BUFFER,dir,gl.DYNAMIC_DRAW);
 }
-function sample(){
-  const c=document.createElement('canvas');c.width=720;c.height=1100;const x=c.getContext('2d');
-  let g=x.createLinearGradient(0,0,0,1100);[[0,'#1d2a66'],[.3,'#6a4f9c'],[.5,'#e8849a'],[.62,'#ffb86a'],[.66,'#ffe2a0'],[.67,'#2b4a3a'],[1,'#143222']].forEach(s=>g.addColorStop(s[0],s[1]));
-  x.fillStyle=g;x.fillRect(0,0,720,1100);
-  g=x.createRadialGradient(430,700,0,430,700,330);g.addColorStop(0,'rgba(255,250,215,1)');g.addColorStop(.14,'rgba(255,214,130,.95)');g.addColorStop(1,'rgba(255,160,100,0)');x.fillStyle=g;x.fillRect(0,300,720,440);
-  let seed=11;const rn=()=>(seed=(seed*16807)%2147483647)/2147483647;
-  const cloud=(cx,cy,w,h,a,b)=>{for(let i=0;i<40;i++){const t=rn()*6.28,r=Math.sqrt(rn()),px=cx+Math.cos(t)*r*w,py=cy+Math.sin(t)*r*h*.4,rr=h*(.3+rn()*.5);const q=x.createRadialGradient(px,py-rr*.2,0,px,py,rr);q.addColorStop(0,a);q.addColorStop(1,b);x.fillStyle=q;x.beginPath();x.arc(px,py,rr,0,7);x.fill();}};
-  cloud(220,210,220,110,'rgba(255,205,215,.55)','rgba(255,180,200,0)');cloud(520,360,240,90,'rgba(255,190,150,.55)','rgba(255,160,140,0)');cloud(140,470,180,60,'rgba(150,110,180,.6)','rgba(130,90,170,0)');cloud(600,130,150,60,'rgba(235,210,245,.45)','rgba(220,190,235,0)');
-  for(let i=0;i<260;i++){const px=rn()*720,py=740+rn()*360,l=30+rn()*90;x.strokeStyle=`rgba(${90+rn()*120|0},${150+rn()*90|0},${70+rn()*60|0},.5)`;x.lineWidth=3+rn()*6;x.beginPath();x.moveTo(px,py);x.quadraticCurveTo(px+l*.2,py-l*.6,px+l*.7,py-l);x.stroke();}
-  g=x.createRadialGradient(430,740,0,430,740,460);g.addColorStop(0,'rgba(255,200,110,.5)');g.addColorStop(1,'rgba(255,200,110,0)');x.fillStyle=g;x.fillRect(0,735,720,365);
-  vid.pause();isVideo=false;src=c;layout();
-}
+// Built-in sample: Claude Monet, The Japanese Footbridge (1899), National Gallery of Art, public domain.
+function sample(){const im=new Image();im.onload=()=>{vid.pause();isVideo=false;src=im;layout();};im.src='../room-visuals/moods/nga-footbridge.webp';}
 document.getElementById('sample').onclick=sample;
 det.oninput=()=>{if(src)layout();};
 document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const url=URL.createObjectURL(f);

@@ -6,24 +6,24 @@
 <title>Jelly Paint</title>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:#f4f2ec;color:#3a372f;font:14px/1.3 ui-sans-serif,system-ui,-apple-system,sans-serif;overflow:hidden;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:#e9e4da;color:#3b362d;overflow:hidden;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.bar{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100vw - 20px);padding:8px;border-radius:22px;background:rgba(255,255,255,.7);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(0,0,0,.08)}
-button,label.btn{appearance:none;border:0;border-radius:14px;padding:10px 14px;background:rgba(0,0,0,.07);color:inherit;font:inherit;font-weight:600;cursor:pointer}
-button:active,label.btn:active{background:rgba(0,0,0,.16)}
-.sl{display:flex;align-items:center;gap:6px;padding:0 6px;font-size:12px}
-input[type=range]{width:86px;accent-color:#3a372f}
+.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase}
+.ui button,.ui label.b{background:none;border:0;border-bottom:1px solid transparent;padding:11px 1px 5px;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;opacity:.75}
+.ui button:active,.ui label.b:active{opacity:1;border-bottom-color:currentColor}
+.ui .sl{display:flex;align-items:center;gap:8px;opacity:.75}
+input[type=range]{width:80px;height:20px;accent-color:currentColor}
 input[type=file]{display:none}
-.hint{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:8px 14px;border-radius:14px;background:rgba(255,255,255,.75);font-size:13px;white-space:nowrap;transition:opacity .8s;pointer-events:none}
+.hint{position:fixed;top:calc(16px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:11px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;opacity:.6;transition:opacity .8s;pointer-events:none}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="hint" id="hint">Drag the painting and let go · tilt to lean it</div>
-<div class="bar">
-  <label class="btn">Photo<input id="file" type="file" accept="image/*"></label>
+<div class="hint" id="hint">Pull the painting and let go</div>
+<div class="ui">
+  <label class="b">Photo<input id="file" type="file" accept="image/*"></label>
   <button id="sample">Sample</button>
-  <span class="sl">Brush<input id="brush" type="range" min="0.3" max="2" step="0.01" value="1"></span>
+  <span class="sl">Brush<input id="brush" type="range" min="0.6" max="1.8" step="0.01" value="1"></span>
   <button id="save">Save</button>
 </div>
 <script>
@@ -31,107 +31,148 @@ const cv=document.getElementById('c'),hint=document.getElementById('hint');
 const gl=cv.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:true});
 if(!gl){hint.textContent='This needs WebGL2';throw 0;}
 function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
-const P=gl.createProgram();
-gl.attachShader(P,sh(gl.VERTEX_SHADER,`#version 300 es
-void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}`));
-gl.attachShader(P,sh(gl.FRAGMENT_SHADER,`#version 300 es
+function prog(fs,names){const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,`#version 300 es
+void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}`));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));const u={};for(const n of names)u[n]=gl.getUniformLocation(p,n);return{p,u};}
+const NOISE=`float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+vec2 h2(vec2 p){return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+1.),f.x),f.y);}`;
+
+// Pass 1, run once per photo: lay the picture down as three coats of opaque strokes.
+// Each stroke is one flat mixed colour, follows the form, and has a dragged, bristled end.
+const paintP=prog(`#version 300 es
 precision highp float;
-uniform sampler2D uTex;uniform vec2 uGrab,uOff,uTilt;uniform vec4 uFrame;uniform float uTime,uBrush,uDpr,uSquash;
+uniform sampler2D uTex,uDir;uniform vec2 uSize;uniform float uA,uBrush;
 out vec4 o;
-float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
-float L(vec2 uv,float l){return dot(textureLod(uTex,uv,l).rgb,vec3(.3,.59,.11));}
+${NOISE}
+vec4 coat(vec2 uv,float cells,float len,float wid,float seed,float lod,float need){
+  vec2 P=uv*vec2(uA,1.)*cells,ic=floor(P);
+  float best=-1.;vec4 res=vec4(0.);
+  for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){
+    vec2 c=ic+vec2(float(i),float(j));
+    vec2 ctr=c+h2(c+seed);
+    vec2 cuv=ctr/cells/vec2(uA,1.);
+    if(cuv.x<.012||cuv.y<.012||cuv.x>.988||cuv.y>.988)continue;
+    vec3 dd=texture(uDir,cuv).rgb;
+    if(dd.z<need)continue;
+    float k=h1(c+seed+7.);
+    float ga=vn(cuv*vec2(uA,1.)*2.6+seed)*4.+k*.5;
+    vec2 t=normalize(mix(vec2(cos(ga),sin(ga)),dd.xy*2.-1.,smoothstep(.06,.3,dd.z)));
+    vec2 d=P-ctr;float a=dot(d,t),b=dot(d,vec2(-t.y,t.x));
+    float w=wid*(.7+.6*h1(c+seed+3.)),l=len*(.65+.7*k);
+    float br=vn(vec2(b/w*5.+k*40.,k*17.));          // one value per bristle
+    float lead=l*(.55+.55*br),tail=l*(.85+.2*br);    // ragged where the brush lifts
+    float side=w*(1.-.12*vn(vec2(a*2.+k*9.,k*5.)));
+    if(abs(b)<side&&a<lead&&a>-tail){
+      float pr=h1(c+seed+11.);
+      if(pr>best){best=pr;
+        vec3 col=textureLod(uTex,cuv,lod).rgb;
+        float sl=dot(col,vec3(.333));col=mix(vec3(sl),col,1.12);col*=.97+.1*k;
+        col+=(br-.5)*.05+(1.-smoothstep(-tail,-tail*.3,a))*.02;
+        float load=smoothstep(lead,lead*.2,a);          // paint thins toward the end
+        float ridge=pow(abs(b)/side,3.)*.6+(.5-br)*.25;
+        res=vec4(col,clamp(.55+.3*load+ridge*.25,0.,1.));}
+    }
+  }
+  return vec4(res.rgb,best<0.?0.:res.a);
+}
+void main(){
+  vec2 uv=gl_FragCoord.xy/uSize;
+  float n=1./uBrush;
+  vec4 acc=vec4(0.);
+  vec4 c0=coat(uv,11.*n,1.35,.62,1.,4.6,0.);
+  vec4 c1=coat(uv,23.*n,1.25,.5,31.,3.3,.035);
+  vec4 c2=coat(uv,48.*n,1.15,.42,77.,1.9,.16);
+  vec4 c3=coat(uv,92.*n,1.1,.4,113.,1.,.34);
+  acc=c0;if(c1.a>0.)acc=c1;if(c2.a>0.)acc=c2;if(c3.a>0.)acc=c3;
+  o=acc;
+}`,['uTex','uDir','uSize','uA','uBrush']);
+
+// Pass 2, every frame: the painted sheet on paper, pulled about like something soft.
+const showP=prog(`#version 300 es
+precision highp float;
+uniform sampler2D uPaint;uniform vec2 uGrab,uOff,uPx;uniform vec4 uFrame;uniform float uDpr,uSquash;
+out vec4 o;
+${NOISE}
 void main(){
   vec2 fc=gl_FragCoord.xy,sz=uFrame.zw-uFrame.xy,fp=fc/uDpr;
   vec2 q=(fc-uFrame.xy)/sz;
-  vec3 paper=vec3(.957,.949,.925)-(vn(fp*.9)-.5)*.018;
-  vec2 dq=min(q,1.-q)*sz/uDpr;
-  float rough=(vn(fp*.045)-.5)*16.+(vn(fp*.2)-.5)*6.;
-  float mask=smoothstep(0.,1.5,min(dq.x,dq.y)+rough-9.);
-
-  // soft body: the grabbed area drags and springs back, the whole sheet squashes a little
+  float tooth=vn(fp*1.6)*.6+vn(fp*4.1)*.4;
+  vec3 paper=vec3(.925,.905,.865)*(.965+.07*tooth);
+  // sheet edge and a soft shadow on the desk
+  vec2 e=min(q,1.-q)*sz/uDpr;float ins=min(e.x,e.y);
   vec2 uv=q;vec2 d=uv-uGrab;
   uv-=uOff*exp(-dot(d,d)/.1);
   uv=(uv-.5)*(1.+uSquash*vec2(1.,-1.))+.5;
-  uv+=uTilt*.035*(L(uv,6.)-.5);
+  vec2 m=(uv-.5)*1.09+.5;                    // unpainted margin around the picture
+  vec4 pt=texture(uPaint,m);
+  float inb=step(0.,m.x)*step(m.x,1.)*step(0.,m.y)*step(m.y,1.);
+  float cov=step(.01,pt.a)*inb;
+  // raking light across the paint film
+  float hx=texture(uPaint,m+vec2(uPx.x,0.)).a-texture(uPaint,m-vec2(uPx.x,0.)).a;
+  float hy=texture(uPaint,m+vec2(0.,uPx.y)).a-texture(uPaint,m-vec2(0.,uPx.y)).a;
+  vec3 c=pt.rgb*(1.+clamp((hy-hx)*.55,-.12,.12));
+  c*=.965+.06*tooth;                          // paper tooth shows through gouache
+  vec3 col=mix(paper,c,cov);
+  col+=(h1(fc+3.)-.5)*.012;
+  o=vec4(col,1.);
+}`,['uPaint','uGrab','uOff','uPx','uFrame','uDpr','uSquash']);
 
-  // fixed dither noise breaks every edge into paint speckle
-  vec2 n=vec2(h(fc),h(fc+17.3))-.5;
-  vec2 b=vec2(vn(fp*.11),vn(fp*.11+31.))-.5;
-  vec2 su=uv+(n*.016+b*.014)*uBrush;
-
-  // strokes follow the colour gradient
-  float e=.012;
-  vec2 g=vec2(L(su+vec2(e,0.),3.5)-L(su-vec2(e,0.),3.5),L(su+vec2(0.,e),3.5)-L(su-vec2(0.,e),3.5));
-  vec2 t=length(g)>.003?normalize(vec2(-g.y,g.x)):vec2(.8,.6);
-  vec3 c=vec3(0.);float ws=0.;
-  for(int i=-5;i<=5;i++){float w=1.-abs(float(i))/6.;c+=w*textureLod(uTex,su+t*float(i)*.007*uBrush,1.6+uBrush*.6).rgb;ws+=w;}
-  c/=ws;
-  float l=dot(c,vec3(.3,.59,.11));
-  c=mix(vec3(l),c,1.4);c=clamp(c*.8+.15,0.,1.);
-  float bristle=vn(vec2(dot(fp,vec2(-t.y,t.x))*.55,dot(fp,t)*.045))-.5;
-  c+=bristle*.045;
-  c+=(h(fc+3.)-.5)*.035;
-
-  // sparkles
-  float sp=0.;
-  for(int i=0;i<12;i++){
-    float fi=float(i);vec2 pos=vec2(h(vec2(fi,1.3)),h(vec2(fi,7.7)))*.86+.07;
-    vec2 dd=(q-pos)*sz/uDpr;float s=5.+7.*h(vec2(fi,3.1));
-    float tw=pow(max(0.,sin(uTime*(.9+h(vec2(fi,5.)))+fi*2.4)),5.);
-    float star=max(0.,1.-abs(dd.x)*abs(dd.y)/(s*.35))*smoothstep(s,0.,length(dd));
-    sp+=star*tw;
-  }
-  c+=sp;
-  o=vec4(mix(paper,c,mask),1.);
-}`));
-gl.linkProgram(P);if(!gl.getProgramParameter(P,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(P));
-gl.useProgram(P);
-const U={};for(const n of['uTex','uGrab','uOff','uTilt','uFrame','uTime','uBrush','uDpr','uSquash'])U[n]=gl.getUniformLocation(P,n);
-
-const tex=gl.createTexture();let imgA=1;
+const tex=gl.createTexture(),dirTex=gl.createTexture(),paintTex=gl.createTexture(),fbo=gl.createFramebuffer();
+let imgA=1,ready=false,dirty=true,PW=1,PH=1;
 function setImage(src){
   const k=Math.min(1,1024/Math.max(src.width,src.height));
   const c=document.createElement('canvas');c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);
   c.getContext('2d').drawImage(src,0,0,c.width,c.height);imgA=c.width/c.height;
-  gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  // direction field: strokes run along edges, measured on a small smoothed copy
+  const w=128,h=Math.max(8,Math.round(w/imgA)),s=document.createElement('canvas');s.width=w;s.height=h;
+  const x=s.getContext('2d');x.drawImage(c,0,0,w,h);const px=x.getImageData(0,0,w,h).data;
+  let L=new Float32Array(w*h);for(let i=0;i<w*h;i++)L[i]=(px[i*4]*.3+px[i*4+1]*.59+px[i*4+2]*.11)/255;
+  const at=(a,X,Y)=>a[Math.min(h-1,Math.max(0,Y))*w+Math.min(w-1,Math.max(0,X))];
+  let ax=new Float32Array(w*h),ay=new Float32Array(w*h),st=new Float32Array(w*h);
+  for(let Y=0;Y<h;Y++)for(let X=0;X<w;X++){const gx=at(L,X+1,Y)-at(L,X-1,Y),gy=at(L,X,Y+1)-at(L,X,Y-1);
+    const tx=-gy,ty=gx,m=Math.hypot(tx,ty),an=Math.atan2(ty,tx)*2;ax[Y*w+X]=Math.cos(an)*m;ay[Y*w+X]=Math.sin(an)*m;st[Y*w+X]=m;}
+  for(let pass=0;pass<3;pass++){const bx=new Float32Array(w*h),by=new Float32Array(w*h),bs=new Float32Array(w*h);
+    for(let Y=0;Y<h;Y++)for(let X=0;X<w;X++){let sx=0,sy=0,ss=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){sx+=at(ax,X+i,Y+j);sy+=at(ay,X+i,Y+j);ss+=at(st,X+i,Y+j);}
+      bx[Y*w+X]=sx/9;by[Y*w+X]=sy/9;bs[Y*w+X]=ss/9;}ax=bx;ay=by;st=bs;}
+  const out=new Uint8Array(w*h*4);
+  for(let Y=0;Y<h;Y++)for(let X=0;X<w;X++){const i=Y*w+X,an=Math.atan2(ay[i],ax[i])/2,o=((h-1-Y)*w+X)*4;
+    out[o]=(Math.cos(an)*.5+.5)*255;out[o+1]=(-Math.sin(an)*.5+.5)*255;out[o+2]=Math.min(1,st[i]*5)*255;out[o+3]=255;}
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  gl.bindTexture(gl.TEXTURE_2D,dirTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,out);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  ready=true;dirty=true;
 }
-function sample(){ // a jelly cup with fruit
-  const c=document.createElement('canvas');c.width=c.height=900;const x=c.getContext('2d');
-  let g=x.createLinearGradient(0,0,900,900);[[0,'#b9d68a'],[.35,'#4fc7a7'],[.75,'#3fbfae'],[1,'#8ed0a0']].forEach(s=>g.addColorStop(s[0],s[1]));x.fillStyle=g;x.fillRect(0,0,900,900);
-  x.fillStyle='rgba(30,120,130,.35)';x.beginPath();x.ellipse(560,640,230,70,-.2,0,7);x.fill();
-  x.save();x.beginPath();x.moveTo(300,300);x.lineTo(610,300);x.lineTo(570,680);x.quadraticCurveTo(455,715,340,680);x.closePath();x.clip();
-  x.fillStyle='#bfe08a';x.fillRect(250,250,420,480);
-  const blob=(cx,cy,rx,ry,r,col)=>{x.fillStyle=col;x.beginPath();x.ellipse(cx,cy,rx,ry,r,0,7);x.fill();};
-  blob(400,400,90,60,.5,'#f08a3c');blob(520,430,80,55,-.6,'#ffb347');blob(450,480,85,60,.2,'#7fc241');blob(455,480,30,20,.2,'#e9f0a8');
-  blob(380,520,70,50,-.3,'#f5a94a');blob(540,540,75,50,.7,'#5fae36');blob(470,380,60,40,1.1,'#f6c95c');
-  x.fillStyle='#ffe07a';x.fillRect(250,575,420,160);x.fillStyle='rgba(255,255,255,.25)';x.fillRect(320,300,40,400);
-  x.restore();
-  x.strokeStyle='rgba(255,255,255,.75)';x.lineWidth=7;x.beginPath();x.ellipse(455,300,172,42,0,0,7);x.stroke();
-  x.strokeStyle='rgba(255,255,255,.5)';x.lineWidth=5;x.beginPath();x.moveTo(300,300);x.lineTo(340,680);x.moveTo(610,300);x.lineTo(570,680);x.stroke();
-  setImage(c);
-}
+function load(url){const im=new Image();im.onload=()=>{setImage(im);if(url.startsWith('blob:'))URL.revokeObjectURL(url);};im.src=url;}
+// Built-in sample: Winslow Homer, Breezing Up (A Fair Wind), 1873–76, National Gallery of Art, public domain.
+const SAMPLE='../room-visuals/moods/nga-breezing-up.webp';
+load(SAMPLE);
 let W=1,H=1,dpr=1,frame=[0,0,1,1];
-function resize(){dpr=Math.min(devicePixelRatio||1,2);W=cv.width=Math.round(innerWidth*dpr);H=cv.height=Math.round(innerHeight*dpr);gl.viewport(0,0,W,H);}
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=cv.width=Math.round(innerWidth*dpr);H=cv.height=Math.round(innerHeight*dpr);dirty=true;}
 addEventListener('resize',resize);resize();
-function layout(){const mw=W*.92,mh=H*.74;let w=mw,h=w/imgA;if(h>mh){h=mh;w=h*imgA;}const x0=(W-w)/2,y0=(H-h)/2+H*.035;frame=[x0,y0,x0+w,y0+h];}
-const pick=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>{setImage(im);URL.revokeObjectURL(im.src);};im.src=URL.createObjectURL(f);e.target.value='';};
-document.getElementById('file').onchange=pick;document.getElementById('sample').onclick=sample;
-const brush=document.getElementById('brush');
+function layout(){const mw=W*.9,mh=H*.72;let w=mw,h=w/imgA;if(h>mh){h=mh;w=h*imgA;}const x0=Math.round((W-w)/2),y0=Math.round((H-h)/2+H*.03);frame=[x0,y0,x0+Math.round(w),y0+Math.round(h)];}
+const brush=document.getElementById('brush');brush.oninput=()=>dirty=true;
+document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(f)load(URL.createObjectURL(f));e.target.value='';};
+document.getElementById('sample').onclick=()=>load(SAMPLE);
+function paint(){
+  PW=Math.min(1800,Math.round((frame[2]-frame[0])/1.09));PH=Math.round(PW/imgA);
+  gl.bindTexture(gl.TEXTURE_2D,paintTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,PW,PH,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,paintTex,0);
+  gl.viewport(0,0,PW,PH);gl.useProgram(paintP.p);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,dirTex);
+  gl.uniform1i(paintP.u.uTex,0);gl.uniform1i(paintP.u.uDir,1);gl.uniform2f(paintP.u.uSize,PW,PH);gl.uniform1f(paintP.u.uA,imgA);gl.uniform1f(paintP.u.uBrush,+brush.value);
+  gl.drawArrays(gl.TRIANGLES,0,3);gl.bindFramebuffer(gl.FRAMEBUFFER,null);dirty=false;
+}
 
-// spring
-let off=[0,0],vel=[0,0],grab=[.5,.5],start=null,sq=0,sqv=0,tilt=[0,0],tgt=[0,0];
+let off=[0,0],vel=[0,0],grab=[.5,.5],start=null,sq=0,sqv=0;
 const toQ=e=>[(e.clientX*dpr-frame[0])/(frame[2]-frame[0]),((innerHeight-e.clientY)*dpr-frame[1])/(frame[3]-frame[1])];
-let tiltOn=false;
-function ori(e){if(e.gamma==null)return;tgt=[Math.max(-1,Math.min(1,e.gamma/30)),Math.max(-1,Math.min(1,-(e.beta-45)/30))];}
-function enableTilt(){if(tiltOn)return;tiltOn=true;const D=window.DeviceOrientationEvent;if(!D)return;
-  if(D.requestPermission)D.requestPermission().then(r=>{if(r==='granted')addEventListener('deviceorientation',ori);}).catch(()=>{});else addEventListener('deviceorientation',ori);}
-cv.addEventListener('pointerdown',e=>{enableTilt();cv.setPointerCapture(e.pointerId);start=toQ(e);grab=start.slice();hint.style.opacity=0;});
-cv.addEventListener('pointermove',e=>{const q=toQ(e);if(start){const dx=q[0]-start[0],dy=q[1]-start[1],m=Math.hypot(dx,dy),k=m>.28?.28/m:1;off=[dx*k,dy*k];vel=[0,0];}
-  else if(e.pointerType==='mouse')tgt=[e.clientX/innerWidth*2-1,-(e.clientY/innerHeight*2-1)];});
-const up=()=>{if(start){sqv+=Math.hypot(off[0],off[1])*9+1.2;}start=null;};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);start=toQ(e);grab=start.slice();hint.style.opacity=0;});
+cv.addEventListener('pointermove',e=>{if(!start)return;const q=toQ(e),dx=q[0]-start[0],dy=q[1]-start[1],m=Math.hypot(dx,dy),k=m>.26?.26/m:1;off=[dx*k,dy*k];vel=[0,0];});
+const up=()=>{if(start)sqv+=Math.hypot(off[0],off[1])*9+1;start=null;};
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 
 let lastT=0;
@@ -139,11 +180,11 @@ function draw(ms){
   const dt=Math.min((ms-lastT)/1000,.033);lastT=ms;
   if(!start)for(let i=0;i<2;i++){vel[i]+=(-170*off[i]-6.5*vel[i])*dt;off[i]+=vel[i]*dt;}
   sqv+=(-220*sq-7*sqv)*dt;sq+=sqv*dt;
-  tilt[0]+=(tgt[0]-tilt[0])*.08;tilt[1]+=(tgt[1]-tilt[1])*.08;
-  layout();
-  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
-  gl.uniform1i(U.uTex,0);gl.uniform2fv(U.uGrab,grab);gl.uniform2fv(U.uOff,off);gl.uniform2fv(U.uTilt,tilt);gl.uniform4fv(U.uFrame,frame);
-  gl.uniform1f(U.uTime,ms/1000);gl.uniform1f(U.uBrush,+brush.value);gl.uniform1f(U.uDpr,dpr);gl.uniform1f(U.uSquash,sq*.05);
+  layout();if(!ready)return;if(dirty)paint();
+  gl.viewport(0,0,W,H);gl.useProgram(showP.p);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,paintTex);
+  gl.uniform1i(showP.u.uPaint,0);gl.uniform2fv(showP.u.uGrab,grab);gl.uniform2fv(showP.u.uOff,off);gl.uniform2f(showP.u.uPx,1/PW,1/PH);
+  gl.uniform4fv(showP.u.uFrame,frame);gl.uniform1f(showP.u.uDpr,dpr);gl.uniform1f(showP.u.uSquash,sq*.05);
   gl.drawArrays(gl.TRIANGLES,0,3);
 }
 function loop(ms){draw(ms);requestAnimationFrame(loop);}
@@ -151,7 +192,7 @@ document.getElementById('save').onclick=()=>{draw(performance.now());cv.toBlob(a
   const f=new File([b],'jelly-paint.png',{type:'image/png'});
   if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return;}catch(e){if(e.name==='AbortError')return;}}
   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='jelly-paint.png';a.click();});};
-sample();requestAnimationFrame(loop);
+requestAnimationFrame(loop);
 setTimeout(()=>hint.style.opacity=0,6000);
 </script>
 </body>
