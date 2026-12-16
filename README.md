@@ -6,6 +6,7 @@ Static experiments, no build step.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 - `room-visuals/` — Room Visuals: listens through the mic and drives visuals from BPM, key, genre, rhythm and melodic phrasing.
 - `card-gallery/` — Pressed cards: an open canvas of watercolour-paper cards with debossed names and dates.
+- `landscapes/` — The Open Land: landscape paintings from the National Gallery of Art open data, one movement at a time.
 
 ## Run locally
 
