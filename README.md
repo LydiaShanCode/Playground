@@ -2,6 +2,9 @@
 
 Static experiments, no build step.
 
+- `photo-meadow/` — Photo Meadow: photo → touchable 3D grass field under the photo's own sky (WebGL2, instanced blades coloured from the photo).
+- `living-strands/` — Living Strands: photo or video → swaying strands that are characters up close (WebGL2).
+- `holo-disc/` — Holo Disc: photo or selfie → hologram imprint on a black, white or pink disc that reacts to tilt; saves a PNG.
 - `m20x-ear/` — ATH-M20x earcup mockup (three.js) for fitting a wing: parametric shape, wing gizmo, measure, import STL/OBJ/GLB/STEP, export STL/GLB.
 - `imprint/` — Imprint: Christmas card studio with WebGL paper, letterpress, foil, deboss and handwriting plates.
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
