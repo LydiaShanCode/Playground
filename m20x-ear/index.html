@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M20x Ear · Wing Fitting Lab</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dcd9d2,#141413);--panel:light-dark(rgba(255,255,255,.9),rgba(28,27,25,.92));--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#dcd9d3,#34322e);--acc:#e2552f}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;touch-action:none}
+#labels{position:fixed;inset:0;pointer-events:none}
+.dim{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;background:rgba(20,20,20,.78);color:#fff;padding:3px 5px;border-radius:4px;white-space:nowrap}
+.dim.m{background:var(--acc)}
+#panel{position:fixed;top:12px;left:12px;bottom:12px;width:300px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;overflow:auto;padding:4px 14px 14px;transition:transform .25s}
+#panel.hide{transform:translateX(calc(-100% - 24px))}
+#panel h1{font-size:17px;letter-spacing:-.01em;margin:12px 0 2px}
+#panel .sub{color:var(--muted);margin:0 0 6px}
+details{border-top:1px solid var(--line);padding:6px 0}
+summary{cursor:pointer;font-weight:650;padding:5px 0;list-style:none;display:flex;justify-content:space-between}
+summary::after{content:'+';color:var(--muted)}
+details[open] summary::after{content:'–'}
+.row{display:grid;grid-template-columns:96px 1fr 46px;gap:8px;align-items:center;margin:5px 0}
+.row label{color:var(--muted)}
+.row input[type=range]{width:100%;accent-color:var(--acc)}
+.row.sel{grid-template-columns:96px 1fr}
+select{font:inherit;font-weight:600;border:1px solid var(--line);background:light-dark(#fff,#24231f);color:var(--ink);border-radius:8px;padding:6px 8px;width:100%}
+.row output{font:12px ui-monospace,Menlo,monospace;text-align:right}
+.chk{display:flex;align-items:center;gap:8px;margin:5px 0;color:var(--ink)}
+.chk input{accent-color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+button,.file{font:inherit;font-weight:600;border:1px solid var(--line);background:light-dark(#fff,#24231f);color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover,.file:hover{border-color:var(--muted)}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.colors{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.colors label{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.colors input{width:28px;height:22px;border:0;padding:0;background:none}
+.note{color:var(--muted);font-size:12px;margin:6px 0}
+#toggle{position:fixed;top:12px;left:324px;z-index:2;transition:left .25s}
+#panel.hide+#toggle{left:12px}
+#drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(226,85,47,.18);border:3px dashed var(--acc);font-size:20px;font-weight:700;pointer-events:none}
+#status{position:fixed;top:12px;right:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;display:none;max-width:340px}
+@media (max-width:700px){#panel{top:auto;left:8px;right:8px;width:auto;height:52vh}#panel.hide{transform:translateY(calc(100% + 24px))}#toggle{left:auto;right:8px;top:8px}#panel.hide+#toggle{left:auto}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels"></div>
+<aside id="panel">
+  <h1>ATH-M20x earcup</h1>
+  <p class="sub">Parametric mockup in millimetres, for fitting a wing on the outer face.</p>
+
+  <details open><summary>View</summary>
+    <div class="btns">
+      <button data-view="iso">3/4</button><button data-view="front">Outer face</button><button data-view="side">Side</button><button data-view="top">Top</button><button data-view="back">Head side</button><button data-view="wearer">Wearer front</button><button id="pairTop">Full headphones</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="dims" checked> Dimensions <span style="color:var(--muted)">(Ctrl+V)</span></label>
+    <label class="chk"><input type="checkbox" id="grid" checked> 10 mm grid</label>
+    <label class="chk"><input type="checkbox" id="wire"> Wireframe</label>
+    <label class="chk"><input type="checkbox" id="dark"> Dark backdrop</label>
+    <label class="chk"><input type="checkbox" id="section"> Section cut</label>
+    <div class="row"><label>Cut at x</label><input type="range" id="cutx" min="-60" max="60" step="0.5" value="0"><output id="cutxo">0</output></div>
+    <div class="btns"><button id="measure">Measure</button><button id="clearMeasure">Clear</button></div>
+    <p class="note">Measure: click two points on any surface.</p>
+  </details>
+
+  <details open><summary>Earcup shape</summary><div id="cupCtl"></div>
+    <div class="btns"><button id="resetCup">Reset to M20x</button></div>
+    <p class="note">Measured from your pair: base 85 × 100 × 3 mm, pivot post 60 mm across and 15 mm thick (about 20 mm with the arm on top). Cushion and edge shape are still estimates.</p>
+  </details>
+
+  <details><summary>Parts</summary>
+    <div id="partCtl"></div>
+    <div class="btns"><button data-side="L" class="on">Left cup</button><button data-side="R">Right cup</button><button id="pairBtn">Both cups</button></div>
+    <p class="note">Both cups shows the other side as a full copy. Edits, the wing and the gizmo apply to the selected cup; the other mirrors it. Exports are for the selected cup.</p>
+  </details>
+
+  <details><summary>Colours</summary>
+    <div class="btns"><button data-preset="white">White</button><button data-preset="black">Black</button><button data-preset="clay">Clay</button></div>
+    <div class="colors" id="colorCtl"></div>
+  </details>
+
+  <details open><summary>Wing</summary>
+    <div class="row sel"><label>Style</label><select id="wingStyle">
+      <option value="bat">Bat</option><option value="dragon">Dragon (high, on a stalk)</option><option value="butterfly">Butterfly</option>
+      <option value="swallowtail">Swallowtail (high, on a stalk)</option><option value="batSwept">Bat, swept</option><option value="feather">Angel (feathers)</option>
+    </select></div>
+    <div class="row sel"><label>Material</label><select id="wingMat"><option value="chrome">Chrome</option><option value="clear">Clear</option></select></div>
+    <div class="row sel"><label>Mount</label><select id="wingMount"><option value="ring">Snap cap — thin full ring (0.8 mm)</option><option value="snap">Snap cap — thin clips</option><option value="velcro">Velcro cap — thin clips</option><option value="disc">Velcro disc cap (no clips)</option><option value="direct">Velcro, one piece (no cap)</option></select></div>
+    <div class="row" id="liftRow" style="display:none"><label><input type="checkbox" id="liftCap"> Lift cap to show the velcro</label></div>
+    <div id="wingCtl"></div>
+    <div id="featherCtl"></div>
+    <div class="colors" style="margin:6px 0"><label><input type="color" id="wingColor"> Wing</label></div>
+    <p class="note" id="mountNote"></p><p class="note">Feathers sweep toward the back of the head and flip for the right cup.</p><p class="note">Drag the gizmo to adjust. Keys: W move, E rotate, R scale.</p>
+    <div class="btns"><button data-mode="translate" class="on">Move</button><button data-mode="rotate">Rotate</button><button data-mode="scale">Scale</button><button id="resetWing">Reset place</button></div>
+    <div class="btns"><button data-target="wing" class="on">Gizmo: wing</button><button data-target="ref">Gizmo: imported</button><button data-target="none">Hide gizmo</button></div>
+  </details>
+
+  <details open><summary>Files</summary>
+    <p class="note">Load the GrabCAD model (STL, OBJ, GLB/GLTF or STEP) to overlay it on the mockup. You can also drop the file on the page.</p>
+    <div class="btns"><label class="file">Import model…<input type="file" id="file" accept=".stl,.obj,.glb,.gltf,.step,.stp" hidden></label><button id="refFit">Fit to cup</button><button id="refClear">Remove</button></div>
+    <label class="chk"><input type="checkbox" id="refGhost" checked> Show imported as ghost</label>
+    <label class="chk"><input type="checkbox" id="showCup" checked> Show mockup</label>
+    <div class="row"><label>Import scale</label><input type="range" id="refScale" min="0.1" max="10" step="0.01" value="1"><output id="refScaleo">1</output></div>
+    <div class="btns"><button id="expPrint" class="on">Angel wing print files (.zip)</button><button id="expVelcro" class="on">Velcro one-piece wings (.zip)</button></div>
+    <div class="btns"><button id="expCup">Cup STL</button><button id="expWing">Wing + cap STL</button><button id="expWingOnly">Wing STL</button><button id="expCap">Cap STL</button><button id="expGlb">Scene GLB</button><button id="expPng">PNG</button></div>
+  </details>
+</aside>
+<button id="toggle">Panel</button>
+<div id="drop">Drop STL / OBJ / GLB / STEP</div>
+<div id="status"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// ---------- parameters ----------
+const CUP_DEFAULTS = { width: 85, height: 100, square: 2.35, egg: -0.04, depth: 3, taper: 0.3, edge: 1.2, dome: 0, padT: 24, padW: 18, pivotH: 15, pivotD: 60, forkAngle: 0, forkGap: 2.5, pinD: 9 };
+const WING_DEFAULTS = { show: true, span: 115, feathers: 8, spread: 58, sweep: 62, curl: 0.2, layers: 3, thick: 2, cap: true, skirt: 14, mirror: false, style: 'bat', material: 'chrome', lower: true, lowerSize: 0.62, lowerAngle: 4, mount: 'snap', flatBack: true };
+const PART_DEFAULTS = { pad: true, yoke: true, fork: false, band: true, cable: true, logo: false, baffle: true };
+const PRESETS = {
+  white: { shell: '#f2f0ec', pad: '#e9e6e0', yoke: '#e6e3dd', band: '#ebe8e2', accent: '#c9c5bd', cable: '#f0eeea', baffle: '#3a3a3a', logo: '#9a958c' },
+  black: { shell: '#1c1c1d', pad: '#202021', yoke: '#2a2a2b', band: '#1d1d1e', accent: '#444446', cable: '#151515', baffle: '#2b2b2b', logo: '#8a8a8a' },
+  clay:  { shell: '#d9d4cc', pad: '#cfc9bf', yoke: '#d3cec6', band: '#d6d1c9', accent: '#bdb7ad', cable: '#d9d4cc', baffle: '#bdb7ad', logo: '#d9d4cc' },
+};
+const ls = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+let store = ls.get('m20x-ear-v3');
+if (!store) { store = ls.get('m20x-ear-v2') || {}; delete store.wing; delete store.wingXform; } // wing redesigned for the measured cup
+if (store.cup && store.cup.pivotD === 34) store.cup.pivotD = 60; // old estimates → measured
+if (store.cup && store.cup.width === 80) store.cup.width = 85;
+if (store.cup && store.cup.height === 98) store.cup.height = 100;
+if (store.cup && store.cup.pivotH === 20) store.cup.pivotH = 15;
+if (store.wing && store.wing.skirt === 9) store.wing.skirt = 14; // half skirt → full snap ring
+if (store.wing && !store.wing.style) { delete store.wingXform; } // wings now drawn around the post centre
+if (store.cup && store.cup.depth === 10) Object.assign(store.cup, { depth: 3, taper: 0.3, edge: 1.2, dome: 0 });
+const cup = { ...CUP_DEFAULTS, ...store.cup };
+const wing = { ...WING_DEFAULTS, ...store.wing };
+const parts = { ...PART_DEFAULTS, ...store.parts };
+const colors = { ...PRESETS.white, ...store.colors };
+let wingColor = !store.wingColor || store.wingColor === '#f7f4ee' ? '#eef0f2' : store.wingColor;
+let side = store.side || 'L';
+let pairOn = store.pairView ?? true;                       // full headphones by default
+const save = () => ls.set('m20x-ear-v3', { cup, wing, parts, colors, wingColor, side, pairView: pairOn, wingXform: wingXform() });
+
+// ---------- renderer / scene ----------
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+stage.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer({ element: document.getElementById('labels') });
+labelRenderer.setSize(innerWidth, innerHeight);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 1, 6000);
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a857c, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 2.2);
+key.position.set(180, 260, 260);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -200, right: 200, top: 200, bottom: -200, near: 10, far: 1200 });
+key.shadow.bias = -0.0004;
+key.shadow.normalBias = 0.6;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xffffff, 0.8);
+rim.position.set(-200, 80, -220);
+scene.add(rim);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.ShadowMaterial({ opacity: 0.16 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(400, 40, 0x000000, 0x000000);
+grid.material.opacity = 0.12; grid.material.transparent = true; grid.material.depthWrite = false;
+scene.add(grid);
+
+const cupGroup = new THREE.Group(); scene.add(cupGroup);
+const dimGroup = new THREE.Group(); scene.add(dimGroup);
+const wingGroup = new THREE.Group(); scene.add(wingGroup);
+const wingMesh = new THREE.Group(); wingMesh.name = 'wingMesh'; wingGroup.add(wingMesh);
+const pairRoot = new THREE.Group(); pairRoot.name = 'pair'; scene.add(pairRoot);   // the opposite cup, view only
+let pairPlaneZ = -85, pairWing = null;
+const refGroup = new THREE.Group(); scene.add(refGroup);
+const measureGroup = new THREE.Group(); scene.add(measureGroup);
+
+const section = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
+
+// studio reflections for the chrome: dark room with bright softbox strips, so
+// polished surfaces show crisp highlights and dark bands rather than flat grey
+function studioEnv() {
+  const env = new THREE.Scene(); env.background = new THREE.Color(0x9a9ca1);
+  const box = (w, h, x, y, z, c, ry = 0, rx = 0) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.rotation.set(rx, ry, 0); env.add(m);
+  };
+  box(16, 6, 0, 3, 10, 0xffffff);                         // big softbox behind the viewer (lights faces that point at you)
+  box(18, 1.2, 0, -1.2, 9.8, 0x3a3b3f);                   // dark horizon band across it, gives chrome its contrast line
+  box(16, 4, 0, 9, 0, 0xffffff, 0, Math.PI / 2);          // overhead strip
+  box(3, 12, -10, 1, 2, 0xf4f6ff, Math.PI / 2.4);         // left tall softbox
+  box(3, 12, 10, 1, 2, 0xfff6ec, -Math.PI / 2.4);         // right tall softbox
+  box(20, 6, 0, 0, -10, 0x55575c);                        // darker wall behind the subject
+  box(30, 30, 0, -8, 0, 0xb3ada3, 0, -Math.PI / 2);       // warm floor bounce
+  const t = pmrem.fromScene(env, 0.02).texture;
+  env.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+  return t;
+}
+const chromeEnv = studioEnv();
+
+// ---------- materials ----------
+const mats = {};
+const mkMat = (k, opts) => (mats[k] = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, ...opts }));
+mkMat('shell', { roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 });
+mkMat('accent', { roughness: 0.3, metalness: 0.15, clearcoat: 0.5 });
+mkMat('pad', { roughness: 0.55, sheen: 0.4, sheenRoughness: 0.6 });
+mkMat('yoke', { roughness: 0.38, clearcoat: 0.3 });
+mkMat('band', { roughness: 0.5, sheen: 0.3 });
+mkMat('cable', { roughness: 0.45 });
+mkMat('baffle', { roughness: 0.95 });
+// polished chrome: fully metallic, near-mirror, leaning on the environment for its reflections
+mkMat('wing', { metalness: 1, roughness: 0.06, envMap: chromeEnv, envMapIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.03 });
+mkMat('hook', { color: 0x2b2b2d, roughness: 0.95, metalness: 0 });
+mkMat('loop', { color: 0xe9e6df, roughness: 1, metalness: 0 });
+mkMat('plate', { metalness: 1, roughness: 0.08, envMap: chromeEnv, envMapIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.05 });
+const logoMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, side: THREE.DoubleSide });
+const allMats = () => [...Object.values(mats), logoMat];
+function applyColors() {
+  for (const k of ['shell', 'accent', 'pad', 'yoke', 'band', 'cable', 'baffle']) mats[k].color.set(colors[k]);
+  mats.wing.color.set(wingColor); mats.plate.color.set(wingColor);
+  const clear = wing.material === 'clear';
+  for (const m of [mats.wing, mats.plate]) {
+    // chrome: mirror metal. clear: polished glass/resin that refracts what's behind it
+    Object.assign(m, clear
+      ? { metalness: 0, roughness: 0.04, transmission: 1, thickness: 2.5, ior: 1.5, clearcoat: 1, clearcoatRoughness: 0.02, specularIntensity: 1 }
+      : { metalness: 1, roughness: m === mats.wing ? 0.06 : 0.08, transmission: 0, thickness: 0, clearcoat: 1, clearcoatRoughness: 0.04 });
+    m.needsUpdate = true;
+  }
+  drawLogo();
+}
+
+// ---------- geometry helpers ----------
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const spow = (v, p) => Math.sign(v) * Math.pow(Math.abs(v), p);
+const SEG = 160;
+function outline(t, a, b) { // superellipse with egg taper, CCW from +x
+  const x = a * spow(Math.cos(t), 2 / cup.square), y = b * spow(Math.sin(t), 2 / cup.square);
+  return [x * (1 + cup.egg * (y / Math.max(b, 1e-3))), y];
+}
+function ring(a, b, z, seg = SEG) {
+  const r = [];
+  for (let j = 0; j < seg; j++) { const [x, y] = outline((j / seg) * Math.PI * 2, a, b); r.push(V(x, y, z)); }
+  return r;
+}
+// rows: array of arrays of Vector3, same length. Wraps along each row (closeU) and optionally across rows (closeV).
+function gridGeo(rows, { closeU = true, closeV = false, flip = false, planarUV = null } = {}) {
+  const nu = rows[0].length, nv = rows.length, pos = [], idx = [], uv = [];
+  rows.forEach((r, i) => r.forEach((p, j) => {
+    pos.push(p.x, p.y, p.z);
+    uv.push(planarUV ? (p.x / planarUV[0]) * 0.5 + 0.5 : j / nu, planarUV ? (p.y / planarUV[1]) * 0.5 + 0.5 : i / (nv - 1));
+  }));
+  const iu = closeU ? nu : nu - 1, iv = closeV ? nv : nv - 1;
+  for (let i = 0; i < iv; i++) for (let j = 0; j < iu; j++) {
+    const a = i * nu + j, b = i * nu + ((j + 1) % nu), c = ((i + 1) % nv) * nu + j, d = ((i + 1) % nv) * nu + ((j + 1) % nu);
+    if (flip) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+// sweep a closed 2D section (array of [u,v]) along a 3D path; u along `nrm`, v along `bin`
+function sweep(path, frames, sectionPts) {
+  return gridGeo(path.map((p, i) => sectionPts.map(([u, v]) => p.clone().addScaledVector(frames[i].n, u).addScaledVector(frames[i].b, v))));
+}
+function roundRect(w, h, r, seg = 6) {
+  const pts = [], cs = [[w / 2 - r, h / 2 - r, 0], [-w / 2 + r, h / 2 - r, 90], [-w / 2 + r, -h / 2 + r, 180], [w / 2 - r, -h / 2 + r, 270]];
+  for (const [cx, cy, a0] of cs) for (let k = 0; k <= seg; k++) { const a = ((a0 + (90 * k) / seg) * Math.PI) / 180; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+  return pts;
+}
+const mesh = (g, m, name) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; o.name = name; return o; };
+
+// derived dimensions shared by builders
+function dims() {
+  const a = cup.width / 2, b = cup.height / 2, D = cup.depth, T = cup.taper, R = Math.min(cup.edge, D * 0.6);
+  const aF = a - T - R, bF = b - T - R;            // flat face outline after the edge fillet
+  const aP = aF - 4.6, bP = bF - 4.6;              // logo plate inside the groove
+  const zc = D * 0.42, wallAt = (z) => (T * Math.min(z, D - R)) / (D - R);
+  return { a, b, D, T, R, aF, bF, aP, bP, zc, wallAt, faceZ: (s) => D + cup.dome * (1 - s * s) };
+}
+
+// ---------- logo decal ----------
+const logoCanvas = document.createElement('canvas'); logoCanvas.width = logoCanvas.height = 1024;
+const logoTex = new THREE.CanvasTexture(logoCanvas); logoTex.colorSpace = THREE.SRGBColorSpace; logoTex.anisotropy = 8;
+logoMat.map = logoTex;
+function drawLogo() {
+  const c = logoCanvas.getContext('2d'), d = dims();
+  c.clearRect(0, 0, 1024, 1024);
+  c.save(); c.translate(512, 512);
+  const pxPerMm = 512 / d.aF;
+  c.scale(1, d.aF / d.bF); // uv space is stretched per axis; undo so text keeps its proportions
+  c.fillStyle = colors.logo; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = `500 ${Math.round(5.2 * pxPerMm)}px "Helvetica Neue", Arial, sans-serif`;
+  c.fillText('audio-technica', 0, 0);
+  c.restore();
+  logoTex.needsUpdate = true;
+}
+
+// ---------- earcup build ----------
+function buildCup() { buildCupOnly(); refreshPair(); }
+function buildCupOnly() {
+  cupGroup.traverse((o) => o.geometry && o.geometry.dispose());
+  cupGroup.clear();
+  const d = dims(), { a, b, D, T, R, aF, bF, aP, bP, zc } = d;
+
+  // shell wall + rounded outer edge
+  const wall = [];
+  for (let i = 0; i <= 8; i++) { const z = ((D - R) * i) / 8, o = d.wallAt(z); wall.push(ring(a - o, b - o, z)); }
+  for (let k = 1; k <= 10; k++) {
+    const th = (k / 10) * (Math.PI / 2), o = T + R - R * Math.cos(th), z = D - R + R * Math.sin(th);
+    wall.push(ring(a - o, b - o, z));
+  }
+  cupGroup.add(mesh(gridGeo(wall), mats.shell, 'shell'));
+
+  // outer face: flat band, recessed groove, then a gently domed plate
+  const face = [ring(aF, bF, D)];
+  const g0 = 2.6, gw = 1.2, gd = 0.7;
+  face.push(ring(aF - g0, bF - g0, D), ring(aF - g0 - 0.4, bF - g0 - 0.4, D - gd), ring(aF - g0 - 0.4 - gw, bF - g0 - 0.4 - gw, D - gd), ring(aP, bP, D));
+  for (let k = 1; k <= 14; k++) { const s = 1 - k / 14; face.push(ring(Math.max(aP * s, 0.01), Math.max(bP * s, 0.01), d.faceZ(s))); }
+  cupGroup.add(mesh(gridGeo(face, { planarUV: [aF, bF] }), mats.shell, 'face'));
+  // accent ring in the groove
+  const grooveRows = [ring(aF - g0 - 0.4, bF - g0 - 0.4, D - gd + 0.05), ring(aF - g0 - 0.4 - gw, bF - g0 - 0.4 - gw, D - gd + 0.05)];
+  cupGroup.add(mesh(gridGeo(grooveRows), mats.accent, 'groove'));
+
+  if (parts.logo) {
+    const plateRows = [];
+    for (let k = 0; k <= 14; k++) { const s = 1 - k / 14; plateRows.push(ring(Math.max(aP * s, 0.01), Math.max(bP * s, 0.01), d.faceZ(s) + 0.06)); }
+    const lg = new THREE.Mesh(gridGeo(plateRows, { planarUV: [aF, bF] }), logoMat); lg.name = 'logo'; lg.renderOrder = 2;
+    cupGroup.add(lg);
+  }
+
+  // round pivot disc in the middle of the outer face (the yoke arm lands on it)
+  const hubR = Math.min(cup.pivotD / 2, aF), hubH = cup.pivotH, hubZ = d.faceZ(0);
+  if (parts.yoke && !parts.fork) {
+    // boss standing proud of the base: slight draft, flared foot, rounded top edge
+    const fr = Math.min(2, hubH / 3), prof = [V(0, -0.2, 0), V(hubR + 1.6, -0.2, 0), V(hubR + 0.4, 1.2, 0)];
+    for (let k = 0; k <= 8; k++) { const t = (k / 8) * (Math.PI / 2); prof.push(V(hubR - fr + fr * Math.cos(t), hubH - fr + fr * Math.sin(t), 0)); }
+    prof.push(V(0, hubH, 0));
+    const disc = mesh(new THREE.LatheGeometry(prof.map((p) => new THREE.Vector2(p.x, p.y)), 96), mats.shell, 'pivotBoss');
+    disc.rotation.x = Math.PI / 2; disc.position.set(0, 0, hubZ); cupGroup.add(disc);
+    const ringM = mesh(new THREE.TorusGeometry(hubR * 0.78, 0.5, 12, 96), mats.accent, 'pivotRing');
+    ringM.position.set(0, 0, hubZ + hubH - 0.2); cupGroup.add(ringM);
+  }
+
+  // inner baffle (fabric) seen through the pad
+  if (parts.baffle) {
+    const rows = []; const ia = a - cup.padW + 1, ib = b - cup.padW + 1;
+    for (let k = 0; k <= 6; k++) { const s = 1 - k / 6; rows.push(ring(Math.max(ia * s, 0.01), Math.max(ib * s, 0.01), -1.5 + 0.6 * (1 - s * s))); }
+    cupGroup.add(mesh(gridGeo(rows), mats.baffle, 'baffle'));
+    const sideLbl = makeTextPlane(side, 9, colors.logo);
+    sideLbl.position.set(0, ib * 0.55, -0.85); sideLbl.rotation.y = Math.PI;
+    cupGroup.add(sideLbl);
+  }
+  // back plate ring that the pad sits on
+  cupGroup.add(mesh(gridGeo([ring(a, b, 0), ring(a - cup.padW, b - cup.padW, 0)]), mats.shell, 'backplate'));
+
+  // ear pad: pillow section swept around the outline
+  if (parts.pad) {
+    // section loop in (inset from the cup outline, z); cos → outer/inner edge, sin → head side/cup side
+    const W = cup.padW, PT = cup.padT, rows = [], n = 28;
+    for (let k = 0; k < n; k++) {
+      const th = (k / n) * Math.PI * 2;
+      const inset = W / 2 - (W / 2 + 0.6) * spow(Math.cos(th), 0.55);
+      const z = -PT / 2 + (PT / 2) * spow(Math.sin(th), 0.6);
+      rows.push(ring(a - inset, b - inset, z, 128));
+    }
+    cupGroup.add(mesh(gridGeo(rows, { closeV: true }), mats.pad, 'pad'));
+  }
+
+  // yoke (as on the M20x): a fork whose two arms grip the round pivot post on
+  // opposite sides, at the post's mid-height; it joins into one stem at the top
+  let apex = b, bandX = 0, bandZ = zc;
+  if (parts.yoke && !parts.fork) {
+    const fork = new THREE.Group(); fork.rotation.z = (cup.forkAngle * Math.PI) / 180;
+    const gap = cup.forkGap, ty = 5, wy = Math.min(10, hubH * 0.8), zM = hubZ + hubH / 2, rF = hubR + gap + ty / 2;
+    const path = [], frames = [], N = 90;
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI;
+      path.push(V(rF * Math.cos(t), rF * Math.sin(t), zM)); frames.push({ n: V(Math.cos(t), Math.sin(t), 0), b: V(0, 0, 1) });
+    }
+    fork.add(mesh(sweep(path, frames, roundRect(ty, wy, 1.8)), mats.yoke, 'yoke'));
+    for (const sx of [1, -1]) { // pins into the sides of the post
+      const pin = mesh(new THREE.CylinderGeometry(cup.pinD / 2, cup.pinD / 2, gap + ty + 0.5, 32), mats.yoke, 'forkPin');
+      pin.rotation.z = Math.PI / 2; pin.position.set(sx * (hubR + (gap + ty) / 2 - 0.3), 0, zM); fork.add(pin);
+      const cap = mesh(new THREE.CylinderGeometry(cup.pinD * 0.29, cup.pinD * 0.29, 0.8, 24), mats.accent, 'pivot');
+      cap.rotation.z = Math.PI / 2; cap.position.set(sx * (hubR + gap + ty + 0.2), 0, zM); fork.add(cap);
+    }
+    const topY = rF + ty / 2, stemTop = Math.max(b + 8, topY + 10);
+    const stem = mesh(new THREE.BoxGeometry(14, stemTop - topY + 2, wy), mats.yoke, 'stem');
+    stem.position.set(0, (topY + stemTop) / 2 - 1, zM); fork.add(stem);
+    cupGroup.add(fork);
+    const tip = V(0, stemTop, zM).applyEuler(fork.rotation);
+    apex = tip.y; bandX = tip.x; bandZ = zM;
+  }
+  // yoke, side-fork style: U-arm around the top, pivoting on both sides of the cup
+  if (parts.yoke && parts.fork) {
+    const gap = 3.5, ty = 5.5, wy = 11, wo = d.wallAt(zc), path = [], frames = [];
+    const ya = a - wo + gap + ty / 2, yb = b - wo + gap + ty / 2;
+    const N = 90;
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI, [x, y] = outline(t, ya, yb), [x2, y2] = outline(t + 1e-3, ya, yb);
+      const tan = V(x2 - x, y2 - y, 0).normalize();
+      path.push(V(x, y, zc)); frames.push({ n: V(tan.y, -tan.x, 0), b: V(0, 0, 1) });
+    }
+    cupGroup.add(mesh(sweep(path, frames, roundRect(ty, wy, 2)), mats.yoke, 'yoke'));
+    for (const sx of [1, -1]) {
+      const hub = mesh(new THREE.CylinderGeometry(6.5, 6.5, gap + ty + 1.5, 40), mats.yoke, 'hub');
+      hub.rotation.z = Math.PI / 2; hub.position.set(sx * (a - wo + (gap + ty) / 2 - 0.5), 0, zc);
+      cupGroup.add(hub);
+      const cap = mesh(new THREE.CylinderGeometry(3.4, 3.4, 0.8, 32), mats.accent, 'pivot');
+      cap.rotation.z = Math.PI / 2; cap.position.set(sx * (a - wo + gap + ty + 0.6), 0, zc);
+      cupGroup.add(cap);
+    }
+    apex = yb + ty / 2;
+    // slider stem
+    const stem = mesh(new THREE.BoxGeometry(14, 16, 8), mats.yoke, 'stem');
+    stem.position.set(0, apex + 6, zc); cupGroup.add(stem);
+    apex += 14;
+  }
+  // headband stub, arcing over toward the head (-z)
+  if (parts.band) {
+    const slider = mesh(new THREE.BoxGeometry(9, 34, 2.2), mats.accent, 'slider');
+    slider.position.set(bandX, apex + 15, bandZ); cupGroup.add(slider);
+    const R0 = 95, y0 = apex + 30, path = [], frames = [];
+    pairPlaneZ = bandZ - R0;
+    for (let i = 0; i <= 40; i++) {
+      const th = (i / 40) * (pairOn ? Math.PI / 2 : 1.05), p = V(bandX, y0 + R0 * Math.sin(th), bandZ - R0 + R0 * Math.cos(th));
+      const tan = V(0, Math.cos(th), -Math.sin(th));
+      path.push(p); frames.push({ n: V(1, 0, 0), b: new THREE.Vector3().crossVectors(V(1, 0, 0), tan) });
+    }
+    cupGroup.add(mesh(sweep(path, frames, roundRect(34, 9, 4)), mats.band, 'headband'));
+  }
+  // cable with strain relief, left cup only
+  if (parts.cable && side === 'L') {
+    const by = -b + 1.5;
+    const relief = mesh(new THREE.CylinderGeometry(3.4, 5.2, 20, 32), mats.cable, 'relief');
+    relief.position.set(0, by - 9, zc); cupGroup.add(relief);
+    const pts = []; for (let i = 0; i <= 20; i++) { const t = i / 20; pts.push(V(Math.sin(t * 2) * 6, by - 19 - t * 70, zc - t * t * 25)); }
+    cupGroup.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 2, 16), mats.cable, 'cable'));
+  }
+
+  cupGroup.traverse((o) => { if (o.isMesh) o.material.wireframe = wireOn; });
+  buildPlate();
+  buildDims();
+  placeGround();
+}
+
+function makeTextPlane(txt, mm, color) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'); x.fillStyle = color; x.font = '700 100px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 64, 70);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(mm, mm), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+  m.name = 'sideLabel';
+  return m;
+}
+
+// ---------- wing cap: sits on the flat top of the pivot post ----------
+// The post's top face is the one clear, solid surface: the fork wraps the upper
+// half of the post's side, and the post covers most of the face. A skirt clips
+// round the lower half of the post, stopping short of the two fork pins.
+let plateMesh = null;
+function postInfo() {
+  const d = dims(), r = Math.min(cup.pivotD / 2, d.aF), top = d.faceZ(0) + cup.pivotH;
+  return { r, top, rear: side === 'L' ? 1 : -1 };
+}
+// solid band between two radii, swept over angles `ths`, with per-angle z range.
+// Closed loop when `loop`, otherwise both ends are capped so the piece is solid.
+function bandGeo(ths, zLo, zHi, rIn, rOut, loop) {
+  const sec = (t) => { const c = Math.cos(t), s = Math.sin(t), a = zLo(t), b = zHi(t);
+    return [V(rIn * c, rIn * s, a), V(rOut * c, rOut * s, a), V(rOut * c, rOut * s, b), V(rIn * c, rIn * s, b)]; };
+  const rows = ths.map(sec);
+  if (!loop) { const mid = (r) => { const m = r.reduce((acc, p) => acc.add(p), V(0, 0, 0)).multiplyScalar(0.25); return [m, m.clone(), m.clone(), m.clone()]; };
+    rows.unshift(mid(rows[0])); rows.push(mid(rows[rows.length - 1])); }
+  return gridGeo(rows, { closeV: loop });
+}
+// The cap: a disc on the post's flat top plus a full snap ring that drops into
+// the gap between the post and the fork arms, wrapping all 360°. Where the ring
+// crosses the two pivot pins it has keyhole slots narrower than the pins, so it
+// snaps over them. Those anchors sit on the tilt axis, so the cup still tilts.
+const VELCRO = { r: 25, layer: 1.5, pocket: 1 };     // mm: patch radius, each layer's thickness, cap pocket
+VELCRO.lift = 2 * VELCRO.layer - VELCRO.pocket;       // how far the cap sits above the post top
+let capLifted = false;                                 // view only: raise cap + loop patch + wing
+const LIFT = 28;
+// clips: radial wall (mm), material beside the hole each side (mm), and how far the pin
+// pushes past the entry each side (mm): 0.35 is a light click that pulls off by hand
+const CLIP = { wall: 1.2, side: 2, snap: 0.35 };
+const RING_WALL = 0.8;   // thin full ring: two 0.4 mm nozzle widths
+function buildPlate() {
+  if (plateMesh) { plateMesh.traverse((o) => o.geometry?.dispose()); plateMesh.parent?.remove(plateMesh); plateMesh = null; }
+  if (!(wing.show && wing.cap && parts.yoke && !parts.fork)) return;
+  const { r, top: postTop } = postInfo(), d = dims(), clr = 0.35, capT = 2.5, velcro = wing.mount === 'velcro' || wing.mount === 'disc';
+  // The disc stays inside the post's edge, so the fork arms can swing past it. The only
+  // parts in the post/fork gap are two thin clips at the pivot pins: the cup tilts about
+  // the pins, so clips there move with it and never block the tilt.
+  const discR = r - 0.3, rIn = r + clr, rOut = Math.min(rIn + CLIP.wall, r + cup.forkGap - 0.6);
+  plateMesh = new THREE.Group(); plateMesh.name = 'wingCap';
+  if (wing.mount === 'direct') {   // one-piece: patches only; the wing's own back pad takes the loop side
+    const rp = Math.min(VELCRO.r, r - 2), pt = VELCRO.layer;
+    for (const [nm, mt, z] of [['velcroHook', mats.hook, postTop + pt / 2], ['velcroLoop', mats.loop, postTop + pt * 1.5 + (capLifted ? LIFT : 0)]]) {
+      const m = mesh(new THREE.CylinderGeometry(rp, rp, pt, 96), mt, nm); m.rotation.x = Math.PI / 2; m.position.z = z; m.userData.noExport = true; plateMesh.add(m);
+    }
+    cupGroup.add(plateMesh); return;
+  }
+  // velcro: hook patch stuck on the post top, loop patch in a 1 mm pocket under the cap
+  const top = postTop + (velcro ? VELCRO.lift : 0);
+  if (velcro) {
+    const rp = Math.min(VELCRO.r, r - 2), pt = VELCRO.layer;
+    const hook = mesh(new THREE.CylinderGeometry(rp, rp, pt, 96), mats.hook, 'velcroHook');
+    hook.rotation.x = Math.PI / 2; hook.position.z = postTop + pt / 2; hook.userData.noExport = true; plateMesh.add(hook);
+    const loopP = mesh(new THREE.CylinderGeometry(rp, rp, pt, 96), mats.loop, 'velcroLoop');
+    loopP.rotation.x = Math.PI / 2; loopP.position.z = postTop + pt * 1.5 + (capLifted ? LIFT : 0); loopP.userData.noExport = true; plateMesh.add(loopP);
+    // cap disc with the pocket on its underside
+    const pr = rp + 0.3, pk = postTop + 2 * pt - top;   // pocket depth
+    const prof = [[0, capT], [discR - 0.6, capT], [discR, 0], [pr, 0], [pr, pk], [0, pk]].map(([x, y]) => new THREE.Vector2(x, y));
+    const disc = mesh(new THREE.LatheGeometry(prof, 120), mats.plate, 'capDisc');
+    disc.rotation.x = Math.PI / 2; disc.position.z = top; plateMesh.add(disc);
+  } else {
+    const disc = mesh(new THREE.CylinderGeometry(discR - 0.6, discR, capT, 120), mats.plate, 'capDisc');
+    disc.rotation.x = Math.PI / 2; disc.position.z = top + capT / 2; plateMesh.add(disc);
+  }
+  const depth = wing.mount === 'disc' ? 0 : Math.min(wing.skirt, postTop - d.faceZ(0) - 1) + (top - postTop);   // disc cap: no clips at all
+  if (depth > 0) {
+    const bot = top - depth, pinZ = d.faceZ(0) + cup.pivotH / 2, hole = cup.pinD / 2 + (velcro ? 0.5 : 0.2), slot = cup.pinD / 2 - CLIP.snap;   // slot: half-width of the entry
+    const fa = (cup.forkAngle * Math.PI) / 180, pins = [fa, fa + Math.PI];
+    // arc distance from the nearest pin centre line, signed
+    const sOff = (t) => { let best = 1e9; for (const p of pins) { let a = Math.atan2(Math.sin(t - p), Math.cos(t - p)); if (Math.abs(a * r) < Math.abs(best)) best = a * r; } return best; };
+    const holeTop = (t) => { const sv = sOff(t); return Math.abs(sv) < hole ? pinZ + Math.sqrt(hole * hole - sv * sv) : -1e9; };
+    // one clip per pin, just wider than the hole; a bridge joins it to the disc over the post top
+    const hw = (hole + CLIP.side) / r, M = 96;
+    if (wing.mount === 'ring') {   // thin full ring: one 0.8 mm wall all the way round, slotted at the pins
+      const N = 720, ths = Array.from({ length: N }, (_, i) => (2 * Math.PI * i) / N), ro = rIn + RING_WALL;
+      plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + capT, Math.max(bot, holeTop(t))), () => top + capT, rIn, ro, true), mats.plate, 'capRing'));
+      plateMesh.add(mesh(bandGeo(ths, () => top, () => top + capT, discR - 1.5, rIn + 0.05, true), mats.plate, 'capRing'));
+      // pull tab: a small rounded lip off the top edge, on the side away from the fork arch,
+      // so a thumbnail can lever the ring up. It lies in the top face, so it prints flat.
+      const tw = 4, tr = ro + 1, tab = new THREE.Shape();
+      tab.moveTo(rIn, -tw); tab.lineTo(tr, -tw); tab.absarc(tr, 0, tw, -Math.PI / 2, Math.PI / 2, false); tab.lineTo(rIn, tw); tab.closePath();
+      const tm = mesh(new THREE.ExtrudeGeometry(tab, { depth: capT, bevelEnabled: false, curveSegments: 24 }), mats.plate, 'capRing');
+      tm.rotation.z = fa - Math.PI / 2; tm.position.z = top; plateMesh.add(tm);
+    } else for (const p of pins) {
+      const ths = Array.from({ length: M + 1 }, (_, i) => p - hw + (2 * hw * i) / M);
+      plateMesh.add(mesh(bandGeo(ths, (t) => Math.min(top + capT, Math.max(bot, holeTop(t))), () => top + capT, rIn, rOut, false), mats.plate, 'capRing'));
+      plateMesh.add(mesh(bandGeo(ths, () => top, () => top + capT, discR - 1.5, rIn + 0.05, false), mats.plate, 'capRing'));
+    }
+    // snap fingers: material under each hole, either side of the entry slot
+    // velcro: plain locating lip, slots open at the bottom so the cap lifts straight off
+    if (!velcro && bot < pinZ - Math.sqrt(hole * hole - slot * slot)) for (const p of pins) for (const sg of [-1, 1]) {
+      const a0 = p + (sg * slot) / r, a1 = p + (sg * (hole + 0.6)) / r, fth = [];   // overlap 0.6 mm into the clip so the finger is solidly joined
+      for (let k = 0; k <= 24; k++) fth.push(a0 + ((a1 - a0) * k) / 24);
+      plateMesh.add(mesh(bandGeo(fth, () => bot, (t) => { const sv = sOff(t); return Math.max(bot + 0.2, pinZ - Math.sqrt(Math.max(0, hole * hole - sv * sv))); }, rIn, wing.mount === 'ring' ? rIn + RING_WALL : rOut, false), mats.plate, 'snapFinger'));
+    }
+  }
+  if (velcro && capLifted) for (const o of plateMesh.children) if (o.name === 'capDisc' || o.name === 'capRing') o.position.z += LIFT;
+  plateMesh.traverse((o) => { if (o.isMesh) o.material.wireframe = wireOn; });
+  cupGroup.add(plateMesh);
+}
+
+// ---------- wing ----------
+function featherGeo(L, W, curl, thick, floor = null) {   // floor: local z of a flat base, or null for a rounded underside
+  const rows = [], NT = 36, NS = 9;
+  for (let i = 0; i <= NT; i++) {
+    const t = i / NT;
+    const env = Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.04 + 0.02)), 0.5) * (1 - 0.3 * t);
+    const fR = Math.max(0.5, (W / 2) * env), fL = Math.max(0.4, W * 0.3 * env);   // tips stay ≥ 0.9 mm wide (2 nozzle widths)
+    const y = t * L, bend = curl * L * 0.22 * t * t, loop = [];
+    const h = (u) => (thick / 2) * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)) + 0.12 + 0.35 * Math.exp(-((((u - fL / (fL + fR)) * (fL + fR)) / 1.1) ** 2)) * (1 - t);
+    for (let k = 0; k < NS; k++) { const u = k / (NS - 1); loop.push(V(-fL + u * (fL + fR), y, bend + h(u))); }
+    for (let k = NS - 2; k > 0; k--) { const u = k / (NS - 1); loop.push(V(-fL + u * (fL + fR), y, floor === null ? bend - h(u) : floor)); }
+    rows.push(loop);
+  }
+  // close both ends to a point so each feather is a solid (printable) body
+  const tip = (r) => { const m = r.reduce((acc, q) => acc.add(q), V(0, 0, 0)).multiplyScalar(1 / r.length); return r.map(() => m.clone()); };
+  rows.unshift(tip(rows[0])); rows.push(tip(rows[rows.length - 1]));
+  const g = gridGeo(rows);
+  if (floor === null) return g;
+  // Group 1 = the flat bottom. It faces the cap, and many feathers share that plane,
+  // so it is not drawn on screen (it flickers); exports still include it.
+  const ix = g.index.array, pz = g.attributes.position, top = [], bot = [];
+  for (let i = 0; i < ix.length; i += 3) {
+    const onFloor = [0, 1, 2].every((k) => Math.abs(pz.getZ(ix[i + k]) - floor) < 1e-6);
+    (onFloor ? bot : top).push(ix[i], ix[i + 1], ix[i + 2]);
+  }
+  g.setIndex([...top, ...bot]); g.clearGroups(); g.addGroup(0, top.length, 0); g.addGroup(top.length, bot.length, 1);
+  return g;
+}
+const hiddenMat = new THREE.MeshBasicMaterial({ visible: false });
+// ---------- membrane wings, traced from the sketches ----------
+// Coordinates are in post radii (1 = 30 mm on the measured post), origin at the
+// post centre, +x toward the back of the head, +y up. `tips` are bony fingers
+// [x, y, bend] in fan order; membranes span between them with scalloped edges.
+// `lobes` are closed outlines through the root (insect wings) with `veins`.
+// `stalk` [anchor, control] carries a high-mounted wing on a rod from the cap.
+const WING_STYLES = {
+  // arm bone root → wrist; upper fingers fan from the wrist, lower ones from the root
+  bat: { root: [-1.0, -0.15], wrist: [0.4, 0.75], armBend: 0.14, scallop: 0.5,
+    tips: [[2.65, 2.5, 0.12, 'w'], [2.35, 1.25, 0.09, 'w'], [1.95, 0.3, 0.07, 'w'], [1.3, -0.55, 0.08], [0.45, -1.1, 0.07]] },
+  dragon: { root: [-0.2, 1.95], scallop: 0.38, stalk: [[-0.78, 0.05], [0.15, 1.1]],
+    tips: [[2.5, 4.0, 0.08], [2.0, 2.75, 0.05], [2.45, 1.95, 0.03], [2.65, 1.6, 0.02], [1.8, 0.45, -0.02], [1.0, 0.9, -0.04]],
+    hooks: [0, 2] },
+  butterfly: { root: [-0.98, 0.14],
+    lobes: [
+      [[-0.98, 0.14], [-0.3, 1.0], [0.6, 1.85], [1.5, 2.25], [2.2, 2.27], [2.62, 2.05], [2.45, 1.5], [2.2, 1.1], [1.75, 0.62], [1.95, 0.35], [1.2, 0.05]],
+      [[-0.98, 0.05], [0.4, -0.1], [1.35, -0.55], [1.7, -1.1], [1.45, -1.35], [0.9, -1.5], [0.2, -1.45], [-0.5, -0.9]]],
+    veins: [[0.6, 1.85], [1.5, 2.25], [2.5, 1.9], [2.2, 1.1], [1.85, 0.45], [1.4, -0.6], [1.45, -1.3], [0.5, -1.45]] },
+  swallowtail: { root: [-0.2, 2.1], stalk: [[-0.55, -0.85], [0.25, 0.8]],
+    lobes: [
+      [[-0.2, 2.1], [0.4, 3.0], [1.3, 3.6], [2.4, 4.0], [3.4, 4.25], [4.0, 4.25], [3.3, 3.95], [2.75, 3.55], [2.6, 2.6], [2.65, 2.2], [1.6, 1.75], [0.6, 1.85]],
+      [[-0.15, 1.95], [0.3, 1.1], [0.75, 0.35], [1.35, 0.3], [1.6, 0.6], [1.72, -0.2], [1.88, -0.15], [1.72, 0.7], [1.55, 1.15], [0.7, 1.75]]],
+    veins: [[1.3, 3.6], [3.5, 4.2], [2.65, 2.4], [1.6, 1.8], [0.75, 0.4], [1.75, -0.12]] },
+  batSwept: { root: [-1.03, 0.27], scallop: 0.4,
+    tips: [[3.9, 2.3, 0.14], [2.6, 1.45, 0.06], [2.4, 0.63, 0.04], [1.4, -0.45, 0], [1.5, -1.45, -0.03], [1.65, -1.9, -0.05]],
+    hooks: [0, 4, 5] },
+};
+const v2 = (a) => new THREE.Vector2(a[0], a[1]);
+function bezPts(a, b, bend, n = 28, toward = null) {
+  const d = b.clone().sub(a), mid = a.clone().add(b).multiplyScalar(0.5);
+  const c = toward ? mid.clone().add(toward.clone().sub(mid).setLength(bend * d.length())) : mid.clone().add(new THREE.Vector2(-d.y, d.x).multiplyScalar(bend));
+  const out = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; out.push(new THREE.Vector2(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y)); }
+  return out;
+}
+function taperTube(pts2, z, r0, r1, closed = false) {
+  const curve = new THREE.CatmullRomCurve3(pts2.map((p) => V(p.x, p.y, z)), closed), seg = Math.max(12, pts2.length * 2), rad = 12;
+  const g = new THREE.TubeGeometry(curve, seg, 1, rad, closed), pos = g.attributes.position;
+  for (let i = 0; i <= seg; i++) { const c = curve.getPointAt(closed ? (i % seg) / seg : i / seg), r = closed ? r0 : r0 + (r1 - r0) * (i / seg);
+    for (let j = 0; j <= rad; j++) { const k = i * (rad + 1) + j, v = V(pos.getX(k), pos.getY(k), pos.getZ(k)).sub(c).multiplyScalar(r).add(c); pos.setXYZ(k, v.x, v.y, v.z); } }
+  g.computeVertexNormals(); return g;
+}
+function slab(pts2, depth) {
+  return new THREE.ExtrudeGeometry(new THREE.Shape(pts2), { depth, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.25, bevelSegments: 2, curveSegments: 1 });
+}
+// ---- organic bat wing: rounded S-curved bones tapering to needle points, a
+// sculpted membrane that sinks between bones and cups outward, thick rim ----
+function tube3(pts, rf, rad = 14) {
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), seg = Math.max(24, pts.length * 2);
+  const g = new THREE.TubeGeometry(curve, seg, 1, rad, false), pos = g.attributes.position;
+  for (let i = 0; i <= seg; i++) { const c = curve.getPointAt(i / seg), r = Math.max(0.04, rf(i / seg));
+    for (let j = 0; j <= rad; j++) { const k = i * (rad + 1) + j, v = V(pos.getX(k), pos.getY(k), pos.getZ(k)).sub(c).multiplyScalar(r).add(c); pos.setXYZ(k, v.x, v.y, v.z); } }
+  g.computeVertexNormals(); return g;
+}
+function sCurve(a, b, bend, n = 40) { // gentle S: bows one way early, eases back near the tip
+  const d = b.clone().sub(a), L = d.length(), pp = new THREE.Vector2(-d.y, d.x).divideScalar(L);
+  const c1 = a.clone().addScaledVector(d, 0.3).addScaledVector(pp, bend * L), c2 = a.clone().addScaledVector(d, 0.7).addScaledVector(pp, -bend * 0.3 * L);
+  const out = []; for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t;
+    out.push(new THREE.Vector2(u*u*u*a.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*b.x, u*u*u*a.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*b.y)); }
+  return out;
+}
+function arcSampler(pts) {
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  const T = cum[cum.length - 1];
+  return (u) => { const L = u * T; let i = 1; while (i < cum.length - 1 && cum[i] < L) i++;
+    const f = (L - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]); return pts[i - 1].clone().lerp(pts[i], Math.min(1, Math.max(0, f))); };
+}
+function organicBat(sty, R, S, add, mt, rr) {
+  const root = S(sty.root), wrist = sty.wrist ? S(sty.wrist) : null;
+  const arm = wrist ? sCurve(root, wrist, sty.armBend || 0.1) : null;
+  const tips = sty.tips.map((t) => {
+    const p = S(t), from = t[3] === 'w' && wrist ? wrist : root, own = sCurve(from, p, t[2]);
+    return { p, own, path: from === wrist ? arm.concat(own.slice(1)) : own };
+  });
+  const Lmax = Math.max(...tips.map((t) => t.p.distanceTo(root)));
+  const lift = (q) => (0.085 * q.distanceTo(root) ** 2) / Lmax;            // whole wing cups outward
+  const zr = mt + rr * 2.2 + 0.3, at = (q, dz = 0) => V(q.x, q.y, zr + lift(q) + dz);
+  // membrane cells between neighbouring bones (Coons patch, scalloped outer edge)
+  for (let i = 0; i < tips.length - 1; i++) {
+    const A = arcSampler(tips[i].path), B = arcSampler(tips[i + 1].path), a1 = tips[i].p, b1 = tips[i + 1].p;
+    const dd = a1.distanceTo(b1), mid = a1.clone().add(b1).multiplyScalar(0.5), inward = root.clone().sub(mid).normalize();
+    const c1 = a1.clone().addScaledVector(inward, sty.scallop * dd * 1.1), c2 = b1.clone().addScaledVector(inward, sty.scallop * dd * 0.25);
+    const Sc = (v) => { const u = 1 - v; return new THREE.Vector2(u*u*u*a1.x + 3*u*u*v*c1.x + 3*u*v*v*c2.x + v*v*v*b1.x, u*u*u*a1.y + 3*u*u*v*c1.y + 3*u*v*v*c2.y + v*v*v*b1.y); };
+    const NU = 40, NV = 16, rows = [];
+    for (let iu = 1; iu <= NU; iu++) {
+      const u = iu / NU, top = [], bot = [];
+      for (let iv = 0; iv <= NV; iv++) {
+        const v = iv / NV, base = A(u).multiplyScalar(1 - v).add(B(u).multiplyScalar(v));
+        const corr = Sc(v).sub(a1.clone().multiplyScalar(1 - v).add(b1.clone().multiplyScalar(v))).multiplyScalar(u);
+        const q = base.add(corr), sink = rr * 1.25 * Math.sin(Math.PI * v) * Math.min(1, u * 4) * (1 - 0.45 * u);
+        top.push(at(q, -sink)); bot.push(at(q, -sink - mt));
+      }
+      rows.push(top.concat(bot.reverse()));
+    }
+    const rootRow = rows[0].map(() => at(root, -mt / 2)), end = rows[rows.length - 1], c = end.reduce((s0, p) => s0.add(p), V(0, 0, 0)).multiplyScalar(1 / end.length);
+    add(gridGeo([rootRow, ...rows, end.map(() => c.clone())]), 'membrane');
+    // thick rounded rim along the scallop: fat where it meets the points, slimmer mid-span
+    const rim = []; for (let k = 0; k <= 40; k++) rim.push(at(Sc(k / 40), -mt / 2));
+    add(tube3(rim, (t) => rr * (0.6 + 0.65 * Math.pow(Math.abs(2 * t - 1), 2.5))), 'rim');
+  }
+  // bones: fat and round at the base, tapering to a needle that runs past the membrane
+  const spike = (pts, len) => { const n = pts.length, d = pts[n - 1].clone().sub(pts[n - 3]).normalize(); return pts.concat([1, 2, 3].map((k) => pts[n - 1].clone().addScaledVector(d, (len * k) / 3))); };
+  tips.forEach((t, i) => {
+    const L = t.own[0].distanceTo(t.p), sf = i === 0 ? 0.2 : 0.13, pts = spike(t.own, L * sf).map((q) => at(q));
+    const r0 = (t.own[0] === root ? 2.1 : 1.8) * rr, uS = 1 / (1 + sf);
+    // full, rounded bone that thins steadily, then pinches to a needle past the membrane
+    add(tube3(pts, (u) => r0 * (0.32 + 0.68 * Math.pow(1 - Math.min(u, uS) / uS, 1.1)) * (u < uS ? 1 : Math.pow(1 - (u - uS) / (1 - uS), 0.75))), 'rib');
+  });
+  if (arm) add(tube3(arm.map((q) => at(q)), (u) => rr * (2.5 - 0.6 * u)), 'rib');
+  // smooth knuckles where bones gather
+  const knuckle = (q, r) => { const m = add(new THREE.SphereGeometry(r, 32, 20), 'knuckle'); m.position.copy(at(q)); m.scale.z = 0.75; };
+  knuckle(root, rr * 2.9); if (wrist) knuckle(wrist, rr * 2.3);
+}
+function buildMembraneWing(sty) {
+  const R = postInfo().r * (wing.span / 115), S = (a) => v2(a).multiplyScalar(R);
+  const mt = Math.max(0.8, wing.thick * 0.6), rr = Math.max(0.9, wing.thick * 0.75), zr = mt + rr * 0.35;
+  const add = (g, name) => { const m = mesh(g, mats.wing, name); m.material.wireframe = wireOn; wingMesh.add(m); return m; };
+  const root = S(sty.root), tipCone = (at, from, len, rad) => {
+    const dir = at.clone().sub(from).normalize(), m = add(new THREE.ConeGeometry(rad, len, 16), 'claw');
+    m.position.set(at.x + dir.x * len * 0.4, at.y + dir.y * len * 0.4, zr); m.rotation.z = Math.atan2(dir.y, dir.x) - Math.PI / 2;
+  };
+  if (sty.tips) { organicBat(sty, R, S, add, mt, rr); }
+  if (sty.lobes) {
+    sty.lobes.forEach((lb, li) => {
+      const pts = new THREE.CatmullRomCurve3(lb.map((a) => V(a[0] * R, a[1] * R, 0)), true, 'centripetal').getSpacedPoints(160).map((p) => new THREE.Vector2(p.x, p.y));
+      const m = add(slab(pts, mt), 'membrane'); m.position.z = li * 0.01;
+      add(taperTube(pts, mt * 0.5, rr * 0.5, rr * 0.5, true), 'rim');
+    });
+    for (const vn of sty.veins) { const pts = bezPts(root, S(vn), 0.06); add(taperTube(pts, zr, rr * 0.9, rr * 0.4), 'rib'); }
+  }
+  // root boss that beds into the cap
+  const boss = add(new THREE.CylinderGeometry(rr * 2.4, rr * 2.8, zr + rr, 32), 'root'); boss.rotation.x = Math.PI / 2; boss.position.set(root.x, root.y, (zr + rr) / 2 - 0.2);
+  if (sty.stalk) { // rod from a loop on the cap up to the wing root
+    const a = S(sty.stalk[0]), c = S(sty.stalk[1]);
+    const curve = new THREE.QuadraticBezierCurve3(V(a.x, a.y, zr), V(c.x, c.y, zr + 2), V(root.x, root.y, zr));
+    add(taperTube(curve.getPoints(40).map((p) => new THREE.Vector2(p.x, p.y)), zr, rr * 1.9, rr * 1.4), 'stalk');
+    const pad = add(new THREE.CylinderGeometry(rr * 3, rr * 3.4, zr + 0.5, 32), 'stalkFoot'); pad.rotation.x = Math.PI / 2; pad.position.set(a.x, a.y, (zr + 0.5) / 2 - 0.2);
+    const ring = add(new THREE.TorusGeometry(rr * 2.6, rr * 0.55, 10, 32), 'loop'); ring.position.set(a.x, a.y, zr + rr * 0.8);
+  }
+}
+// one-piece velcro: a 56 mm, 2 mm pad in the wing's back plane over the post centre,
+// flush with the flat back, for the loop patch to stick to
+function addVelcroPad() {
+  if (wing.mount !== 'direct') return;
+  const g = new THREE.CylinderGeometry(VELCRO.r + 3, VELCRO.r + 3, 2, 96); g.rotateX(Math.PI / 2); g.translate(0, 0, 1);
+  const pad = mesh(g, wing.flatBack ? [mats.wing, mats.wing, hiddenMat] : mats.wing, 'velcroPad'); wingMesh.add(pad);
+}
+function buildWing() { buildWingOnly(); refreshPair(); }
+function buildWingOnly() {
+  wingMesh.traverse((o) => o.geometry && o.geometry.dispose());
+  wingMesh.clear();
+  wingGroup.visible = wing.show;
+  if (!wing.show) { buildPlate(); return; }
+  wingMesh.scale.x = (postInfo().rear < 0) !== wing.mirror ? -1 : 1;
+  const onCap = wing.cap && parts.yoke && !parts.fork;
+  wingMesh.position.z = (onCap && (wing.mount === 'velcro' || wing.mount === 'disc') ? VELCRO.lift + (capLifted ? LIFT : 0) : 0)
+    + (onCap && wing.mount === 'direct' ? 2 * VELCRO.layer - 2.5 + (capLifted ? LIFT : 0) : 0)   // sits on the two patches, not a 2.5 mm cap
+    + (wing.flatBack ? 0.05 : 0);   // a glue line: a flat back exactly on the cap top flickers on screen
+  updateMountNote();
+  if (wing.style !== 'feather') { buildMembraneWing(WING_STYLES[wing.style] || WING_STYLES.bat); addVelcroPad(); buildPlate(); return; }
+  // angel wings: two feather fans from the front edge of the post, the upper one
+  // larger and longer sweeping up-back, the lower one smaller hanging down-back.
+  // Layers rest on each other (no floating gaps): each layer sits one feather
+  // thickness above the last, and every feather shares the same curl.
+  const pr = postInfo().r, fanAt = (x, y, S, N, alDeg, spDeg, layers, zBase) => {
+    const fg = new THREE.Group(); fg.position.set(x, y, 0); wingMesh.add(fg);
+    const al = (alDeg * Math.PI) / 180, sp = (spDeg * Math.PI) / 180, th = wing.thick;
+    const armLen = S * 0.42, arm = (s) => V(Math.cos(al) * armLen * s, Math.sin(al) * armLen * s, 0);
+    const add = (L, W, pos, ang, z) => {
+      const m = mesh(featherGeo(L, W, wing.curl, th, wing.flatBack ? -(zBase + z) : null), wing.flatBack ? [mats.wing, hiddenMat] : mats.wing, 'feather');
+      m.position.copy(pos).setZ(zBase + z); m.rotation.z = ang - Math.PI / 2; mats.wing.wireframe = wireOn; fg.add(m);
+    };
+    for (let i = 0; i < N; i++) { const t = N === 1 ? 1 : i / (N - 1);
+      add(S * (0.42 + 0.36 * t), S * 0.17, arm(0.3 + 0.7 * t), al - 0.17 - sp * (1 - t), th * 0.5 + i * 0.05); }
+    if (layers >= 2) for (let i = 0; i < N; i++) { const t = N === 1 ? 1 : i / (N - 1);
+      add(S * (0.27 + 0.18 * t), S * 0.15, arm(0.18 + 0.72 * t), al - 0.08 - sp * (1 - t) * 0.92, th * 1.35 + i * 0.05); }
+    if (layers >= 3) { const M = N + 2; for (let i = 0; i < M; i++) { const t = i / (M - 1);
+      add(S * (0.14 + 0.06 * t), S * 0.12, arm(0.05 + 0.85 * t), al + 0.1 - sp * (1 - t) * 0.8, th * 2.2 + i * 0.04); } }
+    const sr = S * 0.034, sl = armLen * 0.6;
+    let sg;
+    if (wing.flatBack) {   // print-ready: half-round bar standing on the back plane
+      const sh = new THREE.Shape(); sh.moveTo(sr, 0); sh.absarc(0, 0, sr, 0, Math.PI, false); sh.lineTo(sr, 0);
+      sg = new THREE.ExtrudeGeometry(sh, { depth: sl + sr, bevelEnabled: false, curveSegments: 20 }); sg.translate(0, 0, -(sl + sr) / 2); sg.rotateX(Math.PI / 2);
+    } else sg = new THREE.CapsuleGeometry(sr, sl, 8, 24);
+    const spar = mesh(sg, mats.wing, 'root');
+    spar.scale.z = 0.6; spar.rotation.z = al - Math.PI / 2; spar.position.copy(arm(0.3)).setZ(wing.flatBack ? 0 : zBase + th * 1.4); fg.add(spar);
+  };
+  const S = wing.span, N = Math.round(wing.feathers);
+  const rx = -pr * 0.95, ry = -pr * 0.02;                        // root on the front edge of the post
+  fanAt(rx, ry, S * 1.25, N, wing.sweep, wing.spread, wing.layers, 0.6);           // upper: big and long
+  if (wing.lower) fanAt(rx + pr * 0.05, ry - pr * 0.08, S * 1.25 * wing.lowerSize, Math.max(3, N - 2), wing.lowerAngle, wing.spread * 0.85, Math.min(2, wing.layers), 0);
+  // print-ready: the hub is a dome standing on the back plane (no underside to support)
+  const hr = S * 0.07, dome = () => { const pts = [new THREE.Vector2(0, 0)]; for (let i = 0; i <= 16; i++) { const t = (i / 16) * Math.PI / 2; pts.push(new THREE.Vector2(hr * Math.cos(t), hr * Math.sin(t))); } const g = new THREE.LatheGeometry(pts, 48); g.rotateX(Math.PI / 2); return g; };
+  const hub = mesh(wing.flatBack ? dome() : new THREE.SphereGeometry(hr, 32, 20), mats.wing, 'root');
+  hub.scale.z = wing.flatBack ? 0.55 * 1.6 : 0.55; hub.position.set(rx, ry, wing.flatBack ? 0 : wing.thick * 1.6); wingMesh.add(hub);
+  addVelcroPad();
+  buildPlate();
+}
+const MOUNT_NOTES = {
+  snap: 'The wing sits on a cap over the 60 mm pivot post. The cap stays inside the post edge; two thin clips drop into the post/fork gap only at the pivot pins and click lightly over them. The cup tilts about those pins, so the clips never block it, and the cap pulls off by hand.',
+  direct: 'One printed piece, no cap: the wing has a 56 mm pad on its flat back. Stick a 50 mm round hook patch on the flat top of the post and the loop patch on the pad, then press the wing on. Nothing stops it sliding but the velcro itself, which is strong in shear and weak in peel, so press it on firmly and don\'t pull it off by a feather tip.',
+  disc: 'Just the round disc on top of the post: nothing goes down the sides, so nothing touches the fork arms. A 50 mm velcro patch holds it: hook side on the post top, loop side in the 1 mm pocket under the disc. It can rotate or slide only as far as the velcro lets it.',
+  ring: 'The cap has a full cylinder side again, but only 0.8 mm thick (two nozzle widths) instead of the old thick ring. It wraps the whole post inside the 2.5 mm post/fork gap, leaving about 1.3 mm clear to the fork arms, and clicks lightly over the pivot pins (0.35 mm a side), so it pulls off by hand. A small rounded tab sticks out 5 mm from the top edge on the side away from the fork arch: push it up with a thumbnail to pop the ring off. The cup tilts about the pins, so the ring never blocks it.',
+  velcro: 'A 50 mm round hook-and-loop patch: hook side stuck on the flat top of the post, loop side in a 1 mm pocket under the cap. Two thin clips drop into the post/fork gap at the pivot pins with open slots, so the wing can\'t slide or spin but lifts straight off, and the cup still tilts freely.',
+};
+function updateMountNote() { const n = $('mountNote'); if (n) n.textContent = MOUNT_NOTES[wing.mount] || MOUNT_NOTES.snap; const lr = $('liftRow'); if (lr) lr.style.display = wing.mount !== 'snap' && wing.mount !== 'ring' ? '' : 'none'; }
+function defaultWingPlace() {
+  const d = dims();
+  const p = postInfo(), onPost = parts.yoke && !parts.fork;
+  // root just forward of and below the post centre, so the fan spreads up and back over it
+  // wings are drawn around the post centre; the group sits on the cap top
+  wingGroup.position.set(0, 0, onPost ? p.top + (wing.cap ? 2.5 : 0) : d.faceZ(0) + 0.5);
+  wingGroup.rotation.set(0, 0, 0); wingGroup.scale.set(1, 1, 1);
+}
+function wingXform() { return { p: wingGroup.position.toArray(), r: wingGroup.rotation.toArray().slice(0, 3), s: wingGroup.scale.toArray() }; }
+
+// ---------- dimensions ----------
+const lineMat = new THREE.LineBasicMaterial({ color: 0xe2552f, depthTest: false, transparent: true });
+function label(text, pos, cls = 'dim') { const el = document.createElement('div'); el.className = cls; el.textContent = text; const o = new CSS2DObject(el); o.position.copy(pos); return o; }
+function dimLine(p1, p2, text, tick) {
+  const g = new THREE.Group(), t = tick.clone();
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([p1, p2, p1.clone().add(t), p1.clone().sub(t), p2.clone().add(t), p2.clone().sub(t)]), lineMat));
+  g.children[0].renderOrder = 10;
+  g.add(label(text, p1.clone().add(p2).multiplyScalar(0.5)));
+  return g;
+}
+function buildDims() {
+  dimGroup.traverse((o) => { o.geometry?.dispose(); if (o.element) o.element.remove(); });
+  dimGroup.clear();
+  const d = dims(), f = (v) => `${v.toFixed(1)} mm`, z = d.D + cup.dome + 3;
+  dimGroup.add(dimLine(V(-d.a, -d.b - 10, 0), V(d.a, -d.b - 10, 0), `W ${f(cup.width)}`, V(0, 3, 0)));
+  dimGroup.add(dimLine(V(-d.a - 12, -d.b, 0), V(-d.a - 12, d.b, 0), `H ${f(cup.height)}`, V(3, 0, 0)));
+  const dx = d.a + 10, dy = -d.b + 8;
+  dimGroup.add(dimLine(V(dx, dy, -cup.padT), V(dx, dy, 0), `Cushion ${f(cup.padT)}`, V(0, 3, 0)));
+  dimGroup.add(dimLine(V(dx, dy, 0), V(dx, dy, d.D), `Base ${f(d.D)}`, V(0, 3, 0)));
+  if (parts.yoke && !parts.fork) { const r = Math.min(cup.pivotD / 2, d.aF), zt = d.faceZ(0) + cup.pivotH + 1; dimGroup.add(dimLine(V(-r, -r - 4, zt), V(r, -r - 4, zt), `Pivot Ø ${f(r * 2)}`, V(0, 2, 0))); }
+  if (parts.yoke && !parts.fork) dimGroup.add(dimLine(V(dx, dy, d.faceZ(0)), V(dx, dy, d.faceZ(0) + cup.pivotH), `Pivot ${f(cup.pivotH)}`, V(0, 3, 0)));
+  dimGroup.add(dimLine(V(-d.aP, 0, z), V(d.aP, 0, z), `Face ${f(d.aP * 2)}`, V(0, 2, 0)));
+  dimGroup.add(dimLine(V(0, -d.bP, z), V(0, d.bP, z), f(d.bP * 2), V(2, 0, 0)));
+  dimGroup.visible = document.getElementById('dims').checked;
+}
+function placeGround() {
+  const box = new THREE.Box3().setFromObject(cupGroup);
+  ground.position.y = grid.position.y = box.min.y - 2;
+}
+
+// ---------- UI ----------
+const sliders = (host, obj, spec, onChange) => {
+  for (const [k, label, min, max, step] of spec) {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}"><output></output>`;
+    const inp = row.querySelector('input'), out = row.querySelector('output');
+    const sync = () => { inp.value = obj[k]; out.textContent = (+obj[k]).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0); };
+    inp.addEventListener('input', () => { obj[k] = +inp.value; sync(); onChange(k); save(); });
+    sync(); row.sync = sync; host.appendChild(row);
+  }
+};
+const checks = (host, obj, spec, onChange) => {
+  for (const [k, label] of spec) {
+    const l = document.createElement('label'); l.className = 'chk';
+    l.innerHTML = `<input type="checkbox"> ${label}`;
+    const c = l.querySelector('input'); c.checked = obj[k];
+    c.addEventListener('change', () => { obj[k] = c.checked; onChange(k); save(); });
+    host.appendChild(l);
+  }
+};
+const $ = (id) => document.getElementById(id);
+const rebuildAll = () => { buildCupOnly(); buildWingOnly(); refreshPair(); };
+sliders($('cupCtl'), cup, [
+  ['width', 'Width', 60, 100, 0.5], ['height', 'Height', 75, 120, 0.5], ['square', 'Squareness', 2, 4, 0.05], ['egg', 'Top taper', -0.15, 0.15, 0.01],
+  ['depth', 'Base thickness', 1.5, 40, 0.5], ['taper', 'Side draft', 0, 10, 0.25], ['edge', 'Edge radius', 0.25, 14, 0.25], ['dome', 'Face dome', 0, 8, 0.25],
+  ['padT', 'Cushion thick', 10, 34, 0.5], ['padW', 'Cushion width', 10, 26, 0.5],
+  ['pivotH', 'Pivot height', 0, 35, 0.5], ['pivotD', 'Pivot diameter', 15, 80, 0.5], ['forkAngle', 'Fork angle', -90, 90, 1], ['forkGap', 'Fork–post gap', 1, 6, 0.1], ['pinD', 'Pivot pin dia', 4, 14, 0.5],
+], () => { rebuildAll(); drawLogo(); });
+checks($('partCtl'), parts, [['pad', 'Cushion'], ['yoke', 'Yoke fork on pivot post'], ['fork', 'Fork around whole cup instead'], ['band', 'Headband stub'], ['cable', 'Cable (left cup)'], ['logo', 'Logo print'], ['baffle', 'Inner baffle']], buildCup);
+checks($('wingCtl'), wing, [['show', 'Show wing'], ['cap', 'Cap on pivot post'], ['mirror', 'Flip direction'], ['flatBack', 'Print-ready flat back']], () => { buildWing(); syncGizmo(); });
+checks($('featherCtl'), wing, [['lower', 'Lower wing']], buildWing);
+$('wingStyle').value = wing.style; $('wingMat').value = wing.material;
+const syncStyleUI = () => ($('featherCtl').style.display = wing.style === 'feather' ? '' : 'none');
+syncStyleUI();
+$('wingStyle').addEventListener('change', (e) => { wing.style = e.target.value; syncStyleUI(); buildWing(); save(); });
+$('wingMount').value = wing.mount;
+$('wingMount').addEventListener('change', (e) => { wing.mount = e.target.value; buildWing(); save(); });
+$('liftCap').addEventListener('change', (e) => { capLifted = e.target.checked; buildWing(); });
+$('wingMat').addEventListener('change', (e) => { wing.material = e.target.value; applyColors(); save(); });
+sliders($('wingCtl'), wing, [['span', 'Size', 40, 240, 1], ['thick', 'Thickness', 0.6, 5, 0.1], ['skirt', 'Clip depth', 0, 20, 0.5]], buildWing);
+sliders($('featherCtl'), wing, [
+  ['feathers', 'Feathers', 3, 14, 1], ['spread', 'Spread', 10, 110, 1], ['sweep', 'Arm angle', 0, 180, 1],
+  ['curl', 'Curl', -1, 1.5, 0.05], ['layers', 'Layers', 1, 3, 1], ['lowerSize', 'Lower wing size', 0.25, 0.9, 0.01], ['lowerAngle', 'Lower wing angle', -45, 40, 1],
+], buildWing);
+
+const colorHost = $('colorCtl'), colorInputs = {};
+for (const [k, lbl] of [['shell', 'Shell'], ['pad', 'Cushion'], ['yoke', 'Yoke'], ['band', 'Headband'], ['accent', 'Accent'], ['cable', 'Cable'], ['baffle', 'Baffle'], ['logo', 'Logo']]) {
+  const l = document.createElement('label'); l.innerHTML = `<input type="color"> ${lbl}`;
+  const c = l.querySelector('input'); c.value = colors[k]; colorInputs[k] = c;
+  c.addEventListener('input', () => { colors[k] = c.value; applyColors(); save(); });
+  colorHost.appendChild(l);
+}
+$('wingColor').value = wingColor;
+$('wingColor').addEventListener('input', (e) => { wingColor = e.target.value; applyColors(); save(); });
+document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+  Object.assign(colors, PRESETS[b.dataset.preset]);
+  for (const k in colorInputs) colorInputs[k].value = colors[k];
+  applyColors(); buildCup(); save();
+}));
+document.querySelectorAll('[data-side]').forEach((b) => {
+  b.classList.toggle('on', b.dataset.side === side);
+  b.addEventListener('click', () => { side = b.dataset.side; document.querySelectorAll('[data-side]').forEach((x) => x.classList.toggle('on', x === b)); rebuildAll(); save(); });
+});
+const pairBtns = [$('pairBtn'), $('pairTop')];
+pairBtns.forEach((b) => { b.classList.toggle('on', pairOn); b.addEventListener('click', () => { pairOn = !pairOn; pairBtns.forEach((x) => x.classList.toggle('on', pairOn)); rebuildAll(); save(); goView('iso'); }); });
+$('resetCup').addEventListener('click', () => { Object.assign(cup, CUP_DEFAULTS); $('cupCtl').querySelectorAll('.row').forEach((r) => r.sync()); rebuildAll(); drawLogo(); save(); });
+
+// view toggles
+let wireOn = false;
+$('dims').addEventListener('change', (e) => (dimGroup.visible = e.target.checked));
+$('grid').addEventListener('change', (e) => (grid.visible = e.target.checked));
+$('wire').addEventListener('change', (e) => { wireOn = e.target.checked; scene.traverse((o) => { if (o.isMesh && o.material !== logoMat && !o.userData.ref) for (const m of [].concat(o.material)) if (m !== hiddenMat && m.wireframe !== undefined) m.wireframe = wireOn; }); });
+const setDark = (on) => { scene.background = new THREE.Color(on ? 0x161615 : 0xdcd9d2); grid.material.color.set(on ? 0xffffff : 0x5c574e); ground.material.opacity = on ? 0.35 : 0.18; };
+$('dark').addEventListener('change', (e) => setDark(e.target.checked));
+setDark(false);
+const applySection = () => { renderer.clippingPlanes = $('section').checked ? [section] : []; section.constant = +$('cutx').value; $('cutxo').textContent = $('cutx').value; };
+$('section').addEventListener('change', applySection); $('cutx').addEventListener('input', applySection);
+$('toggle').addEventListener('click', () => $('panel').classList.toggle('hide'));
+
+// ---------- pair: build the opposite cup, then move its meshes into pairRoot ----------
+// The opposite cup is the selected one built for the other side, turned 180° about
+// the vertical axis through the head's mid-plane (where the headband halves meet).
+let pairBusy = false;
+function syncPairWing() {
+  if (!pairWing) return;
+  const p = wingGroup.position, r = wingGroup.rotation;   // mirror across the head plane
+  pairWing.position.set(-p.x, p.y, p.z); pairWing.rotation.set(r.x, -r.y, -r.z); pairWing.scale.copy(wingGroup.scale);
+  pairWing.visible = wingGroup.visible;
+}
+function refreshPair() {
+  if (pairBusy) return;
+  pairRoot.traverse((o) => o.geometry?.dispose()); pairRoot.clear(); pairWing = null;
+  pairRoot.visible = pairOn;
+  if (!pairOn) return;
+  pairBusy = true;
+  const keep = side; side = keep === 'L' ? 'R' : 'L';
+  try {
+    buildCupOnly(); buildWingOnly();
+    const pc = new THREE.Group(); pc.add(...cupGroup.children); plateMesh = null;
+    const pwm = new THREE.Group(); pwm.position.copy(wingMesh.position); pwm.scale.copy(wingMesh.scale); pwm.add(...wingMesh.children);
+    pairWing = new THREE.Group(); pairWing.add(pwm);
+    pairRoot.add(pc, pairWing);
+  } finally { side = keep; buildCupOnly(); buildWingOnly(); pairBusy = false; }
+  pairRoot.rotation.set(0, Math.PI, 0); pairRoot.position.set(0, 0, 2 * pairPlaneZ);
+  syncPairWing();
+}
+
+// camera views
+const views = { iso: [170, 70, 230], front: [0, 10, 330], side: [330, 10, 10], top: [0, 360, 30], back: [0, 10, -330], wearer: [-300, 40, 0] };
+let tween = null;
+function goView(k) {
+  const c = pairOn ? pairPlaneZ : 0, k2 = pairOn ? 1.7 : 1;
+  const to = V(...views[k]).multiplyScalar(k2).add(V(0, 0, c)), from = camera.position.clone(), tgt0 = orbit.target.clone(), tgt1 = V(0, pairOn ? 40 : 8, pairOn ? c : 8);
+  let t = 0; tween = () => { t = Math.min(1, t + 0.06); const e = 1 - Math.pow(1 - t, 3); camera.position.lerpVectors(from, to, e); orbit.target.lerpVectors(tgt0, tgt1, e); if (t === 1) tween = null; };
+}
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => goView(b.dataset.view)));
+camera.position.set(...views.iso); orbit.target.set(0, 8, 8);
+if (pairOn) { goView('iso'); while (tween) tween(); }   // frame both cups at start
+
+// ---------- transform gizmo ----------
+const gizmo = new TransformControls(camera, renderer.domElement);
+gizmo.setSize(0.8);
+scene.add(gizmo.getHelper());
+gizmo.addEventListener('objectChange', syncPairWing);
+gizmo.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; if (!e.value) save(); });
+let gizmoTarget = 'wing';
+function syncGizmo() {
+  gizmo.detach();
+  if (gizmoTarget === 'wing' && wing.show) gizmo.attach(wingGroup);
+  if (gizmoTarget === 'ref' && refGroup.children.length) gizmo.attach(refGroup);
+}
+document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { gizmo.setMode(b.dataset.mode); document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b)); }));
+document.querySelectorAll('[data-target]').forEach((b) => b.addEventListener('click', () => { gizmoTarget = b.dataset.target; document.querySelectorAll('[data-target]').forEach((x) => x.classList.toggle('on', x === b)); syncGizmo(); }));
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { e.preventDefault(); $('dims').click(); return; } // toggle dimension labels
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const m = { w: 'translate', e: 'rotate', r: 'scale' }[e.key.toLowerCase()];
+  if (m) document.querySelector(`[data-mode="${m}"]`).click();
+});
+$('resetWing').addEventListener('click', () => { defaultWingPlace(); save(); });
+
+// ---------- measuring ----------
+let measuring = false, mPts = [];
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let downAt = null;
+$('measure').addEventListener('click', (e) => { measuring = !measuring; e.target.classList.toggle('on', measuring); renderer.domElement.style.cursor = measuring ? 'crosshair' : ''; });
+$('clearMeasure').addEventListener('click', clearMeasure);
+function clearMeasure() { measureGroup.traverse((o) => { o.geometry?.dispose(); if (o.element) o.element.remove(); }); measureGroup.clear(); mPts = []; }
+renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX, e.clientY]));
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!measuring || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+  ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const targets = []; [cupGroup, wingGroup, refGroup].forEach((g) => g.visible && g.traverse((o) => o.isMesh && o.visible && targets.push(o)));
+  const hit = ray.intersectObjects(targets, false)[0];
+  if (!hit) return;
+  if (mPts.length === 2) clearMeasure();
+  mPts.push(hit.point.clone());
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 8), new THREE.MeshBasicMaterial({ color: 0xe2552f, depthTest: false }));
+  dot.renderOrder = 11; dot.position.copy(hit.point); measureGroup.add(dot);
+  if (mPts.length === 2) {
+    const [p, q] = mPts, l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), lineMat); l.renderOrder = 10;
+    measureGroup.add(l);
+    const dv = q.clone().sub(p);
+    measureGroup.add(label(`${p.distanceTo(q).toFixed(1)} mm  (x ${dv.x.toFixed(1)} y ${dv.y.toFixed(1)} z ${dv.z.toFixed(1)})`, p.clone().add(q).multiplyScalar(0.5), 'dim m'));
+  }
+});
+
+// ---------- import ----------
+const status = (msg, ms = 0) => { const s = $('status'); s.textContent = msg; s.style.display = msg ? 'block' : 'none'; if (ms) setTimeout(() => (s.style.display = 'none'), ms); };
+const refMat = () => $('refGhost').checked
+  ? new THREE.MeshStandardMaterial({ color: 0x4aa3ff, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5 })
+  : new THREE.MeshStandardMaterial({ color: 0xf0eeea, roughness: 0.45, side: THREE.DoubleSide });
+let refInner = null;
+function setRef(obj) {
+  refGroup.clear(); refGroup.position.set(0, 0, 0); refGroup.rotation.set(0, 0, 0); refGroup.scale.set(1, 1, 1);
+  obj.traverse((o) => { if (o.isMesh) { o.userData.origMat = o.material; o.material = refMat(); o.userData.ref = true; o.castShadow = true; } });
+  const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new THREE.Vector3());
+  obj.position.sub(c);
+  refInner = obj; refGroup.add(obj);
+  $('refScale').value = 1; $('refScaleo').textContent = '1';
+  const sz = box.getSize(new THREE.Vector3());
+  status(`Imported: ${sz.x.toFixed(1)} × ${sz.y.toFixed(1)} × ${sz.z.toFixed(1)} (file units). Use “Fit to cup” if it isn't in mm.`, 7000);
+  gizmoTarget = 'ref'; document.querySelectorAll('[data-target]').forEach((x) => x.classList.toggle('on', x.dataset.target === 'ref'));
+  syncGizmo();
+}
+async function loadOcct() {
+  if (window.occtimportjs) return window.occtimportjs;
+  await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
+  return window.occtimportjs;
+}
+async function importFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  status(`Loading ${file.name}…`);
+  try {
+    const buf = await file.arrayBuffer();
+    if (ext === 'stl') {
+      const g = new STLLoader().parse(buf); g.computeVertexNormals(); setRef(new THREE.Mesh(g));
+    } else if (ext === 'obj') {
+      setRef(new OBJLoader().parse(new TextDecoder().decode(buf)));
+    } else if (ext === 'glb' || ext === 'gltf') {
+      const gl = await new GLTFLoader().parseAsync(buf, ''); setRef(gl.scene);
+    } else if (ext === 'step' || ext === 'stp') {
+      status('Loading STEP reader (first time takes a few seconds)…');
+      const occt = await (await loadOcct())({ locateFile: (f) => 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/' + f });
+      const res = occt.ReadStepFile(new Uint8Array(buf), null);
+      if (!res.success) throw new Error('STEP file could not be read');
+      const grp = new THREE.Group();
+      for (const m of res.meshes) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(m.attributes.position.array, 3));
+        if (m.attributes.normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(m.attributes.normal.array, 3));
+        g.setIndex(new THREE.Uint32BufferAttribute(Uint32Array.from(m.index.array), 1));
+        if (!m.attributes.normal) g.computeVertexNormals();
+        grp.add(new THREE.Mesh(g));
+      }
+      setRef(grp);
+    } else throw new Error('Unsupported file type: .' + ext + ' (use STL, OBJ, GLB/GLTF or STEP)');
+  } catch (err) { console.error(err); status('Import failed: ' + err.message, 8000); }
+}
+$('file').addEventListener('change', (e) => e.target.files[0] && importFile(e.target.files[0]));
+let dragN = 0;
+addEventListener('dragenter', (e) => { e.preventDefault(); dragN++; $('drop').style.display = 'flex'; });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); dragN = 0; $('drop').style.display = 'none'; const f = e.dataTransfer.files[0]; if (f) importFile(f); });
+$('refScale').addEventListener('input', (e) => { refGroup.scale.setScalar(+e.target.value); $('refScaleo').textContent = (+e.target.value).toFixed(2); });
+$('refFit').addEventListener('click', () => {
+  if (!refInner) return status('Import a model first.', 2500);
+  refGroup.scale.setScalar(1); refGroup.updateMatrixWorld();
+  const sz = new THREE.Box3().setFromObject(refInner).getSize(new THREE.Vector3());
+  // the largest dimension of a single earcup model ≈ the cup height
+  const s = cup.height / Math.max(sz.x, sz.y, sz.z);
+  refGroup.scale.setScalar(s); $('refScale').value = s; $('refScaleo').textContent = s.toFixed(2);
+  status('Scaled so the longest side matches the cup height. Fine-tune with the gizmo.', 4000);
+});
+$('refClear').addEventListener('click', () => { refGroup.clear(); refInner = null; syncGizmo(); });
+$('refGhost').addEventListener('change', () => refInner?.traverse((o) => { if (o.isMesh) o.material = refMat(); }));
+$('showCup').addEventListener('change', (e) => { cupGroup.visible = e.target.checked; dimGroup.visible = e.target.checked && $('dims').checked; });
+
+// ---------- export ----------
+// Downloads. Inside the Claude artifact viewer, files go through its `downloads`
+// capability, which only accepts some extensions (zip yes, stl/glb no), so models are
+// wrapped in a zip there. Opened as a normal page, a plain download link is used.
+let dlNS = null;
+if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { dlNS = d; }).catch(() => {});
+const SAVE_OK = /\.(png|jpe?g|gif|webp|txt|json|md|csv|html|svg|pdf|zip)$/i;
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (u8) => { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+async function zipBlob(files) {            // files: [[name, Blob]] → stored (uncompressed) zip
+  const parts = [], central = []; let off = 0;
+  for (const [name, blob] of files) {
+    const data = new Uint8Array(await blob.arrayBuffer()), nm = new TextEncoder().encode(name), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, crc, true);
+    h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    parts.push(h, nm, data); central.push(c, nm); off += 30 + nm.length + data.length;
+  }
+  const size = central.reduce((n, x) => n + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, e], { type: 'application/zip' });
+}
+const SAVE_ERR = { declined: 'Download cancelled.', rate_limited: 'Another download is waiting. Try again in a moment.', host_unavailable: 'This app can\'t save files. Open the page in a browser to download.' };
+async function download(blob, name) {
+  if (!dlNS) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); return; }
+  let data = blob, fname = name;
+  if (!SAVE_OK.test(name)) { data = await zipBlob([[name, blob]]); fname = name.replace(/\.[^.]+$/, '') + '.zip'; }
+  try { await dlNS.save({ filename: fname, data }); status('Saved ' + fname, 3000); }
+  catch (e) { status(SAVE_ERR[e && e.code] || 'Download isn\'t available here.', 5000); }
+}
+// in the artifact viewer each zip is an uploaded asset; elsewhere it sits in ./print/
+const PRINT_ZIPS = {
+  expPrint: ['/_blob/db1177353d6e1298f82fcca09cd16f7c', 'm20x-angel-wings-print-files.zip'],
+  expVelcro: ['/_blob/2c9cee2e9916870f5c42aee2201b3ea9', 'm20x-angel-wings-velcro.zip'],
+};
+for (const [id, [blob, file]] of Object.entries(PRINT_ZIPS)) $(id).addEventListener('click', async () => {
+  try { const r = await fetch(dlNS ? blob : 'print/' + file); if (!r.ok) throw new Error(r.status); await download(await r.blob(), file); }
+  catch { status('Print files not found next to this page (they are in the print folder).', 5000); }
+});
+// frame: optional Matrix4 whose local space is the print space; flip: turn the part
+// upside down (caps print top-down). With a frame the part is centred and set on z = 0.
+function exportSTL(objects, name, { frame = null, flip = false } = {}) {
+  const inv = frame ? frame.clone().invert() : null, out = [], a = V(0, 0, 0), b = V(0, 0, 0), c = V(0, 0, 0), ab = V(0, 0, 0), ac = V(0, 0, 0);
+  for (const o of objects) { o.updateMatrixWorld(true); o.traverse((m) => {
+    if (!m.isMesh || m.userData.noExport || m.material === logoMat || m.name === 'sideLabel') return;
+    const M = m.matrixWorld.clone(); if (inv) M.premultiply(inv);
+    if (flip) M.premultiply(new THREE.Matrix4().makeRotationX(Math.PI));
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(M);
+    // Each mesh is a closed shell. If its signed volume is negative (a mirrored part, or one
+    // built with reversed winding) rewind it, or slicers read it as inside-out.
+    const p = g.attributes.position; let vol = 0;
+    for (let i = 0; i < p.count; i += 3) { a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2); vol += a.dot(ab.crossVectors(b, c)); }
+    const rev = vol < 0;
+    for (let i = 0; i < p.count; i += 3) {
+      a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, rev ? i + 2 : i + 1); c.fromBufferAttribute(p, rev ? i + 1 : i + 2);
+      if (ab.subVectors(b, a).cross(ac.subVectors(c, a)).lengthSq() < 1e-12) continue;   // drop zero-area slivers at mesh poles
+      out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    }
+    g.dispose();
+  }); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  if (frame || flip) {
+    geo.computeBoundingBox(); const bb = geo.boundingBox; geo.translate(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, -bb.min.z);
+    // flat backs are staggered by hundredths of a mm on screen (stops flicker); put them all exactly on the bed
+    const ps = geo.attributes.position; for (let i = 0; i < ps.count; i++) if (ps.getZ(i) < 0.08) ps.setZ(i, 0);
+  }
+  geo.computeVertexNormals();
+  download(new Blob([new STLExporter().parse(new THREE.Mesh(geo), { binary: true })], { type: 'model/stl' }), name);
+  geo.dispose();
+}
+// print space of the wing: its own back plane (wingMesh), but keeping the left/right mirror
+const wingPrintFrame = () => { wingMesh.updateMatrixWorld(true); const s = wingMesh.scale; return wingMesh.matrixWorld.clone().multiply(new THREE.Matrix4().makeScale(1 / s.x, 1 / s.y, 1 / s.z)); };
+$('expCup').addEventListener('click', () => exportSTL(cupGroup.children.filter((c) => c !== plateMesh), `m20x-earcup-${side}.stl`));
+$('expWing').addEventListener('click', () => exportSTL([wingGroup, ...(plateMesh ? [plateMesh] : [])], 'm20x-wing.stl'));
+$('expWingOnly').addEventListener('click', () => exportSTL([wingMesh], `m20x-wing-${wing.style}-${side === 'L' ? 'left' : 'right'}.stl`, { frame: wingPrintFrame() }));
+$('expCap').addEventListener('click', () => wing.mount === 'direct' ? status('The one-piece velcro wing has no cap: use Wing STL.', 4000) : plateMesh && exportSTL([plateMesh], `m20x-cap-${wing.mount}.stl`, { flip: true }));
+$('expGlb').addEventListener('click', async () => {
+  const root = new THREE.Group(); root.add(cupGroup.clone(), wingGroup.clone());
+  const glb = await new GLTFExporter().parseAsync(root, { binary: true });
+  download(new Blob([glb], { type: 'model/gltf-binary' }), 'm20x-ear-wing.glb');
+});
+$('expPng').addEventListener('click', () => { gizmo.getHelper().visible = false; renderer.render(scene, camera); renderer.domElement.toBlob((b) => download(b, 'm20x-ear.png')); gizmo.getHelper().visible = true; });
+
+// ---------- go ----------
+applyColors();
+rebuildAll();
+if (store.wingXform) { wingGroup.position.fromArray(store.wingXform.p); wingGroup.rotation.set(...store.wingXform.r); wingGroup.scale.fromArray(store.wingXform.s); } else defaultWingPlace();
+syncGizmo();
+applySection();
+
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight); });
+renderer.setAnimationLoop(() => { tween?.(); syncPairWing(); orbit.update(); renderer.render(scene, camera); labelRenderer.render(scene, camera); });
+window.__ear = { scene, camera, orbit, goView, cup, wing };
+</script>
+</body>
+</html>
