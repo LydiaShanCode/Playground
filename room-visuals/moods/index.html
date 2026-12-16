@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mood Matrix</title>
+<script>if (!location.pathname.endsWith('/') && !location.pathname.endsWith('.html') && location.protocol.startsWith('http') && !location.hostname.endsWith('claude.ai') && !location.hostname.endsWith('claudeusercontent.com')) location.replace(location.pathname + '/' + location.search + location.hash);</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+/* VOICE hushed, a working chart that happens to be a painting
+   IDEA one continuous painted field: brightness runs left to right, energy bottom to top, and a song is a point anywhere on it
+   PICTURE sixteen live oil sketches feathered into each other over a soft colour field, plus a moving point with its blended reading
+   COLOUR fixed wall of cloud-mauve #39333a, ink #f1e6d8, apricot #e8b07c for the point and your painting, grey #a79e98 for keys, BPM and genres
+   TYPE Cormorant Garamond for axis words and mood names, Source Sans 3 for the small grey facts
+   LAYOUT energy labels at left, the square field, brightness labels and keys underneath; on phones the reading sits below the field */
+:root{color-scheme:dark;--bg:#39333a;--ink:#f1e6d8;--meta:#a79e98;--dim:#857c79;--line:#5b525a;--accent:#e8b07c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1100px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px) 48px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px 24px;margin-bottom:clamp(16px,3vw,28px)}
+h1{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:clamp(34px,4.5vw,48px);line-height:1.05;letter-spacing:-.01em;margin:0}
+.back{color:var(--meta);text-decoration:none;border-bottom:1px solid var(--line);padding:10px 0}
+.back:hover{color:var(--ink)}
+.matrix{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto;gap:10px 14px}
+.rows{display:grid;grid-template-rows:repeat(4,minmax(0,1fr));align-items:center;align-self:start}
+.rowhead{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;display:flex;flex-direction:column;align-items:center;gap:2px}
+.rowhead b,.colhead b{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:21px;line-height:1.1}
+.rowhead small,.colhead small{font-size:13px;color:var(--meta);line-height:1.35}
+.cols{grid-column:2;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.colhead{display:flex;flex-direction:column;text-align:center;align-items:center}
+.axis{grid-column:2;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--meta)}
+.axis i{flex:1;height:1px;background:linear-gradient(90deg,var(--line),var(--accent))}
+.stage{position:relative}
+.field{position:relative;aspect-ratio:1;overflow:hidden;border-radius:3px;cursor:crosshair;touch-action:manipulation;box-shadow:0 18px 40px -24px #000}
+.field:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.backdrop{position:absolute;inset:0;width:100%;height:100%;filter:blur(10px)}
+.tile{position:absolute;width:25%;height:25%}
+
+.tile canvas{position:absolute;left:-25%;top:-25%;width:150%;height:150%;display:block;
+}
+.dot{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid #fff8ee;background:color-mix(in srgb,var(--accent) 70%,transparent);box-shadow:0 0 0 6px rgba(232,176,124,.28),0 0 22px 6px rgba(255,220,170,.45);pointer-events:none;opacity:0;transition:opacity .15s}
+.reading{position:absolute;width:min(300px,70%);padding:12px 14px;background:rgba(28,22,28,.9);border-radius:4px;box-shadow:0 10px 30px -12px #000;pointer-events:none;opacity:0;transition:opacity .15s;z-index:3}
+.stage.live .dot,.stage.live .reading{opacity:1}
+.reading .name{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:21px;line-height:1.15;margin-bottom:2px}
+.reading .mix{font-size:13px;color:var(--accent);margin-bottom:6px}
+.facts{margin:0;font-size:13px;line-height:1.45;color:#d2c7bd}
+.facts>span{display:block}
+.facts .k{color:var(--meta)}
+.hint{grid-column:2;margin:4px 0 0;font-size:13px;color:var(--dim)}
+@media(max-width:600px){
+  .matrix{gap:8px 8px}
+  .rowhead b,.colhead b{font-size:16px}
+  .rowhead small{display:none}
+  .cols{gap:4px}
+  .colhead small{font-size:13px;line-height:1.25}
+  .reading{position:static;width:auto;opacity:1;margin-top:16px;padding:14px 0 0;background:none;box-shadow:none;border-top:1px solid var(--line)}
+  .stage .dot{opacity:1}
+}
+@media(prefers-reduced-motion:reduce){.dot,.reading{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Mood Matrix</h1>
+    <a class="back" href="../">Open Room Visuals</a>
+  </header>
+  <div class="matrix" id="matrix">
+    <div class="rows" id="rows"></div>
+    <div class="stage" id="stage">
+      <div class="field" id="field" tabindex="0" role="img" aria-label="Mood field: brightness from dark (left) to bright (right), energy from calm (bottom) to energetic (top). Hover, tap or use the arrow keys to read a point.">
+        <canvas class="backdrop" id="backdrop" aria-hidden="true"></canvas>
+      </div>
+      <div class="dot" id="dot"></div>
+      <div class="reading" id="reading" aria-live="polite"></div>
+    </div>
+    <div></div><div class="cols" id="cols"></div>
+    <div></div><div class="axis">Dark<i></i>Bright</div>
+    <div></div><p class="hint">A song lands anywhere on the field. Point at it to read the blend.</p>
+  </div>
+</div>
+
+<script>
+{
+const COLS = [
+  { name: 'Calm', bpm: '≈50–75 BPM', energy: 0.08 },
+  { name: 'Easy', bpm: '≈75–100 BPM', energy: 0.38 },
+  { name: 'Driving', bpm: '≈100–130 BPM', energy: 0.68 },
+  { name: 'Energetic', bpm: '≈130–180 BPM', energy: 1 },
+];
+const ROWS = [
+  { name: 'Bright', keys: 'C, G, D, A, E major · Lydian' },
+  { name: 'Warm', keys: 'F, B♭, D major · Mixolydian' },
+  { name: 'Dusky', keys: 'A, D, G, C minor · Dorian' },
+  { name: 'Dark', keys: 'F, B♭, C♯, E, B minor · Phrygian, Aeolian' },
+];
+
+// Each row runs between a calm palette and an energetic one; cells in between are blends.
+// Keys: top sky, horizon, glow, cloud, lit edge, cloud shadow, hills, ground dark/light, tree dark/light
+const ROW_PAL = [
+  [{ top: '#b4cbd8', hor: '#f4dcc0', glow: '#fff0d6', cloud: '#e4dad3', lit: '#fff6ea', shade: '#c4bcc0', hills: '#b9bccb', g1: '#a99a62', g2: '#d4c08a', t1: '#6f7352', t2: '#a7a678' },
+   { top: '#3f7ec2', hor: '#f6d68a', glow: '#fff2c4', cloud: '#e9e0d0', lit: '#fffaf0', shade: '#7d879c', hills: '#6c7f9e', g1: '#b07e1e', g2: '#e8b840', t1: '#34421c', t2: '#7f8f2c' }],
+  [{ top: '#b3c3cc', hor: '#f0c9a0', glow: '#ffe3bc', cloud: '#a8999a', lit: '#f2c4a4', shade: '#867a80', hills: '#a3a0b2', g1: '#8a6c34', g2: '#c4a25a', t1: '#4a3e28', t2: '#7a6a3a' },
+   { top: '#a69ca4', hor: '#f2a24a', glow: '#ffcf7e', cloud: '#8a5e4c', lit: '#ffbf78', shade: '#5e4048', hills: '#7c5c62', g1: '#9a6418', g2: '#e0a236', t1: '#33240f', t2: '#6e4a1a' }],
+  [{ top: '#5d6286', hor: '#d9967a', glow: '#f2b08c', cloud: '#6c6078', lit: '#e7a08a', shade: '#4a4258', hills: '#4e4c66', g1: '#4a3c2c', g2: '#7a6444', t1: '#221c1a', t2: '#4a3a2c' },
+   { top: '#2f3a3c', hor: '#8f6a4c', glow: '#c98a5a', cloud: '#3c4240', lit: '#b08260', shade: '#222826', hills: '#30363a', g1: '#33301c', g2: '#5c5432', t1: '#151810', t2: '#33361e' }],
+  [{ top: '#121a2b', hor: '#3a4359', glow: '#c9cdbf', cloud: '#262c3c', lit: '#8a93a6', shade: '#181c28', hills: '#222738', g1: '#1c1d16', g2: '#3a3a2c', t1: '#0e100c', t2: '#26291e' },
+   { top: '#1a221e', hor: '#4a5848', glow: '#9aa898', cloud: '#2a302b', lit: '#8e9a8c', shade: '#141814', hills: '#202723', g1: '#26261a', g2: '#46462c', t1: '#0c100c', t2: '#22281a' }],
+];
+const GOLDEN = { top: '#9db7c9', hor: '#eab98a', glow: '#ffd9a8', cloud: '#8a7b80', lit: '#eaa98a', shade: '#6d6068', hills: '#8d8aa0', g1: '#7a5c26', g2: '#b48c42', t1: '#3c3020', t2: '#6c5a2c' };
+
+const CELLS = [
+  // Bright
+  ['Morning haze', '50–75', 'C major, F major, Lydian', 'ambient, bossa nova, classical guitar'],
+  ['Spring breeze', '75–100', 'G major, D major', 'acoustic pop, folk-pop, soft rock'],
+  ['Midday meadow', '100–130', 'D major, E major, A major', 'pop, disco, city pop, French house'],
+  ['Squall in sunlight', '130–180', 'A major, E major, B major, Lydian', 'euphoric trance, J-pop, pop-punk, happy hardcore'],
+  // Warm
+  ['Still afternoon', '50–75', 'F major, B♭ major', 'lo-fi, jazz ballads, chamber folk'],
+  ['Golden hour', '75–100', 'D major, F major, B♭ major, Mixolydian', 'neo-soul, lo-fi hip-hop, folk, chamber pop'],
+  ['Windy afternoon', '100–130', 'G major, A Mixolydian, E Dorian', 'indie, funk, Afrobeat, deep house'],
+  ['Harvest dance', '130–160', 'D Mixolydian, A major', 'Afro-house, rock, samba, funk'],
+  // Dusky
+  ['Twilight', '50–75', 'A minor, E minor, Dorian', 'downtempo, indie folk, neo-classical'],
+  ['Fading light', '75–100', 'D minor, G minor, Dorian', 'trip-hop, alt-R&B, cinematic'],
+  ['Gathering storm', '100–130', 'C minor, G minor, F minor', 'post-rock, darkwave, deep techno'],
+  ['Gale', '130–170', 'E minor, A minor', 'drum & bass, breakbeat, alt-rock'],
+  // Dark
+  ['Nocturne', '50–75', 'F minor, C♯ minor, B♭ minor, Aeolian', 'dark ambient, sad piano, Nordic classical'],
+  ['Moonlit fog', '75–100', 'B♭ minor, E♭ minor', 'doom jazz, slow trap, darkwave'],
+  ['Night wind', '100–130', 'F♯ minor, C minor, Phrygian', 'techno, industrial, dark synthwave'],
+  ['Tempest', '130–180', 'E minor, B minor, Phrygian', 'drum & bass, metal, dubstep, hard techno'],
+];
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const toHex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+const mixHex = (a, b, t) => { const A = hex(a), B = hex(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); };
+
+const SUN = [[0.2, 0.55, 0.5, 0.25], [0.12, 0.66, 0.55, 0.7], [0.15, 0.74, 0.4, 0.8], [0.7, 0.22, 0.6, 0.3]]; // calm x,y → energetic x,y per row
+const MOODS = CELLS.map(([title, bpm, keys, genres], i) => {
+  const r = Math.floor(i / 4), c = i % 4, t = c / 3, [a, b] = ROW_PAL[r];
+  const ref = r === 1 && c === 1;
+  const p = ref ? GOLDEN : Object.fromEntries(Object.keys(a).map((k) => [k, mixHex(a[k], b[k], t)]));
+  const s = SUN[r];
+  return {
+    title, bpm, keys, genres, ref, p, r, c,
+    sun: ref ? [0.08, 0.66] : [s[0] + (s[2] - s[0]) * t, s[1] + (s[3] - s[1]) * t],
+    moon: r === 3 && c === 0,
+    clouds: 0.4 + t * 0.55 + (r >= 2 ? 0.1 : 0),
+    mist: (c === 0 && (r === 0 || r === 3)) ? 0.45 : (r === 3 && c === 1 ? 0.55 : 0),
+    flash: r === 3 && c === 3,
+  };
+});
+
+
+// ---------- the painter ----------
+const mix = (a, b, t) => { const A = hex(a), B = hex(b); return A.map((v, i) => Math.round(v + (B[i] - v) * t)); };
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const layer = (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; return cv; };
+const rng = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+
+const BLEED = 0.25; // how far each painting reaches into its neighbours (in tile widths)
+class Scene {
+  constructor(cv, mood, energy, seed) {
+    this.cv = cv; this.m = mood; this.e = energy; this.seed = seed;
+    this.ctx = cv.getContext('2d'); this.flash = 0; this.nextFlash = 2 + seed % 3;
+    this.resize();
+  }
+  resize() {
+    const r = this.cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (!W || !H || (W === this.W && H === this.H)) return;
+    this.W = this.cv.width = W; this.H = this.cv.height = H;
+    this.build();
+    this.draw(0);
+  }
+  // Position across the whole field (0..1), so horizons and hills continue from tile to tile.
+  gx(x) { return (3 - this.m.r - BLEED + (1 + 2 * BLEED) * (x / this.W)) / 4; }
+  get rowSeed() { return (3 - this.m.c) * 1.7 + 0.4; }
+  groundY(x) { const g = this.gx(x), H = this.H; return H * (0.79 + 0.035 * Math.sin(g * 7.5 + this.rowSeed) + 0.012 * Math.sin(g * 21 + this.rowSeed * 3)); }
+  dab(g, x, y, rx, ry, rot, col, a) { g.fillStyle = rgba(col, a); g.beginPath(); g.ellipse(x, y, Math.max(0.5, rx), Math.max(0.5, ry), rot, 0, Math.PI * 2); g.fill(); }
+  build() {
+    const { W, H, m, e } = this, p = m.p, R = rng(this.seed * 7919 + 13);
+    const S = W * 0.011 * (1 + e * 0.45); // brush size grows with energy
+    const lean = -0.15 - e * 0.35; // strokes tilt with the wind
+
+    // Sky
+    const sky = layer(W, H), g = sky.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, H * 0.82);
+    gr.addColorStop(0, p.top); gr.addColorStop(1, p.hor);
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    const [sx, sy] = [m.sun[0] * W, m.sun[1] * H];
+    const glow = g.createRadialGradient(sx, sy, 0, sx, sy, W * (m.moon ? 0.35 : 0.7));
+    glow.addColorStop(0, rgba(hex(p.glow), m.moon ? 0.45 : 0.75)); glow.addColorStop(1, rgba(hex(p.glow), 0));
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    if (m.moon) { this.dab(g, sx, sy, W * 0.028, W * 0.028, 0, hex('#ece8d6'), 0.95); }
+    for (let i = 0; i < 700; i++) { // scumbled sky
+      const x = R() * W, y = R() * H * 0.85, t = clamp(y / (H * 0.82), 0, 1);
+      const c = mix(p.top, p.hor, clamp(t + (R() - 0.5) * 0.25, 0, 1));
+      g.strokeStyle = rgba(c, 0.1 + R() * 0.12); g.lineWidth = S * (0.6 + R()); g.lineCap = 'round';
+      const a = lean + (R() - 0.5) * 0.6, len = S * (3 + R() * 5);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); g.stroke();
+    }
+    this.sky = sky;
+
+    // Clouds on a 2W strip so they can drift and wrap
+    const cl = layer(W * 2, H), c = cl.getContext('2d');
+    const n = Math.round(3 + m.clouds * 5), sunLeft = m.sun[0] < 0.5;
+    for (let k = 0; k < n; k++) {
+      const cx = (k + R() * 0.6) / n * W * 2, cy = H * (0.1 + R() * 0.38);
+      const cw = W * (0.22 + R() * 0.3) * (1 + e * 0.5), ch = H * (0.07 + R() * 0.09) * (1.2 - e * 0.3);
+      const dabs = 60 + Math.round(m.clouds * 40);
+      for (let i = 0; i < dabs; i++) {
+        const u = R() - 0.5, v = (R() - 0.5) * (1 - Math.abs(u) * 1.4);
+        const x = cx + u * cw, y = cy + v * ch * 2 - Math.abs(u) * ch * 0.4 * (sunLeft ? -1 : 1) * e;
+        const side = sunLeft ? 0.5 - u : 0.5 + u;
+        const lit = clamp((0.5 - v * 2) * side * 1.6 - 0.25, 0, 1);
+        let col = mix(p.cloud, p.lit, lit);
+        col = mix(`#${col.map((q) => q.toString(16).padStart(2, '0')).join('')}`, p.shade, clamp(v * 1.6 + 0.2, 0, 0.7));
+        const rx = S * (1.6 + R() * 2.8), ry = rx * (0.45 + R() * 0.35), rot = lean * 0.6 + (R() - 0.5) * 0.5;
+        for (const off of [0, -W * 2, W * 2]) if (x + off > -rx * 2 && x + off < W * 2 + rx * 2) this.dab(c, x + off, y, rx, ry, rot, col, 0.5 + R() * 0.4);
+      }
+      if (e > 0.4) for (let i = 0; i < 8 * e; i++) { // torn wisps in strong wind
+        const x = cx + (R() - 0.5) * cw * 1.4, y = cy + ch * (0.4 + R()), len = S * (6 + R() * 10);
+        c.strokeStyle = rgba(hex(p.shade), 0.35); c.lineWidth = S * 0.5;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(lean) * len, y + Math.sin(lean) * len); c.stroke();
+      }
+    }
+    this.clouds = cl;
+
+    // Hills, ground, grass
+    const gd = layer(W, H), q = gd.getContext('2d');
+    const haze = mix(p.hills, p.hor, 0.25);
+    q.fillStyle = rgba(haze, 1); q.beginPath(); q.moveTo(0, H);
+    for (let x = 0; x <= W; x += W / 40) q.lineTo(x, H * (0.67 + 0.045 * Math.sin(this.gx(x) * 13 + this.rowSeed * 2) + 0.022 * Math.sin(this.gx(x) * 37 + this.rowSeed)));
+    q.lineTo(W, H); q.fill();
+    const gg = q.createLinearGradient(0, H * 0.6, 0, H);
+    gg.addColorStop(0, p.g2); gg.addColorStop(1, p.g1);
+    q.fillStyle = gg; q.beginPath(); q.moveTo(0, H);
+    for (let x = 0; x <= W; x += W / 40) q.lineTo(x, this.groundY(x));
+    q.lineTo(W, H); q.fill();
+    for (let i = 0; i < 1100; i++) {
+      const x = R() * W, y = this.groundY(x) + R() * (H - this.groundY(x));
+      const col = mix(p.g1, p.g2, R());
+      q.strokeStyle = rgba(col, 0.35 + R() * 0.35); q.lineWidth = S * (0.25 + R() * 0.45);
+      const a = lean - 0.4 + (R() - 0.5) * 0.7, len = S * (1.5 + R() * 3);
+      q.beginPath(); q.moveTo(x, y); q.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len); q.stroke();
+    }
+    if (m.mist) { const mg = q.createLinearGradient(0, H * 0.55, 0, H * 0.85); mg.addColorStop(0, rgba(hex(p.hor), 0)); mg.addColorStop(0.6, rgba(hex(p.hor), m.mist)); mg.addColorStop(1, rgba(hex(p.hor), 0)); q.fillStyle = mg; q.fillRect(0, H * 0.5, W, H * 0.4); }
+    this.ground = gd;
+
+    // Trees on their own layer so they can sway from the root
+    const tr = layer(W, H), t = tr.getContext('2d');
+    this.trees = [];
+    // Vary the trees so the field doesn't read as a lattice: some tiles are open country.
+    const plan = [];
+    if (R() < 0.6) plan.push([0.3 + R() * 0.4, 0.75 + R() * 0.3]);
+    for (let n = Math.floor(R() * 3); n > 0; n--) plan.push([0.15 + R() * 0.7, 0.25 + R() * 0.2]);
+    if (!plan.length) plan.push([0.2 + R() * 0.6, 0.3]);
+    for (const [tx, scale] of plan) {
+      const x = W * tx, base = this.groundY(x), rad = H * 0.26 * scale;
+      t.strokeStyle = rgba(hex(p.t1), 0.9); t.lineCap = 'round';
+      for (let i = 0; i < 4; i++) { t.lineWidth = S * (1.2 - i * 0.2) * scale * 2; t.beginPath(); t.moveTo(x + (R() - 0.5) * S * 2, base + S); t.quadraticCurveTo(x + (R() - 0.5) * rad * 0.4, base - rad * 0.8, x + (R() - 0.5) * rad * 0.8, base - rad * 1.3); t.stroke(); }
+      const blobs = 7 + Math.round(R() * 3);
+      for (let b = 0; b < blobs; b++) {
+        const bx = x + (R() - 0.5) * rad * 2.2, by = base - rad * (1.05 + R() * 0.9), br = rad * (0.32 + R() * 0.3);
+        for (let i = 0; i < 90; i++) {
+          const a = R() * Math.PI * 2, d = Math.sqrt(R()) * br;
+          const px = bx + Math.cos(a) * d, py = by + Math.sin(a) * d * 0.85;
+          const toSun = ((sunLeft ? -1 : 1) * Math.cos(a) * 0.5 + 0.5) * (0.6 - Math.sin(a) * 0.4) * (d / br);
+          const col = mix(p.t1, p.t2, clamp(toSun * 1.3 - 0.2 + (R() - 0.5) * 0.2, 0, 1));
+          const rr = S * (0.5 + R() * 1.1) * (0.6 + scale * 0.5);
+          this.dab(t, px, py, rr, rr * (0.6 + R() * 0.3), R() * 3, col, 0.65 + R() * 0.3);
+        }
+      }
+      this.trees.push({ base, h: rad * 2 });
+    }
+    this.treeLayer = tr;
+    this.treeBase = Math.max(...this.trees.map((tr) => tr.base));
+
+    // Canvas weave and grain
+    const gn = layer(W, H), n2 = gn.getContext('2d');
+    for (let i = 0; i < W * H / 260; i++) { n2.fillStyle = R() > 0.5 ? 'rgba(255,240,220,.05)' : 'rgba(20,10,0,.07)'; n2.fillRect(R() * W, R() * H, 1 + R() * 2, 1); }
+    this.grain = gn;
+
+    // Feather mask: fades every edge so neighbouring paintings melt into each other.
+    const mk = layer(W, H), mg = mk.getContext('2d'), f = 0.34;
+    // Eased (smoothstep) ramps: a straight ramp leaves a visible line where it starts.
+    const ramp = (gr) => {
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12, a = (t * t * (3 - 2 * t)).toFixed(3);
+        gr.addColorStop(t * f, `rgba(0,0,0,${a})`); gr.addColorStop(1 - t * f, `rgba(0,0,0,${a})`);
+      }
+      return gr;
+    };
+    mg.fillStyle = ramp(mg.createLinearGradient(0, 0, W, 0)); mg.fillRect(0, 0, W, H);
+    mg.globalCompositeOperation = 'destination-in';
+    mg.fillStyle = ramp(mg.createLinearGradient(0, 0, 0, H)); mg.fillRect(0, 0, W, H);
+    this.mask = mk;
+  }
+  draw(t) {
+    const { ctx, W, H, e } = this;
+    if (!W) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.sky, 0, 0);
+    const speed = W * (0.006 + e * 0.07);
+    const off = (t * speed + this.seed * 97) % (W * 2);
+    ctx.drawImage(this.clouds, -off, 0); ctx.drawImage(this.clouds, W * 2 - off, 0);
+    ctx.drawImage(this.ground, 0, 0);
+    // Wind: a steady lean plus gusts that grow with energy.
+    const gust = Math.sin(t * (0.5 + e * 2.2) + this.seed) * 0.6 + Math.sin(t * (1.3 + e * 3.1) + this.seed * 2) * 0.4;
+    const k = -(0.01 + e * 0.05) - gust * (0.006 + e * 0.05);
+    ctx.setTransform(1, 0, k, 1, -k * this.treeBase, 0);
+    ctx.drawImage(this.treeLayer, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.m.flash) {
+      if (t > this.nextFlash) { this.flash = 1; this.nextFlash = t + 2.5 + (Math.sin(t * 7.1) * 0.5 + 0.5) * 4; }
+      if (this.flash > 0.02) { ctx.fillStyle = `rgba(225,235,245,${(this.flash * 0.4).toFixed(3)})`; ctx.fillRect(0, 0, W, H); this.flash *= 0.86; }
+    }
+    ctx.drawImage(this.grain, 0, 0);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(this.mask, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+
+
+// The reference painting, cover-cropped and feathered like the others.
+class ImageTile extends Scene {
+  constructor(cv, img, focus = 0.42) { super(cv, { p: GOLDEN, r: 1, c: 1, sun: [0.08, 0.66], clouds: 0.7 }, 0.38, 36); this.img = img; this.focus = focus; img.decode().then(() => this.draw(0)).catch(() => {}); }
+  build() { super.build(); }
+  draw() {
+    const { ctx, W, H, img } = this;
+    if (!W || !img || !img.naturalWidth) return;
+    const s = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * s, h = img.naturalHeight * s;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(img, (W - w) * this.focus, (H - h) * 0.5, w, h);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(this.mask, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const field = document.getElementById('field'), stage = document.getElementById('stage');
+const dot = document.getElementById('dot'), reading = document.getElementById('reading');
+
+// Display grid: column j = brightness (0 dark .. 3 bright), row k = energy (0 energetic .. 3 calm).
+const moodAt = (j, k) => MOODS[(3 - j) * 4 + (3 - k)];
+
+document.getElementById('rows').innerHTML = [3, 2, 1, 0].map((c) => `<div class="rowhead"><b>${COLS[c].name}</b><small>${COLS[c].bpm}</small></div>`).join('');
+document.getElementById('cols').innerHTML = [3, 2, 1, 0].map((r) => `<div class="colhead"><b>${ROWS[r].name}</b><small>${ROWS[r].keys}</small></div>`).join('');
+
+// Your own paintings, placed on the field where their mood lands (x: dark 0 .. bright 1, y: energetic 0 .. calm 1).
+// They sit on top of the generated moods, feathered in the same way. Golden hour replaces its cell instead.
+const PLACED = [
+  // National Gallery of Art open-access paintings (CC0) for the moods without one of yours; yours are drawn over them.
+  { src: 'nga-shipwreck.webp', at: [0.125, 0.125], focus: 0.5 },
+  { src: 'nga-wheatfields.webp', at: [0.625, 0.125], focus: 0.5 },
+  { src: 'nga-breezing-up.webp', at: [0.875, 0.125], focus: 0.5 },
+  { src: 'nga-siegfried.webp', at: [0.125, 0.375], focus: 0.5 },
+  { src: 'nga-parasol.webp', at: [0.875, 0.4], focus: 0.5 },
+  { src: 'nga-mill.webp', at: [0.14, 0.66], focus: 0.5 },
+  { src: 'nga-parliament-sunset.webp', at: [0.36, 0.66], focus: 0.5 },
+  { src: 'nga-footbridge.webp', at: [0.875, 0.66], focus: 0.5 },
+  { src: 'nga-moonlit-bridge.webp', at: [0.125, 0.885], focus: 0.5 },
+  { src: 'nga-harvest-moon.webp', at: [0.36, 0.885], focus: 0.5 },
+  { src: 'nga-waterloo-sunset.webp', at: [0.6, 0.89], focus: 0.5 },
+  { src: 'nga-calm-sea.webp', at: [0.84, 0.9], focus: 0.5 },
+  // Yours.
+  { src: 'clouds.webp', at: [0.52, 0.565], focus: 0.5 },
+  { src: 'cactus.webp', at: [0.74, 0.3], focus: 0.5 },
+  { src: 'moonlit.webp', at: [0.36, 0.17], focus: 0.5 },
+  { src: 'musicians.webp', at: [0.42, 0.4], focus: 0.5 },
+];
+let tiles = '';
+for (let k = 0; k < 4; k++) for (let j = 0; j < 4; j++) {
+  const d = moodAt(j, k), i = MOODS.indexOf(d);
+  tiles += `<div class="tile" style="left:${j * 25}%;top:${k * 25}%"><canvas ${d.ref ? 'data-ref' : `data-i="${i}"`} aria-hidden="true"></canvas></div>`;
+}
+for (const [n, d] of PLACED.entries()) {
+  tiles += `<div class="tile" style="left:${d.at[0] * 100 - 12.5}%;top:${d.at[1] * 100 - 12.5}%"><canvas data-placed="${n}" aria-hidden="true"></canvas></div>`;
+}
+field.insertAdjacentHTML('beforeend', tiles);
+
+// Soft colour field under the tiles so feathered seams never show the wall.
+{
+  const cv = document.getElementById('backdrop'), N = 64;
+  cv.width = cv.height = N;
+  const b = cv.getContext('2d'), img = b.createImageData(N, N);
+  const C = [...Array(4)].map((_, k) => [...Array(4)].map((_, j) => { const p = moodAt(j, k).p; return hex(mixHex(mixHex(p.top, p.hor, 0.6), p.g2, 0.4)); }));
+  // Smooth bilinear blend between the sixteen mood colours (cell centres at 12.5%, 37.5% ...).
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const gx = Math.max(0, Math.min(3, (x + 0.5) / N * 4 - 0.5)), gy = Math.max(0, Math.min(3, (y + 0.5) / N * 4 - 0.5));
+    const j0 = Math.floor(gx), k0 = Math.floor(gy), j1 = Math.min(3, j0 + 1), k1 = Math.min(3, k0 + 1), fx = gx - j0, fy = gy - k0;
+    for (let ch = 0; ch < 3; ch++) {
+      const top = C[k0][j0][ch] * (1 - fx) + C[k0][j1][ch] * fx, bot = C[k1][j0][ch] * (1 - fx) + C[k1][j1][ch] * fx;
+      img.data[(y * N + x) * 4 + ch] = top * (1 - fy) + bot * fy;
+    }
+    img.data[(y * N + x) * 4 + 3] = 255;
+  }
+  b.putImageData(img, 0, 0);
+}
+
+// ---- Reading a point --------------------------------------------------------
+const BPM_AT = [155, 115, 87, 62]; // centre BPM for each display row, energetic first
+const lerp = (a, b, t) => a + (b - a) * t;
+function readAt(u, v) {
+  const x = Math.max(0, Math.min(3, u * 4 - 0.5)), y = Math.max(0, Math.min(3, v * 4 - 0.5));
+  const j0 = Math.floor(x), k0 = Math.floor(y), j1 = Math.min(3, j0 + 1), k1 = Math.min(3, k0 + 1), fx = x - j0, fy = y - k0;
+  const w = new Map();
+  const add = (j, k, wt) => { const d = moodAt(j, k); w.set(d, (w.get(d) || 0) + wt); };
+  add(j0, k0, (1 - fx) * (1 - fy)); add(j1, k0, fx * (1 - fy)); add(j0, k1, (1 - fx) * fy); add(j1, k1, fx * fy);
+  const mixList = [...w].filter(([, wt]) => wt > 0.005).sort((a, b) => b[1] - a[1]);
+  const bpm = Math.round(lerp(BPM_AT[k0], BPM_AT[k1], fy));
+  // Brightness: which key family the point sits in, or which two it lies between.
+  const levels = [3, 2, 1, 0].map((r) => ROWS[r]);
+  const bj = Math.round(x), between = Math.abs(fx - 0.5) < 0.2 && j0 !== j1;
+  const keys = between ? `${levels[j0].keys} → ${levels[j1].keys}` : levels[bj].keys;
+  const light = between ? `between ${levels[j0].name.toLowerCase()} and ${levels[j1].name.toLowerCase()}` : levels[bj].name.toLowerCase();
+  const energyName = ['energetic', 'driving', 'easy', 'calm'][Math.round(y)];
+  const genres = [...new Set(mixList.slice(0, 2).flatMap(([d]) => d.genres.split(', ')))].slice(0, 5).join(', ');
+  return { mixList, bpm, keys, light, energyName, genres };
+}
+
+function render(u, v) {
+  const r = readAt(u, v), [top] = r.mixList;
+  const mix = r.mixList.length > 1 && top[1] < 0.85
+    ? r.mixList.slice(0, 3).map(([d, wt]) => `${Math.round(wt * 100)}% ${esc(d.title)}`).join(' · ')
+    : 'right on this mood';
+  reading.innerHTML = `<div class="name">${esc(top[0].title)}</div><div class="mix">${mix}</div>
+    <p class="facts"><span><span class="k">BPM</span> ≈${r.bpm}, ${r.energyName}</span><span><span class="k">Light</span> ${esc(r.light)}</span><span><span class="k">Keys</span> ${esc(r.keys)}</span><span><span class="k">Genres</span> ${esc(r.genres)}</span></p>`;
+  const W = field.clientWidth, H = field.clientHeight;
+  dot.style.left = `${u * W}px`; dot.style.top = `${v * H}px`;
+  if (getComputedStyle(reading).position === 'absolute') {
+    const rw = reading.offsetWidth, rh = reading.offsetHeight;
+    let lx = u * W + 22, ly = v * H - rh / 2;
+    if (lx + rw > W) lx = u * W - rw - 22;
+    ly = Math.max(6, Math.min(H - rh - 6, ly));
+    reading.style.left = `${lx}px`; reading.style.top = `${ly}px`;
+  }
+}
+
+let pt = { u: 0.625, v: 0.625 }; // golden hour
+const place = (e) => {
+  const b = field.getBoundingClientRect();
+  pt = { u: Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), v: Math.max(0, Math.min(1, (e.clientY - b.top) / b.height)) };
+  render(pt.u, pt.v);
+};
+field.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { stage.classList.add('live'); place(e); } });
+field.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') stage.classList.remove('live'); });
+field.addEventListener('pointerdown', (e) => { stage.classList.add('live'); place(e); });
+field.addEventListener('focus', () => { stage.classList.add('live'); render(pt.u, pt.v); });
+field.addEventListener('blur', () => stage.classList.remove('live'));
+field.addEventListener('keydown', (e) => {
+  const step = 0.025, mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (!mv) return;
+  e.preventDefault();
+  pt = { u: Math.max(0, Math.min(1, pt.u + mv[0])), v: Math.max(0, Math.min(1, pt.v + mv[1])) };
+  stage.classList.add('live'); render(pt.u, pt.v);
+});
+const rowsEl = document.getElementById('rows'), matrixEl = document.getElementById('matrix');
+const phone = matchMedia('(max-width: 600px)');
+const arrange = () => { (phone.matches ? matrixEl.parentNode : stage).append(reading); };
+phone.addEventListener('change', () => { arrange(); render(pt.u, pt.v); });
+arrange();
+render(pt.u, pt.v);
+new ResizeObserver(() => { rowsEl.style.height = `${field.clientHeight}px`; render(pt.u, pt.v); }).observe(field);
+
+// ---- Paintings --------------------------------------------------------------
+const scenes = [...field.querySelectorAll('canvas[data-i]')].map((cv) => {
+  const i = +cv.dataset.i;
+  return new Scene(cv, MOODS[i], COLS[i % 4].energy, i * 31 + 5);
+});
+{
+  const img = new Image(); img.src = 'reference.webp';
+  const refTile = new ImageTile(field.querySelector('canvas[data-ref]'), img);
+  new ResizeObserver(() => { refTile.resize(); refTile.draw(); }).observe(refTile.cv);
+  for (const [n, d] of PLACED.entries()) {
+    const im = new Image(); im.src = d.src;
+    const t = new ImageTile(field.querySelector(`canvas[data-placed="${n}"]`), im, d.focus);
+    new ResizeObserver(() => { t.resize(); t.draw(); }).observe(t.cv);
+  }
+}
+const visible = new Set();
+const io = new IntersectionObserver((ents) => ents.forEach((en) => en.isIntersecting ? visible.add(en.target) : visible.delete(en.target)));
+scenes.forEach((s) => io.observe(s.cv));
+const ro = new ResizeObserver(() => scenes.forEach((s) => s.resize()));
+scenes.forEach((s) => ro.observe(s.cv));
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let last = 0;
+const loop = (now) => {
+  if (now - last > 33) { last = now; for (const s of scenes) if (visible.has(s.cv)) s.draw(now / 1000); }
+  requestAnimationFrame(loop);
+};
+if (!still) requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
