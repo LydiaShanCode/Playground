@@ -3,6 +3,7 @@
 Static experiments, no build step.
 
 - `m20x-ear/` — ATH-M20x earcup mockup (three.js) for fitting a wing: parametric shape, wing gizmo, measure, import STL/OBJ/GLB/STEP, export STL/GLB.
+- `imprint/` — Imprint: Christmas card studio with WebGL paper, letterpress, foil, deboss and handwriting plates.
 - `texture-lab/` — Texture Lab: photo → tileable height/normal/colour maps, previews, texture-pack export.
 - `crossbook/` — Crossbook: prototype tax tool for global spend (VAT recovery, taxable benefits, work locations), sample data.
 - `art-gallery/` — Selected Works: first-person 3D gallery of my artwork (three.js vendored in `art-gallery/vendor/`). Edit titles in the `ART` list in `art-gallery/index.html`.
