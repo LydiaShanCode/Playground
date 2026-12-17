@@ -78,7 +78,7 @@ body.panel-hidden aside{display:none}
 <body>
 <aside>
   <h1>USB Enclosure Lab</h1>
-  <p class="sub">A one-piece sleeve (drive slides in from the front) with a snap-on plug cap for the Kingston DataTraveler 101 G2. All units mm.</p>
+  <p class="sub">A two-piece case (the drive drops into the bottom half and the lid snaps on) with a snap-on plug cap for the Kingston DataTraveler 101 G2. All units mm.</p>
   <div class="steps"><span class="done">1 · Model USB ✓</span><span class="on">2 · Enclosure</span><span>3 · Print</span></div>
 
   <h2>Drive <span class="lock">🔒 fixed to the datasheet</span></h2>
@@ -103,7 +103,8 @@ body.panel-hidden aside{display:none}
     <button data-view="iso">Iso</button><button data-view="top">Top</button><button data-view="side">Side</button><button data-view="front">Front</button><button data-view="bottom">Bottom</button>
   </div>
   <div class="p"><span>Pull cap off</span><input type="number" id="capN" step="1" min="0" max="30" value="0"><input type="range" id="capPull" min="0" max="30" step="0.5" value="0"></div>
-  <div class="p"><span>Slide drive out the front</span><input type="number" id="liftN" step="1" min="0" max="60" value="0"><input type="range" id="lift" min="0" max="60" step="0.5" value="0"></div>
+  <div class="p" id="lidRow"><span>Lift lid off</span><input type="number" id="lidN" step="1" min="0" max="40" value="0"><input type="range" id="lidLift" min="0" max="40" step="0.5" value="0"></div>
+  <div class="p"><span id="liftLabel">Slide drive out the front</span><input type="number" id="liftN" step="1" min="0" max="60" value="0"><input type="range" id="lift" min="0" max="60" step="0.5" value="0"></div>
   <label class="row"><span>Show drive</span><input id="tDrive" type="checkbox" checked></label>
   <label class="row"><span>Cut-away (half section)</span><input id="tCut" type="checkbox"></label>
   <label class="row"><span>Show cap</span><input id="tCap" type="checkbox" checked></label>
@@ -125,11 +126,12 @@ body.panel-hidden aside{display:none}
   <h2>Export</h2>
   <div class="btns">
     <button class="primary" id="xBase">Body.stl</button>
+    <button class="primary" id="xLid">Lid.stl</button>
     <button class="primary" id="xCap">Cap.stl</button>
     <button id="xDrive">USB.stl</button>
     <button id="xJson">Parameters .json</button>
   </div>
-  <p class="note">Each part is exported as one watertight solid, already oriented for printing: the body lies flat (its ceiling bridges the 18 mm drive pocket, which most printers handle) and the cap stands on its closed end. Centred wings hang above the bed, so turn on supports under them only (tree supports peel off a rounded surface most cleanly); keep supports out of the pocket.</p>
+  <p class="note" id="exportNote"></p>
 
   <h2>Fit test set</h2>
   <p class="note" style="margin-top:0">Not sure the drive pocket will come out right on your printer? Print a few sizes and keep the one that fits. Each size is the whole case at a different fit clearance (the gap around the drive), with its own matching cap. Everything else uses the settings above.</p>
@@ -140,11 +142,11 @@ body.panel-hidden aside{display:none}
   </div>
   <table id="fitTable"></table>
   <div class="btns" style="margin-top:10px">
-    <button class="primary" id="fitZipBody">Bodies (.zip)</button>
+    <button class="primary" id="fitZipBody">Bodies + lids (.zip)</button>
     <button class="primary" id="fitZipCap">Caps (.zip)</button>
     <button id="fitPreview">Preview fit set</button>
   </div>
-  <p class="note">Each print is marked with dimples so you can tell them apart: size 1 has one dimple on the solid back face and on the end of its cap, size 2 has two, and so on. A cap only fits the body of the same size, because the neck it clips onto grows with the clearance. Print a body first: if the drive won't go in, try a bigger size; if it rattles or won't click past the catches, a smaller one. Then set Fit clearance to the winner to keep it.</p>
+  <p class="note">Each print is marked with dimples so you can tell them apart: size 1 has one dimple on the body's solid back face, on the lid's top behind the name, and on the end of its cap, size 2 has two, and so on. Parts only fit others of the same size, because the outside grows with the clearance. Print a body first: if the drive won't go in, try a bigger size; if it rattles, a smaller one. Then set Fit clearance to the winner to keep it.</p>
 </aside>
 <div id="view"><div class="hud">Drag to orbit · right-drag to pan · scroll to zoom · Ctrl+V shows or hides the panel</div><div class="busy" id="busy">Building…</div><div class="drop" id="drop">Drop an STL to preview it</div></div>
 
@@ -174,10 +176,13 @@ const P = Object.freeze({
 const SPEC = [
   { g: 'Fit' },
   { k: 'clearance', l: 'Fit clearance', min: 0.05, max: 0.8, step: 0.05, h: 'Gap around the drive. 0.2–0.3 suits most FDM printers.' },
+  { g: 'Body' },
+  { k: 'split', l: 'Body style', type: 'sel', opts: [[1, 'Two halves (lid snaps on)'], [0, 'One-piece sleeve']], h: 'Two halves: split just above the wings so they stay whole on the bottom half. The drive drops in and the lid snaps on. One-piece: the drive slides in from the front.' },
+  { k: 'splitSnap', l: 'Lid snap bump', min: 0, max: 0.7, step: 0.05, only: 'split', h: 'Bumps on the bottom half\'s tongue click into grooves inside the lid. They bite this much minus a 0.15 mm gap. Bigger means a firmer click; 0 means the lid just sits on.' },
   { g: 'Shell' },
   { k: 'wall', l: 'Side & rear wall', min: 1.2, max: 4, step: 0.1 },
   { k: 'floor', l: 'Top & bottom thickness', min: 0.8, max: 4, step: 0.1 },
-  { k: 'frontWall', l: 'Front lip', min: 0.6, max: 4, step: 0.1, h: 'How far the sleeve reaches past the front of the drive\'s red body; the catches sit in it. Shorter leaves more plug sticking out.' },
+  { k: 'frontWall', l: 'Front lip', min: 0.6, max: 4, step: 0.1, h: 'How far the case reaches past the front of the drive\'s red body. Shorter leaves more plug sticking out.' },
   { k: 'corner', l: 'Corner roundness', min: 0.5, max: 6, step: 0.1 },
   { g: 'Plug cap' },
   { k: 'capOn', l: 'Plug cap', type: 'chk' },
@@ -185,10 +190,11 @@ const SPEC = [
   { k: 'capGap', l: 'Cap sliding gap', min: 0.05, max: 0.5, step: 0.05, h: 'Smaller is tighter. Raise it if the cap won\'t slide on.' },
   { k: 'capSnap', l: 'Snap ridge size', min: 0, max: 0.7, step: 0.05, h: 'Ridges inside the cap click into slots on the sides of the neck. Bigger means a firmer click; 0 means friction only.' },
   { k: 'capSlot', l: 'Snap slot length', min: 2, max: 10, step: 0.5 },
+  { k: 'capRibs', l: 'Grip ribs', min: 0, max: 0.3, step: 0.02, h: 'Four thin ribs inside the cap press this much on the neck, so the cap can\'t wobble even if your printer runs a little loose. They slide rather than click, so they add little pull-off force. 0 turns them off.' },
   { k: 'capWall', l: 'Cap wall', min: 0.6, max: 2, step: 0.05, h: 'The neck steps in by this plus the sliding gap, so a thicker cap means a thinner neck.' },
   { k: 'capTip', l: 'Space in front of the plug', min: 0.3, max: 4, step: 0.1 },
-  { g: 'Drive retention' },
-  { k: 'frontCatch', l: 'Front catch', min: 0, max: 0.6, step: 0.05, h: 'The drive slides in from the front, back end first, until it meets the solid back. A small ridge on each side wall inside the opening reaches this far over the front corners of the red body, so the drive clicks in and comes out of a port with the case. 0 means friction only. To remove the drive, pull it out by the plug.' },
+  { g: 'Drive retention', only: 'sleeve' },
+  { k: 'frontCatch', only: 'sleeve', l: 'Front catch', min: 0, max: 0.6, step: 0.05, h: 'The drive slides in from the front, back end first, until it meets the solid back. A small ridge on each side wall inside the opening reaches this far over the front corners of the red body, so the drive clicks in and comes out of a port with the case. 0 means friction only. To remove the drive, pull it out by the plug.' },
   { g: 'Deboss' },
   { k: 'textLid', l: 'LYDIA on the top', type: 'chk' },
   { k: 'textSize', l: 'Letter height', min: 3, max: 12, step: 0.1, h: 'Height of the capitals. The word is about 4.3× as long as it is tall.' },
@@ -212,9 +218,11 @@ const SPEC = [
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
 const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS };
-const STORE = 'usb-enclosure-case-v9';
-// v9 deepened the deboss to 0.8 mm: carry older saved settings over, but let the new depth through.
-const saved = JSON.parse(localStorage.getItem(STORE) || 'null') ?? (({ textDepth, ...rest }) => rest)(JSON.parse(localStorage.getItem('usb-enclosure-case-v8') || '{}'));
+const STORE = 'usb-enclosure-case-v10';
+// v9 deepened the deboss to 0.8 mm; v10 split the body into two halves and firmed up the cap
+// (overlap 6.5, snap 0.5, grip ribs). Carry older saved settings over, but let the new defaults through.
+const older = JSON.parse(localStorage.getItem('usb-enclosure-case-v9') || 'null') ?? (({ textDepth, ...rest }) => rest)(JSON.parse(localStorage.getItem('usb-enclosure-case-v8') || '{}'));
+const saved = JSON.parse(localStorage.getItem(STORE) || 'null') ?? (({ capOverlap, capSnap, ...rest }) => rest)(older);
 const C = { ...DEF, ...saved };
 
 /* ---------- Renderer ---------- */
@@ -364,7 +372,8 @@ const W = await ManifoldModule(); W.setup();
 const caseGroup = new THREE.Group(); caseGroup.name = 'case'; scene.add(caseGroup);
 const baseMesh = new THREE.Mesh(new THREE.BufferGeometry(), caseMat); baseMesh.name = 'body';
 const capMesh = new THREE.Mesh(new THREE.BufferGeometry(), caseMat); capMesh.name = 'cap';
-caseGroup.add(baseMesh, capMesh);
+const lidMesh = new THREE.Mesh(new THREE.BufferGeometry(), caseMat); lidMesh.name = 'lid';
+caseGroup.add(baseMesh, lidMesh, capMesh);
 let parts = null, info = null;
 
 function toGeometry(man) {
@@ -378,15 +387,23 @@ function toGeometry(man) {
 }
 
 function rebuildCase() {
-  if (parts) { parts.body.delete(); if (parts.cap) parts.cap.delete(); }
+  if (parts) { parts.body.delete(); if (parts.cap) parts.cap.delete(); if (parts.lid) parts.lid.delete(); }
   const t = performance.now();
   parts = buildCase(W, C, WORD, MARK);
   info = parts.info;
   baseMesh.geometry.dispose(); baseMesh.geometry = toGeometry(parts.body);
   capMesh.geometry.dispose(); capMesh.geometry = parts.cap ? toGeometry(parts.cap) : new THREE.BufferGeometry();
   capMesh.visible = !!parts.cap && document.getElementById('tCap').checked;
+  lidMesh.geometry.dispose(); lidMesh.geometry = parts.lid ? toGeometry(parts.lid) : new THREE.BufferGeometry();
   document.getElementById('xCap').disabled = !parts.cap;
-  window.__build = { ms: Math.round(performance.now() - t), body: parts.body.status(), bodyGenus: parts.body.genus(), cap: parts.cap ? parts.cap.status() : null, capGenus: parts.cap ? parts.cap.genus() : null };
+  document.getElementById('xLid').hidden = !parts.lid;
+  document.getElementById('xBase').textContent = parts.lid ? 'Bottom.stl' : 'Body.stl';
+  document.getElementById('lidRow').hidden = !parts.lid;
+  document.getElementById('liftLabel').textContent = parts.lid ? 'Lift drive out' : 'Slide drive out the front';
+  document.getElementById('exportNote').textContent = parts.lid
+    ? 'Each part is one watertight solid, already oriented for printing. The bottom half sits on its underside with the pocket open to the top, so nothing bridges over the drive. The lid prints right way up on its flat underside with LYDIA on top and needs no supports. The cap stands on its closed end. Only the bottom half needs supports: turn on supports touching the build plate only. They go under the wings (which start above the bed) and under the neck the cap slides onto (it is stepped in 1.15 mm, so it starts just above the bed). Tree supports peel off rounded surfaces most cleanly, and the cap\'s grip ribs ride over any marks left under the neck.'
+    : 'Each part is one watertight solid, already oriented for printing: the body lies flat (its ceiling bridges the 18 mm drive pocket, which most printers handle) and the cap stands on its closed end. Centred wings hang above the bed, so turn on supports touching the build plate only, under the wings (tree supports peel off a rounded surface most cleanly); keep supports out of the pocket.';
+  window.__build = { ms: Math.round(performance.now() - t), body: parts.body.status(), bodyGenus: parts.body.genus(), lid: parts.lid ? parts.lid.status() : null, cap: parts.cap ? parts.cap.status() : null, capGenus: parts.cap ? parts.cap.genus() : null };
   applyLift(); report(); measure();
   if (previewOn && !external) buildPreview();
 }
@@ -411,8 +428,8 @@ function report() {
   document.getElementById('sCap').textContent = C.capOn ? `${f(info.capLength)} × ${f(info.capOuter[0])} × ${f(info.capOuter[1])}` : '–';
   const w = [];
   if (info.plugExposed < 10.5) w.push(`Only ${f(info.plugExposed)} mm of plug sticks out, which may not seat fully in every port. Thin the front wall.`);
-  if (C.frontCatch > 0 && info.catchSqueeze > 0.7) w.push(`The front catches have to bend ${f(info.catchSqueeze)} mm to let the drive in. That\'s stiff in PLA; lower the catch or print in PETG.`);
-  if (C.frontCatch === 0) w.push('No front catch: only friction keeps the drive in the case when you pull it out of a port.');
+  if (!info.split && C.frontCatch > 0 && info.catchSqueeze > 0.7) w.push(`The front catches have to bend ${f(info.catchSqueeze)} mm to let the drive in. That\'s stiff in PLA; lower the catch or print in PETG.`);
+  if (!info.split && C.frontCatch === 0) w.push('No front catch: only friction keeps the drive in the case when you pull it out of a port.');
   if ((C.textLid || C.bottomMark) && !info.textFits) w.push('A deboss runs onto the rounded edges. Make it smaller, shift it, or reduce the corner roundness.');
   if ((C.textLid || C.bottomMark) && info.textLeft < 0.6) w.push(`Only ${f(info.textLeft)} mm of material is left under the deboss. Make it shallower or thicken the top and bottom.`);
   if (C.capOn && info.textUnderCap && (C.textLid || C.bottomMark)) w.push('The cap covers part of a deboss. Shift it towards the rear or shorten the cap overlap.');
@@ -420,7 +437,14 @@ function report() {
   if (C.capOn && info.neckTop < 0.6) w.push(`The neck's top and bottom are only ${f(info.neckTop)} mm thick. Thicken the top and bottom or use a thinner cap wall.`);
   if (C.capOn && C.capSnap === 0) w.push('No cap snap: only friction will hold the cap on.');
   if (C.capOn && C.capSnap > 0 && C.capSnap - C.capGap > 0.45) w.push('Very firm cap snap: the cap may be hard to push on. Lower the ridge or widen the gap.');
-  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : '<li class="good">Fit looks printable. The drive slides in from the front and clicks past the catches; the cap slides over the neck flush with the body and clicks into the side slots.</li>';
+  if (C.capOn && C.capSnap > 0 && C.capSnap - C.capGap < 0.2) w.push('Weak cap snap: the click may be hard to feel. Raise the ridge or narrow the gap.');
+  if (C.capOn && C.capRibs > 0.2) w.push('Strong grip ribs: the cap will be stiff to slide. 0.08–0.15 mm is usually plenty.');
+  if (info.split && info.splitClamped) w.push('The wings reach too close to the top for the split to clear them, so the lid line cuts through the wings. Lower Height on the case or make the wings less puffy.');
+  if (info.split && info.lidThickness < 2) w.push(`The lid is only ${f(info.lidThickness)} mm thick. Lower the wings so the split can sit lower.`);
+  if (info.split && C.splitSnap > 0 && info.splitBite > 0.45) w.push('Very firm lid snap: the lid may be hard to get off. Lower the lid snap bump.');
+  document.getElementById('warns').innerHTML = w.length ? w.map(x => `<li>${x}</li>`).join('') : (info.split
+    ? `<li class="good">Fit looks printable. The case splits ${f(info.zSplit)} mm above centre, just over the wings, so they stay whole on the bottom half. The drive drops in and is trapped once the lid snaps onto the bottom half's tongue (${info.splitSnaps} snap bumps); the cap slides over the neck, clicks into the side slots, and its grip ribs stop it wobbling.</li>`
+    : '<li class="good">Fit looks printable. The drive slides in from the front and clicks past the catches; the cap slides over the neck flush with the body, clicks into the side slots, and its grip ribs stop it wobbling.</li>');
 }
 
 /* ---------- Dimensions ---------- */
@@ -469,16 +493,24 @@ function measure() {
   set('L', s.x); set('W', s.y); set('T', s.z);
   window.__measured = { L: +s.x.toFixed(3), W: +s.y.toFixed(3), T: +s.z.toFixed(3) };
   // Dimension lines describe the case (lid seated), wings included
-  const saved = capMesh.position.x; capMesh.position.x = 0; caseGroup.updateMatrixWorld(true);
+  const saved = capMesh.position.x, savedLid = lidMesh.position.z; capMesh.position.x = 0; lidMesh.position.z = 0; caseGroup.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(caseGroup, true);
-  capMesh.position.x = saved; caseGroup.updateMatrixWorld(true);
+  capMesh.position.x = saved; lidMesh.position.z = savedLid; caseGroup.updateMatrixWorld(true);
   updateDims(box);
   if (!previewOn) buildGrid(box.min.z);
 }
 
 /* ---------- View controls ---------- */
 const lift = document.getElementById('lift'), liftN = document.getElementById('liftN');
-function applyLift() { usb.position.x = -lift.value; capMesh.position.x = -capPull.value; }
+function applyLift() {
+  const split = !!(parts && parts.lid);
+  usb.position.set(split ? 0 : -lift.value, 0, split ? +lift.value : 0);
+  capMesh.position.x = -capPull.value;
+  lidMesh.position.z = split ? +lidLift.value : 0;
+}
+const lidLift = document.getElementById('lidLift'), lidN = document.getElementById('lidN');
+lidLift.oninput = () => { lidN.value = lidLift.value; applyLift(); };
+lidN.onchange = () => { lidLift.value = lidN.value; applyLift(); };
 const capPull = document.getElementById('capPull'), capN = document.getElementById('capN');
 capPull.oninput = () => { capN.value = capPull.value; applyLift(); };
 capN.onchange = () => { capPull.value = capN.value; applyLift(); };
@@ -504,14 +536,15 @@ function renderParams() {
   paramsEl.innerHTML = '';
   let grp;
   for (const s of SPEC) {
+    if (s.only && (s.only === 'split') !== !!C.split) continue;
     if (s.g) { grp = document.createElement('div'); grp.className = 'group'; grp.innerHTML = `<b>${s.g}</b>`; paramsEl.appendChild(grp); continue; }
     const row = document.createElement('label');
-    const commit = v => { C[s.k] = v; localStorage.setItem(STORE, JSON.stringify(C)); if (s.look) applyLook(); else scheduleRebuild(); };
+    const commit = v => { C[s.k] = v; localStorage.setItem(STORE, JSON.stringify(C)); if (s.look) applyLook(); else scheduleRebuild(); if (s.k === 'split') renderParams(); };
     if (s.type === 'chk') {
       row.className = 'p chk'; row.innerHTML = `<span>${s.l}</span><input type="checkbox" ${C[s.k] ? 'checked' : ''}>`;
       row.querySelector('input').onchange = e => commit(e.target.checked ? 1 : 0);
     } else if (s.type === 'sel') {
-      row.className = 'p sel'; row.innerHTML = `<span>${s.l}</span><select>${s.opts.map(([v, t]) => `<option value="${v}" ${C[s.k] == v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+      row.className = 'p sel'; row.innerHTML = `<span>${s.l}</span><select>${s.opts.map(([v, t]) => `<option value="${v}" ${C[s.k] == v ? 'selected' : ''}>${t}</option>`).join('')}</select>${s.h ? `<small>${s.h}</small>` : ''}`;
       row.querySelector('select').onchange = e => commit(+e.target.value);
     } else {
       row.className = 'p';
@@ -542,6 +575,7 @@ function stlBytes(man, flip) {
 /* ---------- Print preview: the exported STL bytes, parsed back and laid out on the bed ---------- */
 const PARTS = [
   { key: 'body', name: 'Body', flip: false },
+  { key: 'lid', name: 'Lid', flip: false },                      // right way up: flat split face on the bed
   { key: 'cap', name: 'Cap', flip: 'end' },
 ];
 const previewGroup = new THREE.Group(); previewGroup.visible = false; scene.add(previewGroup);
@@ -575,7 +609,7 @@ function clearPreview() {
 function buildPreview() {
   clearPreview();
   const items = external ? (external.items || [{ name: external.name, buf: external.buf }])
-    : PARTS.filter(q => parts[q.key]).map(q => ({ name: q.name, buf: stlBytes(parts[q.key], q.flip).buffer }));
+    : PARTS.filter(q => parts[q.key]).map(q => ({ name: q.key === 'body' && parts.lid ? 'Bottom' : q.name, buf: stlBytes(parts[q.key], q.flip).buffer }));
   const loader = new STLLoader(), rows = [];
   let cursor = 0, row = null, rowY = 0, rowDepth = 0, widest = 0;
   for (const it of items) {
@@ -628,7 +662,8 @@ const dropEl = document.getElementById('drop');
 view.addEventListener('dragover', e => { e.preventDefault(); dropEl.classList.add('on'); });
 view.addEventListener('dragleave', () => dropEl.classList.remove('on'));
 view.addEventListener('drop', e => { e.preventDefault(); dropEl.classList.remove('on'); openExternal(e.dataTransfer.files[0]); });
-document.getElementById('xBase').onclick = () => download(stlOf(parts.body, false), 'dt101g2-body.stl');
+document.getElementById('xBase').onclick = () => download(stlOf(parts.body, false), parts.lid ? 'dt101g2-bottom.stl' : 'dt101g2-body.stl');
+document.getElementById('xLid').onclick = () => parts.lid && download(stlOf(parts.lid, false), 'dt101g2-lid.stl');
 document.getElementById('xCap').onclick = () => parts.cap && download(stlOf(parts.cap, 'end'), 'dt101g2-plug-cap.stl');
 document.getElementById('xDrive').onclick = () => { usb.updateMatrixWorld(true); download(new Blob([new STLExporter().parse(usb, { binary: true })], { type: 'model/stl' }), 'kingston-dt101g2-open.stl'); };
 document.getElementById('xJson').onclick = () => download(new Blob([JSON.stringify({ drive: 'Kingston DT101 G2 (open)', units: 'mm', case: C, caseInfo: info }, null, 2)], { type: 'application/json' }), 'dt101g2-case.json');
@@ -655,9 +690,10 @@ function buildFitSet() {
   for (const f of fitSizes()) {
     const pr = buildCase(W, { ...C, clearance: f.c, fitDots: f.n }, WORD, MARK);
     const tag = `size${f.n}-clear${f.c.toFixed(2)}`;
-    out.push({ name: `dt101g2-body-${tag}.stl`, label: `Body ${f.n}`, row: f.n, kind: 'body', buf: stlBytes(pr.body, false).buffer });
+    out.push({ name: `dt101g2-${pr.lid ? 'bottom' : 'body'}-${tag}.stl`, label: `${pr.lid ? 'Bottom' : 'Body'} ${f.n}`, row: f.n, kind: 'body', buf: stlBytes(pr.body, false).buffer });
+    if (pr.lid) out.push({ name: `dt101g2-lid-${tag}.stl`, label: `Lid ${f.n}`, row: f.n, kind: 'body', buf: stlBytes(pr.lid, false).buffer });
     if (pr.cap) out.push({ name: `dt101g2-cap-${tag}.stl`, label: `Cap ${f.n}`, row: f.n, kind: 'cap', buf: stlBytes(pr.cap, 'end').buffer });
-    pr.body.delete(); if (pr.cap) pr.cap.delete();
+    pr.body.delete(); if (pr.cap) pr.cap.delete(); if (pr.lid) pr.lid.delete();
   }
   return out;
 }
@@ -685,7 +721,7 @@ function makeZip(files) {
 function fitReadme(sizes) {
   return `USB Enclosure Lab - fit test set for the Kingston DT101 G2 (open)\n\n` +
     sizes.map(f => `Size ${f.n} (${f.n} dimple${f.n > 1 ? 's' : ''}): clearance ${f.c.toFixed(2)} mm, drive pocket ${(DRIVE.width + 2 * f.c).toFixed(2)} x ${(DRIVE.thickness + 2 * f.c).toFixed(2)} mm`).join('\n') +
-    `\n\nThe dimples are on the solid back face of the body and on the closed end of the cap.\nA cap only fits the body of the same size.\nToo tight: try a bigger size. Rattles or won't click past the catches: try a smaller one.\n\nOther settings:\n${JSON.stringify({ ...C, clearance: undefined }, null, 2)}\n`;
+    `\n\nThe dimples are on the solid back face of the body, on the lid's top behind the name, and on the closed end of the cap.\nParts only fit others of the same size.\nToo tight: try a bigger size. Rattles: try a smaller one.\n\nOther settings:\n${JSON.stringify({ ...C, clearance: undefined }, null, 2)}\n`;
 }
 function withBusy(fn) {
   const b = document.getElementById('busy'); b.classList.add('on');
@@ -697,7 +733,7 @@ function downloadFitZip(kind) {
     const set = buildFitSet().filter(f => f.kind === kind), sizes = fitSizes();
     const files = set.map(f => ({ name: f.name, data: f.buf }));
     files.push({ name: 'README.txt', data: new TextEncoder().encode(fitReadme(sizes)) });
-    download(makeZip(files), `dt101g2-fit-${kind === 'body' ? 'bodies' : 'caps'}-${sizes[0].c.toFixed(2)}-to-${sizes[sizes.length - 1].c.toFixed(2)}.zip`);
+    download(makeZip(files), `dt101g2-fit-${kind === 'body' ? (C.split ? 'bodies-and-lids' : 'bodies') : 'caps'}-${sizes[0].c.toFixed(2)}-to-${sizes[sizes.length - 1].c.toFixed(2)}.zip`);
   });
 }
 document.getElementById('fitZipBody').onclick = () => downloadFitZip('body');

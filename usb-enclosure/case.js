@@ -1,8 +1,11 @@
-// One-piece enclosure for the Kingston DT101 G2 (swivel open) with a snap-on plug cap, built with
-// manifold-3d so the exported parts are watertight solids ready for slicing.
-// The drive slides into the body through the open front, back end first, until it meets the closed
-// rear wall. Catch ridges on the side walls inside the opening click over the front corners of the
-// drive's red body so it comes out of a port with the case.
+// Enclosure for the Kingston DT101 G2 (swivel open) with a snap-on plug cap, built with manifold-3d
+// so the exported parts are watertight solids ready for slicing. Two body styles:
+//  - Two halves (split = 1): the body is split horizontally just above the wings, so the wings stay
+//    whole on the bottom half (the tray). The drive drops into the tray, and the tray's tongue snaps
+//    into a matching groove inside the lid. The pocket narrows to the red body at the front, so
+//    the drive's swivel ring can't slide forward and no catches are needed.
+//  - One-piece sleeve (split = 0): the drive slides in through the open front until it meets the
+//    closed back wall, and catch ridges inside the opening click over the red body's front corners.
 // Frame (mm): X along the drive (connector tip at 0), Y across, Z through the thickness, drive centred on Z = 0.
 
 // The drive itself is fixed: these are not user parameters.
@@ -13,14 +16,16 @@ export const DRIVE = {
   bodyHalfWidth: 7.6,         // red body: its front corners are what the catches hold
   bodyHalfThick: 4.25,        // red body / inner face of the steel cap plates
   bendHalfWidth: 7.8,         // steel cap's rear bend: the widest part that passes the catches at mid-height
+  ringStart: 18.46,           // front edge of the swivel's round end (pivot 27.1 minus radius 8.64)
 };
 
 export const CASE_DEFAULTS = {
   clearance: 0.25, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
+  split: 1, splitGap: 0.15, splitSnap: 0.45,   // two halves; gap around the lid's tongue; lid snap bump height
   frontCatch: 0.25,
   textLid: 1, textSize: 7, textDepth: 0.8, textShift: 0, textFlip: 0,
   bottomMark: 2, markSize: 13, markShift: 0,   // bottomMark: 0 none, 1 the word, 2 the traced mark
-  capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 7, capTip: 1.0, capSnap: 0.4, capSlot: 6,
+  capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 6.5, capTip: 1.0, capSnap: 0.5, capSlot: 6, capRibs: 0.1,
   wings: 1, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
 };
 
@@ -62,8 +67,14 @@ export function buildCase(W, p, word = null, mark = null) {
     shellBody = k(Manifold.union([k(outer.intersect(box(xNeck, 200, -200, 200, -200, 200))), neck]));
   }
 
-  // Cavity runs out through the front so the drive slides in from there; the rear wall stays closed
-  const cavity = prism(rrect(ox0 - 6, cx1, cy, 1.5), -cz, cz);
+  // Cavity runs out through the front so the plug sticks out; the rear wall stays closed.
+  // Two halves: in front of the swivel's round end the pocket narrows to the red body, which traps the
+  // drive (the ring can't pass forward) and leaves the neck under the cap much thicker.
+  const split = !!p.split;
+  const xStep = D.ringStart - c, cyN = D.bodyHalfWidth + c, czN = D.bodyHalfThick + c;
+  const cavity = split
+    ? k(Manifold.union([prism(rrect(xStep, cx1, cy, 1.5), -cz, cz), prism(rrect(ox0 - 6, xStep + 2, cyN, 0.8), -czN, czN)]))
+    : prism(rrect(ox0 - 6, cx1, cy, 1.5), -cz, cz);
 
   // Wings: full pillows centred on wingHeight
   const wings = [];
@@ -79,12 +90,20 @@ export function buildCase(W, p, word = null, mark = null) {
 
   let body = k(Manifold.union([shellBody, ...wings]));
   body = k(body.subtract(cavity));
+  // Split height: just above the wings so they stay whole on the bottom half (mid-height without wings)
+  let zSplit = 0, splitClamped = false;
+  if (split) {
+    const wingTop = wings.length ? Math.max(...wings.map(w => w.boundingBox().max[2])) : -Infinity;
+    zSplit = Math.max(0, wingTop + 0.4);
+    const zMax = oz - p.floor * 0.5 - 0.9;                 // keep at least a usable lid
+    if (zSplit > zMax) { zSplit = zMax; splitClamped = true; }
+  }
 
   // Front catches: a rounded vertical ridge on each side wall inside the opening, just in front of
   // the red body. Its edge reaches frontCatch over the body's front corners. It sits at mid-height,
   // clear of the steel cap plates, so only the cap's rear bend and the red body push past it.
   const catchR = 0.6;
-  if (p.frontCatch > 0) {
+  if (p.frontCatch > 0 && !split) {
     const yEdge = D.bodyHalfWidth - p.frontCatch, xc = ox0 + catchR, zh = Math.min(2.5, D.bodyHalfThick - catchR - 0.6);
     const ridge = sg => k(Manifold.hull([
       k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (yEdge + catchR), -zh])), k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (yEdge + catchR), zh])),
@@ -104,6 +123,9 @@ export function buildCase(W, p, word = null, mark = null) {
     const [bx0, by0, bx1, by1] = word.bounds;
     wordCs = k(new CrossSection(ccwPolys(word.polygons)));
     wordCs = k(k(k(k(wordCs.translate([-(bx0 + bx1) / 2, -(by0 + by1) / 2])).scale(p.textSize)).rotate(p.textFlip ? 180 : 0)).translate([(ox0 + ox1) / 2 + p.textShift, 0]));
+    // Pull each letter in by 0.12 mm so the italic letters' near-touching corners keep at least a nozzle
+    // width of plastic between them; otherwise the slicer drops those slivers and the letters run together.
+    wordCs = k(wordCs.offset(-0.12, 'Round', 2, Q));
   }
   if (p.textDepth > 0) {
     if (p.textLid && wordCs) {
@@ -148,8 +170,24 @@ export function buildCase(W, p, word = null, mark = null) {
         cap = k(Manifold.union([cap, k(bar(sg * (yN + g), p.capSnap).intersect(capOut))]));
       }
     }
+    // Grip ribs: two thin ribs along the inside of the cap's top and bottom, running the way the cap
+    // slides. They press lightly on the neck (capRibs mm), so the cap can't wobble whatever your
+    // printer's tolerance, but they slide rather than click, so they add little pull-off force.
+    // Each rib tapers to nothing at the cap's mouth so it starts gently.
+    if (p.capRibs > 0) {
+      // A shallow round-topped rib: a 0.7 mm radius rod sunk into the cap wall so only its crown stands
+      // proud (gap + capRibs), which leaves it about 1 mm wide: wide enough to print as a real bead.
+      const rh = g + p.capRibs, R = 0.7, zf = oz - cw, xa = ox0 + 0.6, xb = xEnd - 2.5, xm = xEnd - 0.05;
+      const ribs = [];
+      for (const y of [-nyc * 0.55, nyc * 0.55]) for (const sz of [1, -1]) {
+        const ball = (x, h) => k(k(Manifold.sphere(R, 20)).translate([x, y, sz * (zf + R - h)]));
+        ribs.push(k(Manifold.hull([ball(xa, rh), ball(xb, rh)])), k(Manifold.hull([ball(xb, rh), ball(xm, 0.01)])));
+      }
+      cap = k(Manifold.union([cap, k(k(k(Manifold.union(ribs)).intersect(capOut)).intersect(box(-200, xEnd, -200, 200, -200, 200)))]));
+    }
+    const neckPocketZ = split && xNeck <= xStep ? czN : cz, neckPocketY = split && xNeck <= xStep ? cyN : cy;
     capInfo = { capLength: xEnd + p.capTip + cw, capBack: xNeck, capOuter: [2 * oy, 2 * oz],
-      neckSide: p.wall - inset, neckTop: p.floor - inset,
+      neckSide: oy - inset - neckPocketY, neckTop: oz - inset - neckPocketZ, capRibs: p.capRibs, capSnapBite: p.capSnap - g,
       bodyBehindCap: ox1 - xNeck, textUnderCap: !!((textBounds && textBounds.min[0] < xNeck) || (markBounds && markBounds.min[0] < xNeck)) };
   }
 
@@ -160,12 +198,62 @@ export function buildCase(W, p, word = null, mark = null) {
     const dotR = 0.6, pitch = 2.2, sink = 0.35;
     const row = x => k(Manifold.union(Array.from({ length: dots }, (_, i) =>
       k(k(Manifold.sphere(dotR, 24)).translate([x, (i - (dots - 1) / 2) * pitch, 0])))));
-    body = k(body.subtract(row(ox1 + dotR - sink)));
+    body = k(body.subtract(row(ox1 + dotR - sink)));     // on the tray's back face (it's below the split)
     if (cap) cap = k(cap.subtract(row(-p.capTip - p.capWall - dotR + sink)));
   }
 
+  // Two halves: cut at zSplit. The bottom half (tray) gets a tongue around its long sides and back that
+  // rises into a matching groove inside the lid's wall, with round snap bumps on the tongue that click
+  // into grooves in the lid. With nothing sticking out of the lid's underside, the lid prints right way up
+  // (flat split face on the bed, LYDIA on top) with no supports. Snaps sit clear of the wing roots, where
+  // the tray wall can't flex.
+  let lid = null, splitInfo = {};
+  if (split) {
+    const g = p.splitGap, tT = Math.min(0.9, p.wall * 0.4), tH = 1.0, sb = 0.6, sp = p.splitSnap;
+    const xT0 = Math.max(xNeck + 0.4, xStep + 1.6);         // the tongue stops behind the neck (the cap holds the front) and the pocket's front corners
+    const band = (grow) => {
+      const outerCs = rrect(xT0 - grow, cx1 + tT + grow, cy + tT + grow, 1.5 + tT + grow);
+      const innerCs = rrect(xT0 - 10, cx1, cy, 1.5);
+      return k(outerCs.subtract(innerCs));
+    };
+    const tongue = prism(band(0), zSplit - 0.01, zSplit + tH);
+    const groove = prism(band(g), zSplit - 1, zSplit + tH + g);
+    const up = box(-200, 200, -200, 200, zSplit, 200), down = box(-200, 200, -200, 200, -200, zSplit);
+    let tray = k(Manifold.union([k(body.intersect(down)), tongue]));
+    lid = k(k(body.intersect(up)).subtract(groove));
+    // Snap positions: along the long sides in the stretches clear of the wing roots, plus one on the back
+    const rootBox = wings.length ? k(k(Manifold.union(wings)).intersect(box(-200, 200, -oy - 0.5, oy + 0.5, -200, 200))).boundingBox() : null;
+    const free = []; const xa = xT0 + 1.5, xb = cx1 - 2;
+    if (rootBox) { free.push([xa, rootBox.min[0] - 1], [rootBox.max[0] + 1, xb]); } else free.push([xa, xb]);
+    const sx = free.filter(([a, b2]) => b2 - a >= 5).map(([a, b2]) => [(a + b2) / 2, Math.min(7, b2 - a - 1)]);
+    const zb = zSplit + tH / 2;
+    const capsule = (a, b2, rad) => k(Manifold.hull([k(k(Manifold.sphere(rad, 20)).translate(a)), k(k(Manifold.sphere(rad, 20)).translate(b2))]));
+    const bumps = [], dents = [];
+    for (const [x, len] of sx) for (const sg of [1, -1]) {
+      const y = sg * (cy + tT + sp - sb);
+      bumps.push(capsule([x - len / 2, y, zb], [x + len / 2, y, zb], sb));
+      dents.push(capsule([x - len / 2 - 0.3, y, zb], [x + len / 2 + 0.3, y, zb], sb + 0.05));
+    }
+    { const x = cx1 + tT + sp - sb, len = Math.min(7, 2 * cy - 4);
+      bumps.push(capsule([x, -len / 2, zb], [x, len / 2, zb], sb));
+      dents.push(capsule([x, -len / 2 - 0.3, zb], [x, len / 2 + 0.3, zb], sb + 0.05)); }
+    if (sp > 0) {
+      // bumps only where they stand proud of the tongue's outer face, and within the tongue's height
+      const tongueOut = prism(band(sp + 0.01), zSplit + 0.05, zSplit + tH - 0.05);
+      tray = k(Manifold.union([tray, k(k(Manifold.union(bumps)).intersect(tongueOut))]));
+      lid = k(lid.subtract(k(Manifold.union(dents))));
+    }
+    // Fit-set marks for the lid: on its top, behind the name, where the top is still flat
+    if (dots > 0) lid = k(lid.subtract(k(Manifold.union(Array.from({ length: dots }, (_, i) =>
+      k(k(Manifold.sphere(0.6, 24)).translate([ox1 - r - 1.6, (i - (dots - 1) / 2) * 2.2, oz + 0.6 - 0.35])))))));
+    body = tray;
+    const lidSkin = (oz - r) + Math.sqrt(Math.max(0, r * r - Math.max(0, cy + tT + g - (oy - r)) ** 2)) - (zSplit + tH + g);
+    splitInfo = { zSplit, splitClamped, lidThickness: oz - zSplit, trayDepth: zSplit + oz, tongue: [tT, tH], splitBite: sp - g,
+      splitSnaps: 2 * sx.length + 1, lidSkinOverGroove: lidSkin, lidSideSkin: p.wall - tT - g, lidSkinAtDent: p.wall - tT - g - (sp + 0.05 - g) };
+  }
+
   const info = {
-    ...capInfo,
+    ...capInfo, ...splitInfo, split,
     textFits: textFits && markFits, textLeft: p.floor - p.textDepth,
     outer: [ox1 - ox0, 2 * oy, 2 * oz],
     plugExposed: ox0,
@@ -175,9 +263,9 @@ export function buildCase(W, p, word = null, mark = null) {
   };
   // Collapse the sub-micron sliver edges booleans leave behind, so slicers that weld nearby
   // vertices still see a closed mesh. 0.01 mm is far below any printer's resolution.
-  body = k(body.simplify(0.01)); if (cap) cap = k(cap.simplify(0.01));
-  for (const o of junk) if (o !== body && o !== cap) o.delete();
-  return { body, cap, info };
+  body = k(body.simplify(0.01)); if (cap) cap = k(cap.simplify(0.01)); if (lid) lid = k(lid.simplify(0.01));
+  for (const o of junk) if (o !== body && o !== cap && o !== lid) o.delete();
+  return { body, lid, cap, info };
 }
 
 // Puffy wing: a scalloped wing outline (smooth leading edge sweeping up to a tip, three round lobes
