@@ -162,7 +162,21 @@ import ManifoldModule from 'manifold-3d';
 
 const here = location.pathname.endsWith('/') || location.pathname.endsWith('.html') ? location.href : location.href + '/';
 const { buildCase, CASE_DEFAULTS, DRIVE } = await import(new URL('case.js', here).href);
-const WORD = (await import(new URL('text-lydia.js', here).href)).default;   // "LYDIA" in Exposure Italic, pre-baked outlines
+// Names to deboss, as pre-baked Exposure Italic outlines. Picking one also sets a letter size and position that
+// suit its length (the word must stay clear of the cap) and what goes on the back.
+const NAMES = [
+  { label: 'LYDIA', file: 'text-lydia.js', tag: 'dt101g2', preset: { textSize: 7, textShift: 0, bottomMark: 2 }, mark: true },
+  { label: 'HANNA', file: 'text-hanna.js', tag: 'dt101g2-hanna', preset: { textSize: 6.5, textShift: 1.5, bottomMark: 1 }, mark: false },
+];
+for (const n of NAMES) n.word = (await import(new URL(n.file, here).href)).default;
+const nameOf = () => NAMES[C.name] || NAMES[0];
+// What buildCase gets for the chosen name: its word, and the Chinese character only where that name has it
+const caseArgs = (over = {}) => {
+  const n = nameOf(), q = { ...C, ...over };
+  if (!n.mark && q.bottomMark === 2) q.bottomMark = 1;
+  return [q, n.word, n.mark ? MARK : null];
+};
+const fileTag = () => nameOf().tag;
 const MARK = (await import(new URL('mark-character.js', here).href)).default;   // the Chinese character, traced from the image
 
 /* ---------- Drive: fixed (not user-adjustable). Origin: connector tip, centre line. X = length, Y = width, Z = thickness. ---------- */
@@ -196,12 +210,13 @@ const SPEC = [
   { g: 'Drive retention', only: 'sleeve' },
   { k: 'frontCatch', only: 'sleeve', l: 'Front catch', min: 0, max: 0.6, step: 0.05, h: 'The drive slides in from the front, back end first, until it meets the solid back. A small ridge on each side wall inside the opening reaches this far over the front corners of the red body, so the drive clicks in and comes out of a port with the case. 0 means friction only. To remove the drive, pull it out by the plug.' },
   { g: 'Deboss' },
-  { k: 'textLid', l: 'LYDIA on the top', type: 'chk' },
+  { k: 'name', l: 'Name', type: 'sel', opts: NAMES.map((n, i) => [i, n.label]), h: 'Swaps the debossed name. LYDIA has the Chinese character on the back; HANNA has her name on both sides. Picking a name resets its letter size and position.' },
+  { k: 'textLid', l: 'Name on the top', type: 'chk' },
   { k: 'textSize', l: 'Letter height', min: 3, max: 12, step: 0.1, h: 'Height of the capitals. The word is about 4.3× as long as it is tall.' },
   { k: 'textDepth', l: 'Deboss depth', min: 0.2, max: 1.2, step: 0.05 },
   { k: 'textShift', l: 'Shift along case', min: -10, max: 10, step: 0.5 },
   { k: 'textFlip', l: 'Read from the rear instead', type: 'chk' },
-  { k: 'bottomMark', l: 'On the back', type: 'sel', opts: [[0, 'Nothing'], [1, 'LYDIA'], [2, 'Chinese character']], h: 'Laid out to read correctly when you turn the case over, with the plug pointing down.' },
+  { k: 'bottomMark', l: 'On the back', type: 'sel', opts: [[0, 'Nothing'], [1, 'The name'], [2, 'Chinese character']], needsMark: 2, h: 'Laid out to read correctly when you turn the case over, with the plug pointing down.' },
   { k: 'markSize', l: 'Character height', min: 6, max: 18, step: 0.5, h: 'Its strokes are about 1/14 of the height, so stay above about 8 mm for a 0.4 mm nozzle.' },
   { k: 'markShift', l: 'Character shift along case', min: -12, max: 12, step: 0.5 },
   { g: 'Wings' },
@@ -217,7 +232,7 @@ const SPEC = [
   { k: 'frost', l: 'Frost', min: 0, max: 1, step: 0.05, look: true },
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
-const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS };
+const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS, name: 0 };
 const STORE = 'usb-enclosure-case-v10';
 // v9 deepened the deboss to 0.8 mm; v10 split the body into two halves and firmed up the cap
 // (overlap 6.5, snap 0.5, grip ribs). Carry older saved settings over, but let the new defaults through.
@@ -389,7 +404,7 @@ function toGeometry(man) {
 function rebuildCase() {
   if (parts) { parts.body.delete(); if (parts.cap) parts.cap.delete(); if (parts.lid) parts.lid.delete(); }
   const t = performance.now();
-  parts = buildCase(W, C, WORD, MARK);
+  parts = buildCase(W, ...caseArgs());
   info = parts.info;
   baseMesh.geometry.dispose(); baseMesh.geometry = toGeometry(parts.body);
   capMesh.geometry.dispose(); capMesh.geometry = parts.cap ? toGeometry(parts.cap) : new THREE.BufferGeometry();
@@ -539,12 +554,13 @@ function renderParams() {
     if (s.only && (s.only === 'split') !== !!C.split) continue;
     if (s.g) { grp = document.createElement('div'); grp.className = 'group'; grp.innerHTML = `<b>${s.g}</b>`; paramsEl.appendChild(grp); continue; }
     const row = document.createElement('label');
-    const commit = v => { C[s.k] = v; localStorage.setItem(STORE, JSON.stringify(C)); if (s.look) applyLook(); else scheduleRebuild(); if (s.k === 'split') renderParams(); };
+    const commit = v => { C[s.k] = v; localStorage.setItem(STORE, JSON.stringify(C)); if (s.look) applyLook(); else scheduleRebuild(); if (s.k === 'name') { Object.assign(C, nameOf().preset); localStorage.setItem(STORE, JSON.stringify(C)); }
+      if (s.k === 'split' || s.k === 'name') renderParams(); };
     if (s.type === 'chk') {
       row.className = 'p chk'; row.innerHTML = `<span>${s.l}</span><input type="checkbox" ${C[s.k] ? 'checked' : ''}>`;
       row.querySelector('input').onchange = e => commit(e.target.checked ? 1 : 0);
     } else if (s.type === 'sel') {
-      row.className = 'p sel'; row.innerHTML = `<span>${s.l}</span><select>${s.opts.map(([v, t]) => `<option value="${v}" ${C[s.k] == v ? 'selected' : ''}>${t}</option>`).join('')}</select>${s.h ? `<small>${s.h}</small>` : ''}`;
+      row.className = 'p sel'; row.innerHTML = `<span>${s.l}</span><select>${s.opts.filter(([v]) => !(s.needsMark === v && !nameOf().mark)).map(([v, t]) => `<option value="${v}" ${C[s.k] == v ? 'selected' : ''}>${t}</option>`).join('')}</select>${s.h ? `<small>${s.h}</small>` : ''}`;
       row.querySelector('select').onchange = e => commit(+e.target.value);
     } else {
       row.className = 'p';
@@ -556,7 +572,7 @@ function renderParams() {
     grp.appendChild(row);
   }
 }
-document.getElementById('reset').onclick = () => { Object.assign(C, DEF); localStorage.removeItem(STORE); renderParams(); applyLook(); scheduleRebuild(); };
+document.getElementById('reset').onclick = () => { const keep = C.name; Object.assign(C, DEF, { name: keep }, nameOf().preset); localStorage.setItem(STORE, JSON.stringify(C)); renderParams(); applyLook(); scheduleRebuild(); };
 
 /* ---------- Export ---------- */
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
@@ -662,11 +678,11 @@ const dropEl = document.getElementById('drop');
 view.addEventListener('dragover', e => { e.preventDefault(); dropEl.classList.add('on'); });
 view.addEventListener('dragleave', () => dropEl.classList.remove('on'));
 view.addEventListener('drop', e => { e.preventDefault(); dropEl.classList.remove('on'); openExternal(e.dataTransfer.files[0]); });
-document.getElementById('xBase').onclick = () => download(stlOf(parts.body, false), parts.lid ? 'dt101g2-bottom.stl' : 'dt101g2-body.stl');
-document.getElementById('xLid').onclick = () => parts.lid && download(stlOf(parts.lid, false), 'dt101g2-lid.stl');
-document.getElementById('xCap').onclick = () => parts.cap && download(stlOf(parts.cap, 'end'), 'dt101g2-plug-cap.stl');
+document.getElementById('xBase').onclick = () => download(stlOf(parts.body, false), `${fileTag()}-${parts.lid ? 'bottom' : 'body'}.stl`);
+document.getElementById('xLid').onclick = () => parts.lid && download(stlOf(parts.lid, false), `${fileTag()}-lid.stl`);
+document.getElementById('xCap').onclick = () => parts.cap && download(stlOf(parts.cap, 'end'), `${fileTag()}-plug-cap.stl`);
 document.getElementById('xDrive').onclick = () => { usb.updateMatrixWorld(true); download(new Blob([new STLExporter().parse(usb, { binary: true })], { type: 'model/stl' }), 'kingston-dt101g2-open.stl'); };
-document.getElementById('xJson').onclick = () => download(new Blob([JSON.stringify({ drive: 'Kingston DT101 G2 (open)', units: 'mm', case: C, caseInfo: info }, null, 2)], { type: 'application/json' }), 'dt101g2-case.json');
+document.getElementById('xJson').onclick = () => download(new Blob([JSON.stringify({ drive: 'Kingston DT101 G2 (open)', units: 'mm', case: C, caseInfo: info }, null, 2)], { type: 'application/json' }), `${fileTag()}-case.json`);
 
 /* ---------- Fit test set: the same case at several clearances, each marked with dimples ---------- */
 function fitSizes() {
@@ -688,11 +704,11 @@ function renderFitTable() {
 function buildFitSet() {
   const out = [];
   for (const f of fitSizes()) {
-    const pr = buildCase(W, { ...C, clearance: f.c, fitDots: f.n }, WORD, MARK);
+    const pr = buildCase(W, ...caseArgs({ clearance: f.c, fitDots: f.n }));
     const tag = `size${f.n}-clear${f.c.toFixed(2)}`;
-    out.push({ name: `dt101g2-${pr.lid ? 'bottom' : 'body'}-${tag}.stl`, label: `${pr.lid ? 'Bottom' : 'Body'} ${f.n}`, row: f.n, kind: 'body', buf: stlBytes(pr.body, false).buffer });
-    if (pr.lid) out.push({ name: `dt101g2-lid-${tag}.stl`, label: `Lid ${f.n}`, row: f.n, kind: 'body', buf: stlBytes(pr.lid, false).buffer });
-    if (pr.cap) out.push({ name: `dt101g2-cap-${tag}.stl`, label: `Cap ${f.n}`, row: f.n, kind: 'cap', buf: stlBytes(pr.cap, 'end').buffer });
+    out.push({ name: `${fileTag()}-${pr.lid ? 'bottom' : 'body'}-${tag}.stl`, label: `${pr.lid ? 'Bottom' : 'Body'} ${f.n}`, row: f.n, kind: 'body', buf: stlBytes(pr.body, false).buffer });
+    if (pr.lid) out.push({ name: `${fileTag()}-lid-${tag}.stl`, label: `Lid ${f.n}`, row: f.n, kind: 'body', buf: stlBytes(pr.lid, false).buffer });
+    if (pr.cap) out.push({ name: `${fileTag()}-cap-${tag}.stl`, label: `Cap ${f.n}`, row: f.n, kind: 'cap', buf: stlBytes(pr.cap, 'end').buffer });
     pr.body.delete(); if (pr.cap) pr.cap.delete(); if (pr.lid) pr.lid.delete();
   }
   return out;
@@ -733,7 +749,7 @@ function downloadFitZip(kind) {
     const set = buildFitSet().filter(f => f.kind === kind), sizes = fitSizes();
     const files = set.map(f => ({ name: f.name, data: f.buf }));
     files.push({ name: 'README.txt', data: new TextEncoder().encode(fitReadme(sizes)) });
-    download(makeZip(files), `dt101g2-fit-${kind === 'body' ? (C.split ? 'bodies-and-lids' : 'bodies') : 'caps'}-${sizes[0].c.toFixed(2)}-to-${sizes[sizes.length - 1].c.toFixed(2)}.zip`);
+    download(makeZip(files), `${fileTag()}-fit-${kind === 'body' ? (C.split ? 'bodies-and-lids' : 'bodies') : 'caps'}-${sizes[0].c.toFixed(2)}-to-${sizes[sizes.length - 1].c.toFixed(2)}.zip`);
   });
 }
 document.getElementById('fitZipBody').onclick = () => downloadFitZip('body');
