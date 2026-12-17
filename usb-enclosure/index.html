@@ -166,7 +166,7 @@ const { buildCase, CASE_DEFAULTS, DRIVE } = await import(new URL('case.js', here
 // suit its length (the word must stay clear of the cap) and what goes on the back.
 const NAMES = [
   { label: 'LYDIA', file: 'text-lydia.js', tag: 'dt101g2', preset: { textSize: 7, textShift: 0, bottomMark: 2 }, mark: true },
-  { label: 'HANNA', file: 'text-hanna.js', tag: 'dt101g2-hanna', preset: { textSize: 6.5, textShift: 1.5, bottomMark: 1 }, mark: false },
+  { label: 'Hanna', file: 'text-hanna.js', tag: 'dt101g2-hanna', preset: { textSize: 7, textShift: 0, bottomMark: 1 }, mark: false },
 ];
 for (const n of NAMES) n.word = (await import(new URL(n.file, here).href)).default;
 const nameOf = () => NAMES[C.name] || NAMES[0];
@@ -210,7 +210,7 @@ const SPEC = [
   { g: 'Drive retention', only: 'sleeve' },
   { k: 'frontCatch', only: 'sleeve', l: 'Front catch', min: 0, max: 0.6, step: 0.05, h: 'The drive slides in from the front, back end first, until it meets the solid back. A small ridge on each side wall inside the opening reaches this far over the front corners of the red body, so the drive clicks in and comes out of a port with the case. 0 means friction only. To remove the drive, pull it out by the plug.' },
   { g: 'Deboss' },
-  { k: 'name', l: 'Name', type: 'sel', opts: NAMES.map((n, i) => [i, n.label]), h: 'Swaps the debossed name. LYDIA has the Chinese character on the back; HANNA has her name on both sides. Picking a name resets its letter size and position.' },
+  { k: 'name', l: 'Name', type: 'sel', opts: NAMES.map((n, i) => [i, n.label]), h: 'Swaps the debossed name. LYDIA has the Chinese character on the back; Hanna has her name on both sides. Picking a name resets its letter size and position.' },
   { k: 'textLid', l: 'Name on the top', type: 'chk' },
   { k: 'textSize', l: 'Letter height', min: 3, max: 12, step: 0.1, h: 'Height of the capitals. The word is about 4.3× as long as it is tall.' },
   { k: 'textDepth', l: 'Deboss depth', min: 0.2, max: 1.2, step: 0.05 },
