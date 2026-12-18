@@ -2,6 +2,7 @@
 
     pip install fonttools uharfbuzz
     python3 text_outline.py FONT.otf LYDIA > ../text-lydia.js
+    python3 text_outline.py FONT.otf Hanna 0.04 > ../text-hanna.js   # optional extra letter spacing, in cap heights
 
 Shapes the word with HarfBuzz (kerning included), flattens the curves and writes
 polygons normalised so the cap height is 1.0, baseline at y = 0, starting at x = 0.
@@ -12,6 +13,7 @@ from fontTools.ttLib import TTFont
 from fontTools.pens.basePen import BasePen
 
 font_path, word = sys.argv[1], sys.argv[2]
+track = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0
 tt = TTFont(font_path)
 gs = tt.getGlyphSet()
 upem = tt['head'].unitsPerEm
@@ -44,7 +46,7 @@ for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
     pen = Flat(gs, x + pos.x_offset)
     gs[order[info.codepoint]].draw(pen)
     polys += pen.polys
-    x += pos.x_advance
+    x += pos.x_advance + track * cap
 xs = [p[0] for poly in polys for p in poly]; ys = [p[1] for poly in polys for p in poly]
 out = {"word": word, "font": tt['name'].getDebugName(4), "bounds": [min(xs), min(ys), max(xs), max(ys)],
        "polygons": [[[round(a, 4), round(b, 4)] for a, b in poly] for poly in polys]}
