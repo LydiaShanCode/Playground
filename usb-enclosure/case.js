@@ -23,7 +23,7 @@ export const CASE_DEFAULTS = {
   clearance: 0.25, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
   split: 1, splitGap: 0.15, splitSnap: 0.45,   // two halves; gap around the lid's tongue; lid snap bump height
   frontCatch: 0.25,
-  textLid: 1, textSize: 7, textDepth: 0.8, textShift: 0, textFlip: 0,
+  textLid: 1, textSize: 7, textDepth: 0.8, textRound: 0.3, textShift: 0, textFlip: 0,
   bottomMark: 2, markSize: 13, markShift: 0,   // bottomMark: 0 none, 1 the word, 2 the traced mark
   capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 6.5, capTip: 1.0, capSnap: 0.5, capSlot: 6, capRibs: 0.1,
   wings: 1, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
@@ -127,10 +127,27 @@ export function buildCase(W, p, word = null, mark = null) {
     // width of plastic between them; otherwise the slicer drops those slivers and the letters run together.
     wordCs = k(wordCs.offset(-0.12, 'Round', 2, Q));
   }
+  // A debossed outline cut down from a surface at zs (dir -1: into the top, +1: into the bottom). With
+  // textRound > 0 the rim is a quarter-round fillet: the opening is R wider at the surface and curves down
+  // to the letter's wall at depth R, built from slices 0.1 mm deep (half a typical 0.2 mm print layer).
+  const R = Math.max(0, Math.min(p.textRound || 0, p.textDepth));
+  const deboss = (cs, zs, dir) => {
+    const cuts = [prism(cs, ...(dir < 0 ? [zs - p.textDepth, zs + 1] : [zs - 1, zs + p.textDepth]))];
+    const n = Math.ceil(R / 0.1);
+    for (let j = 0; j < n; j++) {
+      const t0 = R * j / n, t1 = R * (j + 1) / n, tm = (t0 + t1) / 2;
+      const o = R - Math.sqrt(Math.max(0, R * R - (R - tm) * (R - tm)));   // quarter circle: R at the surface, 0 at depth R
+      if (o < 0.005) continue;
+      const g = k(cs.offset(o, 'Round', 2, 16));
+      cuts.push(prism(g, ...(dir < 0 ? [zs - t1, zs + 1] : [zs - 1, zs + t1])));
+    }
+    return k(Manifold.union(cuts));
+  };
+  const rimBounds = cs => { if (!R) return cs.bounds(); const g = k(cs.offset(R, 'Round', 2, Q)); return g.bounds(); };
   if (p.textDepth > 0) {
     if (p.textLid && wordCs) {
-      textBounds = wordCs.bounds(); textFits = fitsFlat(textBounds);
-      body = k(body.subtract(prism(wordCs, oz - p.textDepth, oz + 1)));
+      textBounds = rimBounds(wordCs); textFits = fitsFlat(textBounds);
+      body = k(body.subtract(deboss(wordCs, oz, -1)));
     }
     let backCs = null;
     if (p.bottomMark === 1 && wordCs) backCs = k(wordCs.mirror([0, 1]));          // reads correctly once turned over
@@ -143,8 +160,8 @@ export function buildCase(W, p, word = null, mark = null) {
       backCs = k(k(k(backCs.translate([-(my0 + my1) / 2, -(mx0 + mx1) / 2])).scale(p.markSize)).translate([(ox0 + ox1) / 2 + p.markShift, 0]));
     }
     if (backCs) {
-      markBounds = backCs.bounds(); markFits = fitsFlat(markBounds);
-      body = k(body.subtract(prism(backCs, -oz - 1, -oz + p.textDepth)));
+      markBounds = rimBounds(backCs); markFits = fitsFlat(markBounds);
+      body = k(body.subtract(deboss(backCs, -oz, 1)));
     }
   }
 
