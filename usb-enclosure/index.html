@@ -189,7 +189,7 @@ const P = Object.freeze({
 /* ---------- Case parameters (user-adjustable) ---------- */
 const SPEC = [
   { g: 'Fit' },
-  { k: 'clearance', l: 'Fit clearance', min: 0.05, max: 0.8, step: 0.05, h: 'Gap around the drive. 0.2–0.3 suits most FDM printers.' },
+  { k: 'clearance', l: 'Fit clearance', min: 0.05, max: 0.8, step: 0.05, h: 'Gap around the drive. 0.35 (fit-test size 3) is the size that fit best in a test print; 0.2–0.45 suits most FDM printers.' },
   { g: 'Body' },
   { k: 'split', l: 'Body style', type: 'sel', opts: [[1, 'Two halves (lid snaps on)'], [0, 'One-piece sleeve']], h: 'Two halves: split just above the wings so they stay whole on the bottom half. The drive drops in and the lid snaps on. One-piece: the drive slides in from the front.' },
   { k: 'splitSnap', l: 'Lid snap bump', min: 0, max: 0.7, step: 0.05, only: 'split', h: 'Bumps on the bottom half\'s tongue click into grooves inside the lid. They bite this much minus a 0.15 mm gap. Bigger means a firmer click; 0 means the lid just sits on.' },
@@ -234,11 +234,13 @@ const SPEC = [
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
 const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS, name: 0 };
-const STORE = 'usb-enclosure-case-v10';
+const STORE = 'usb-enclosure-case-v11';
 // v9 deepened the deboss to 0.8 mm; v10 split the body into two halves and firmed up the cap
 // (overlap 6.5, snap 0.5, grip ribs). Carry older saved settings over, but let the new defaults through.
 const older = JSON.parse(localStorage.getItem('usb-enclosure-case-v9') || 'null') ?? (({ textDepth, ...rest }) => rest)(JSON.parse(localStorage.getItem('usb-enclosure-case-v8') || '{}'));
-const saved = JSON.parse(localStorage.getItem(STORE) || 'null') ?? (({ capOverlap, capSnap, ...rest }) => rest)(older);
+// v11 made 0.35 mm (fit-test size 3) the default clearance: carry v10 settings over without their clearance.
+const v10 = JSON.parse(localStorage.getItem('usb-enclosure-case-v10') || 'null');
+const saved = JSON.parse(localStorage.getItem(STORE) || 'null') ?? (v10 ? (({ clearance, ...rest }) => rest)(v10) : (({ capOverlap, capSnap, clearance, ...rest }) => rest)(older));
 const C = { ...DEF, ...saved };
 
 /* ---------- Renderer ---------- */

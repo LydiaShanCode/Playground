@@ -20,7 +20,7 @@ export const DRIVE = {
 };
 
 export const CASE_DEFAULTS = {
-  clearance: 0.25, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
+  clearance: 0.35, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
   split: 1, splitGap: 0.15, splitSnap: 0.45,   // two halves; gap around the lid's tongue; lid snap bump height
   frontCatch: 0.25,
   textLid: 1, textSize: 7, textDepth: 0.8, textRound: 0.3, textShift: 0, textFlip: 0,
