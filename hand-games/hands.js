@@ -105,7 +105,7 @@ export async function startCamera(video, onStatus) {
   const options = (delegate) => ({
     baseOptions: { modelAssetPath: MODEL, delegate },
     runningMode: "VIDEO",
-    numHands: 1,
+    numHands: 2,
     minHandDetectionConfidence: .5,
     minTrackingConfidence: .5,
   });
@@ -122,7 +122,11 @@ export async function startCamera(video, onStatus) {
       if (video.readyState < 2 || video.currentTime === lastTime) return last;
       lastTime = video.currentTime;
       const result = landmarker.detectForVideo(video, now);
-      return (last = result.landmarks?.[0] ?? null);
+      // Two hands can be in view (your other hand, someone behind you).
+      // The player's hand is the biggest one: the one closest to the camera.
+      const size = (m) => Math.hypot(m[0].x - m[9].x, m[0].y - m[9].y);
+      const hands = result.landmarks ?? [];
+      return (last = hands.reduce((a, m) => (!a || size(m) > size(a) ? m : a), null));
     },
     stop() {
       stream.getTracks().forEach((t) => t.stop());

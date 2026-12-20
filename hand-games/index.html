@@ -3,137 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pressed Play · hand-controlled embossed games</title>
+<title>Pressed Play · Reindeer Run by hand</title>
 <style>
   :root {
     color-scheme: light;
-    --page: #e8e7e5;
+    --stock: #ecebe8;
     --ink: #2b2a28;
     --muted: #6f6d69;
-    --line: #00000014;
     font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--page); color: var(--ink); }
-  main { max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; }
-  h1 { font: 500 22px/1.2 Georgia, serif; margin: 0 0 4px; letter-spacing: -.01em; }
-  .lede { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
-  .stage { position: relative; }
-  #board {
-    display: block; width: 100%; aspect-ratio: 600 / 320; border-radius: 18px;
-    background: #f3f2ef; outline: none; touch-action: none; cursor: pointer;
-    box-shadow: 0 1px 2px #0000000f, 0 10px 30px -12px #0000001f;
-  }
-  #board:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #3a6df0; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--stock); color: var(--ink); }
+
+  /* The camera is the world: mirrored, full-bleed, a touch dimmer so the
+     white relief reads against bright rooms. */
+  .camera { position: fixed; inset: 0; display: none; background: #1a1a19; }
+  .camera video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
+    filter: brightness(.8) saturate(.9); }
+  .tracking .camera { display: block; }
+
+  .stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  #board { display: block; width: min(100vw, calc(100vh * 1.875)); aspect-ratio: 600 / 320;
+    touch-action: none; outline: none; }
   .tracking #board { cursor: none; }
-  #hint { margin: 12px 2px 0; color: var(--muted); font-size: 13px; min-height: 1.4em; }
-  .controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin-top: 18px; }
-  .group { display: flex; align-items: center; gap: 8px; }
-  .group > span { font-size: 12px; color: var(--muted); }
-  .seg { display: inline-flex; background: #00000008; border-radius: 10px; padding: 3px; gap: 2px; }
-  .seg button, #camera {
-    font: inherit; font-size: 13px; color: var(--ink); background: transparent;
-    border: 0; border-radius: 8px; padding: 6px 11px; cursor: pointer;
+  /* Tall screens (a phone held upright): a full-width strip would be tiny.
+     Keep the world a readable height and let it run off the right edge; the
+     reindeer stays on the left, so you only lose a little look-ahead. */
+  @media (max-aspect-ratio: 1/1) {
+    .tracking .stage { place-items: center start; overflow: hidden; }
+    .tracking #board { width: auto; height: 36vh; }
   }
-  .seg button[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 2px #0000001a, 0 0 0 .5px #00000012; }
-  .seg button:focus-visible, #camera:focus-visible { outline: 2px solid #3a6df0; outline-offset: 1px; }
-  #camera { background: var(--ink); color: #fff; padding: 8px 14px; margin-left: auto; }
-  #camera:disabled { opacity: .6; cursor: progress; }
-  .below { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
-  .camera { display: none; position: relative; flex: none; margin-top: 12px; width: 160px;
-    border-radius: 12px; overflow: hidden; background: #222; box-shadow: 0 6px 20px -8px #0000004d; }
-  /* With the camera on, the mirrored video fills the whole page and the
-     pieces float over it; text sits on frosted panels to stay readable. */
-  .tracking .camera { display: block; position: fixed; inset: 0; width: 100%; margin: 0;
-    border-radius: 0; z-index: -1; box-shadow: none; background: #111; }
-  .tracking .camera video { width: 100%; height: 100%; aspect-ratio: auto; }
-  .tracking .camera canvas { display: none; }
-  .tracking body, body.tracking { background: #111; }
-  .tracking #board { background: transparent; box-shadow: none; border-radius: 0;
-    width: min(100vw, calc(100vh * 1.875)); pointer-events: auto; }
-  .tracking .stage { position: fixed; inset: 0; display: grid; place-items: center; z-index: 0; pointer-events: none; }
-  #hud { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; visibility: hidden; }
-  .tracking .panel { background: #ffffffd9; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-    border-radius: 14px; padding: 10px 14px; }
-  .tracking .lede { margin-bottom: 0; }
-  .tracking .privacy, .tracking details, .tracking header { display: none; }
-  /* Camera mode: the board fills the screen, controls dock to the edges. */
-  .tracking .controls { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
-    width: max-content; max-width: calc(100vw - 32px); margin: 0; z-index: 4; transition: opacity .3s; }
-  .tracking #camera { margin-left: 0; }
-  .tracking .below { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); width: max-content; max-width: min(440px, calc(100vw - 400px)); z-index: 4; transition: opacity .3s; }
-  .tracking.playing .controls, .tracking.playing .below { opacity: .18; }
-  .tracking.playing .controls:hover { opacity: 1; }
-  .tracking .below > .panel { margin-top: 0; }
-  .tracking .below > .panel #hint { margin-top: 0; }
-  .camera video, .camera canvas { display: block; width: 100%; aspect-ratio: 4 / 3; transform: scaleX(-1); object-fit: cover; }
-  .camera canvas { position: absolute; inset: 0; height: 100%; }
-  #status { margin: 6px 2px 0; font-size: 12px; color: var(--muted); min-height: 1.3em; }
-  details { margin-top: 28px; font-size: 14px; line-height: 1.55; color: #44423f; }
-  summary { cursor: pointer; font-weight: 500; }
-  details li { margin: 6px 0; }
-  .privacy { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  /* Without a camera the game sits on a pressed card. Shadows stay light. */
+  .nocamera #board { width: min(92vw, calc(80vh * 1.875)); border-radius: 18px; background: #f3f2ef;
+    box-shadow: 0 1px 2px #20201e0f, 0 12px 32px -14px #20201e24; cursor: pointer; }
+
+  #hud { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
+
+  .fallback { display: none; position: fixed; left: 0; right: 0; bottom: max(20px, 4vh);
+    justify-content: center; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
+  .nocamera .fallback { display: flex; }
+  #retry { font: inherit; font-size: 13px; color: var(--ink); background: none; border: 0; padding: 6px 2px;
+    text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  #retry:focus-visible { outline: 2px solid #3a6df0; outline-offset: 2px; border-radius: 4px; }
+
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
-<div class="camera" aria-hidden="true">
-  <video id="video" playsinline muted></video>
-  <canvas id="bones" width="320" height="240"></canvas>
+<div class="camera" aria-hidden="true"><video id="video" playsinline muted></video></div>
+<div class="stage">
+  <canvas id="board" tabindex="0" aria-label="Reindeer Run. Point at the pearl bauble to start, then raise and lower your hand to carry the reindeer over obstacles. Space also jumps."></canvas>
 </div>
-<main>
-  <header class="panel">
-    <h1>Pressed Play</h1>
-    <p class="lede">The Christmas card's games, pressed into pearl or cardstock, played with your hand in the air.</p>
-  </header>
-
-  <div class="stage">
-    <canvas id="board" tabindex="0" aria-label="Game board. Click or press Space to start. Arrow keys steer."></canvas>
-  </div>
-  <div class="below">
-    <div class="panel">
-      <p id="hint"></p>
-      <p id="status" role="status"></p>
-    </div>
-  </div>
-
-  <div class="controls panel">
-    <div class="group"><span>Game</span>
-      <div class="seg" data-group="game" role="group" aria-label="Game">
-        <button data-value="snowball" aria-pressed="true">Snowball Bounce</button>
-        <button data-value="reindeer" aria-pressed="false">Reindeer Run</button>
-        <button data-value="cookies" aria-pressed="false">Cookie Invasion</button>
-      </div>
-    </div>
-    <div class="group"><span>Material</span>
-      <div class="seg" data-group="material" role="group" aria-label="Material">
-        <button data-value="pearl" aria-pressed="true">Pearl</button>
-        <button data-value="cardstock" aria-pressed="false">Cardstock</button>
-        <button data-value="metal" aria-pressed="false">Chrome</button>
-      </div>
-    </div>
-    <div class="group"><span>Relief</span>
-      <div class="seg" data-group="relief" role="group" aria-label="Relief">
-        <button data-value="raised" aria-pressed="true">Embossed</button>
-        <button data-value="pressed" aria-pressed="false">Debossed</button>
-      </div>
-    </div>
-    <button id="camera">Play with your hand</button>
-  </div>
-  <p class="privacy panel">The camera is off until you turn it on. Video is processed in this browser and never uploaded.</p>
-
-  <details class="panel">
-    <summary>How it works</summary>
-    <ul>
-      <li><b>Hand tracking.</b> MediaPipe's Hand Landmarker runs a small neural network on each camera frame and returns 21 points on your hand. The index fingertip (point 8) becomes the pointer; the mitten is drawn there.</li>
-      <li><b>Smoothing.</b> Raw landmarks jitter by a few pixels. A One Euro filter smooths heavily when your hand is still and lightly when it moves fast, so the sled doesn't shake and doesn't lag.</li>
-      <li><b>Flick to jump.</b> The page watches how fast your palm rises, measured in hand-lengths per second, so the same flick works close to the camera or far away.</li>
-      <li><b>Palm dial.</b> Hold up an open palm and a dial appears pinned to it, scaled to your hand. Your hand is the knob: tilt it to sweep the needle, pinch thumb and index to pick. Pointing (index out, other fingers curled) is a different pose, so it presses the pearl play button instead: hold your fingertip on it until the ring of beads fills.</li>
-      <li><b>Riding reindeer.</b> In camera mode the reindeer doesn't jump; it follows your palm's height on screen, so you lift it over obstacles yourself.</li>
-      <li><b>Embossing.</b> Every piece is drawn as a height map, not a picture: a soft shoulder made from three blurs of the silhouette, with the detail lines pressed down. A WebGL shader reads the slope at each pixel and lights it as pearl (iridescent, glossy) or cardstock (matte, fibrous). The light follows your hand, like tilting the card under a lamp.</li>
-    </ul>
-  </details>
-</main>
 <canvas id="hud" aria-hidden="true"></canvas>
+<p class="fallback"><span id="why">Camera off.</span><button id="retry">Use camera</button></p>
+<p id="live" class="sr" role="status"></p>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
