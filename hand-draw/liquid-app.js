@@ -36,13 +36,13 @@ function landmarkToUv(p) {
 }
 
 // ---------------------------------------------------------------- input → splats
-// Each fingertip drags its own narrow trail, so a wave leaves five streaks
-// (like fingers through wet paint) rather than one big blob. A pinch pours.
+// An open hand drags one wide, soft wake from the middle of the palm, like a
+// hand pushed through mercury: one mark, not five finger streaks. A pinch
+// pours a fine line of metal.
 let splats = [], pour = null;
-const TIPS = [4, 8, 12, 16, 20];
-const TIP_R = 0.024, PINCH_R = 0.03, POUR_R = 0.011;
+const PALM_R = 0.055, PINCH_R = 0.02, POUR_R = 0.007;
 const tracker5 = () => ({ filter: new OneEuro2D({ minCutoff: 1.5, beta: 0.5 }), prev: null, t: 0, down: false });
-const hands = [0, 1].map(() => ({ pen: tracker5(), tips: TIPS.map(tracker5) }));
+const hands = [0, 1].map(() => ({ pen: tracker5(), palm: tracker5() }));
 
 function push(h, x, y, t, r, pinching) {
   const [fx, fy] = h.filter.filter(x, y, t);
@@ -121,20 +121,18 @@ function track(now) {
     const hand = seen[i];
     if (!hand) {
       release(h.pen);
-      h.tips.forEach(release);
+      release(h.palm);
       return;
     }
     const pinching = hand.pinch < (h.pen.down ? 0.45 : 0.32); // hysteresis, as in the card mode
     if (pinching) {
-      h.tips.forEach(release);
+      release(h.palm);
       const [x, y] = landmarkToUv(hand.pen);
       push(h.pen, x, y, t, PINCH_R, true);
     } else {
       release(h.pen);
-      TIPS.forEach((k, j) => {
-        const [x, y] = landmarkToUv(hand.landmarks[k]);
-        push(h.tips[j], x, y, t, TIP_R, false);
-      });
+      const [x, y] = landmarkToUv(hand.palm);
+      push(h.palm, x, y, t, PALM_R, false);
     }
   });
 }
