@@ -71,9 +71,49 @@ function px(p) {
 }
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, w: (a.w + b.w) / 2 });
 
+// Words version: instead of a line, the stroke lays a sentence along its path.
+// We walk along the path, and each time we've travelled the width of the next
+// letter we stamp it, rotated to the direction of travel (the path's tangent).
+// The sentence carries on from one stroke to the next.
+const WORDS = document.body.dataset.mode === "words";
+let wordCursor = 0;
+function wordsText() {
+  return ($("words")?.value || "").replace(/\s+/g, " ").trim() + " · ";
+}
+function drawLetters(points, i) {
+  if (i === 0) {
+    points.walk = { idx: points.start, next: 0 };
+    return;
+  }
+  const text = points.text, walk = points.walk;
+  const [x0, y0, w] = px(points[i - 1]), [x1, y1] = px(points[i]);
+  const size = w * 2.3;
+  ictx.font = `italic 600 ${size}px Georgia, "Times New Roman", serif`;
+  ictx.textAlign = "left";
+  ictx.textBaseline = "middle";
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (!len) return;
+  const angle = Math.atan2(y1 - y0, x1 - x0);
+  let along = walk.next; // distance into this segment where the next letter goes
+  while (along <= len) {
+    const ch = text[walk.idx % text.length];
+    const x = x0 + ((x1 - x0) * along) / len, y = y0 + ((y1 - y0) * along) / len;
+    ictx.save();
+    ictx.translate(x, y);
+    ictx.rotate(angle);
+    ictx.fillText(ch, 0, 0);
+    ictx.restore();
+    walk.idx++;
+    along += ictx.measureText(ch).width + size * 0.04;
+  }
+  walk.next = along - len;
+  if (points === active?.points) wordCursor = walk.idx;
+}
+
 // Strokes are drawn as quadratic curves through the midpoints between samples,
 // which turns a jagged polyline into a smooth line without adding lag.
 function drawPiece(points, i, closing) {
+  if (WORDS) return closing ? undefined : drawLetters(points, i);
   const n = i + 1;
   if (n === 1) {
     const [x, y, w] = px(points[0]);
@@ -121,6 +161,8 @@ function redrawInk() {
 // x, y in CSS pixels relative to the card.
 function begin(x, y, t, pressure = 1) {
   active = { points: [], last: null, w: state.width * pressure };
+  active.points.start = wordCursor;
+  active.points.text = wordsText();
   add(x, y, t, pressure);
 }
 function add(x, y, t, pressure = 1) {
@@ -129,7 +171,8 @@ function add(x, y, t, pressure = 1) {
   if (last && Math.hypot(x - last.x, y - last.y) < 0.75) return;
   // Taper: fast strokes get thinner, like a nib dragged quickly.
   const speed = last ? Math.hypot(x - last.x, y - last.y) / Math.max(0.004, t - last.t) : 0;
-  const target = state.width * pressure * (1.12 - 0.5 * Math.min(1, speed / 1500));
+  // (Letters keep one size, so the words version skips the taper.)
+  const target = WORDS ? state.width * pressure : state.width * pressure * (1.12 - 0.5 * Math.min(1, speed / 1500));
   active.w += (target - active.w) * 0.35;
   active.last = { x, y, t };
   const s = box.width;
@@ -199,25 +242,30 @@ const handPen = { down: false, lastSeen: 0, at: null };
 let tracker = null, stream = null, lastVideoTime = -1, lightHandSeen = false;
 let pinchClose = 0.32;
 
-// The camera's middle 70% maps onto the card, so you can reach the edges
-// without your hand leaving the frame.
-const MARGIN = 0.15;
+// The video fills the screen with object-fit: cover (scaled up until it covers
+// the window, overflow cropped) and mirrored. Map landmarks through that same
+// transform, so the pen sits exactly on your fingertip in the background.
 function toScreen(p) {
-  const x = (1 - p.x - MARGIN) / (1 - 2 * MARGIN); // mirrored, like a mirror
-  const y = (p.y - MARGIN) / (1 - 2 * MARGIN);
-  return [box.left + x * box.width, box.top + y * box.height];
+  const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+  const scale = Math.max(innerWidth / vw, innerHeight / vh);
+  const dw = vw * scale, dh = vh * scale;
+  return [(innerWidth - dw) / 2 + (1 - p.x) * dw, (innerHeight - dh) / 2 + p.y * dh];
 }
 
 async function startCamera() {
   $("cam").hidden = false;
+  $("bg").hidden = false;
+  document.body.classList.add("camera");
   camStatus.textContent = "Starting the camera…";
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     });
   } catch (e) {
     camStatus.textContent = "The camera is off or blocked. You can still draw with the mouse.";
+    $("bg").hidden = true;
+    document.body.classList.remove("camera");
     $("camera").textContent = "Use camera";
     return;
   }
@@ -238,13 +286,15 @@ async function startCamera() {
   }
   camStatus.textContent = "Show your hand to the camera.";
   $("hintText").textContent =
-    "Pinch thumb and index finger to draw, open them to lift the pen. Raise your other hand to move the lamp.";
+    "The pen follows your fingertip on screen. Pinch thumb and index finger to draw, open them to lift the pen. Your other hand moves the lamp.";
 }
 function stopCamera() {
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
   video.srcObject = null;
   $("cam").hidden = true;
+  $("bg").hidden = true;
+  document.body.classList.remove("camera");
   $("camera").textContent = "Use camera";
   $("camera").classList.add("primary");
   liftHandPen();
@@ -334,8 +384,8 @@ function drawSkeleton(hands, pen) {
   for (const hand of hands) {
     const lm = hand.landmarks;
     const isPen = hand === pen;
-    sctx.strokeStyle = isPen ? "rgba(28,28,28,.85)" : "rgba(196,140,40,.9)";
-    sctx.lineWidth = 2;
+    sctx.strokeStyle = isPen ? "rgba(255,255,255,.8)" : "rgba(255,200,90,.9)";
+    sctx.lineWidth = Math.max(2, w / 320);
     sctx.beginPath();
     for (const [a, b] of BONES) {
       sctx.moveTo(lm[a].x * w, lm[a].y * h);
@@ -343,10 +393,9 @@ function drawSkeleton(hands, pen) {
     }
     sctx.stroke();
     if (isPen) {
-      sctx.fillStyle = handPen.down ? "#1c1c1c" : "#fff";
-      sctx.strokeStyle = "#1c1c1c";
+      sctx.fillStyle = handPen.down ? "#fff" : "rgba(255,255,255,.2)";
       sctx.beginPath();
-      sctx.arc(hand.pen.x * w, hand.pen.y * h, 6, 0, Math.PI * 2);
+      sctx.arc(hand.pen.x * w, hand.pen.y * h, Math.max(6, w / 100), 0, Math.PI * 2);
       sctx.fill();
       sctx.stroke();
     }
@@ -403,12 +452,14 @@ $("press").addEventListener("click", (e) => {
 $("width").addEventListener("input", (e) => (state.width = +e.target.value));
 function undo() {
   end();
-  strokes.pop();
+  const gone = strokes.pop();
+  if (gone && WORDS) wordCursor = gone.start;
   redrawInk();
 }
 function clear() {
   end();
   strokes.length = 0;
+  wordCursor = 0;
   redrawInk();
 }
 $("undo").onclick = undo;
