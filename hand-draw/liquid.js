@@ -27,7 +27,7 @@ in vec2 aPos;
 out vec2 vUv;
 void main() { vUv = aPos * .5 + .5; gl_Position = vec4(aPos, 0., 1.); }`;
 
-const SPLATS = 6;
+const SPLATS = 12;
 
 const VELOCITY = `#version 300 es
 precision highp float;
@@ -38,7 +38,13 @@ uniform vec2 uTexel;
 uniform float uAspect, uDt, uFriction;
 uniform int uCount;
 uniform vec4 uSplat[${SPLATS}];   // xy position (screen uv), zw velocity (uv per second)
+uniform vec2 uFrom[${SPLATS}];    // where that point was last frame: the splat is a capsule between them
 uniform float uRadius[${SPLATS}];
+float segment(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = (p - a) * vec2(uAspect, 1.), ba = (b - a) * vec2(uAspect, 1.);
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0., 1.);
+  return length(pa - ba * h);
+}
 void main() {
   vec2 v = texture(uVel, vUv).xy;
   vec2 back = vUv - v * uDt;
@@ -48,8 +54,10 @@ void main() {
   v = mix(a, blur, .35) * uFriction;
   for (int i = 0; i < ${SPLATS}; i++) {
     if (i >= uCount) break;
-    vec2 d = (vUv - uSplat[i].xy) * vec2(uAspect, 1.);
-    float w = exp(-dot(d, d) / (uRadius[i] * uRadius[i]));
+    // A capsule from the last position to this one, so a fast finger leaves a
+    // continuous streak instead of a row of dots between tracker frames.
+    float d = segment(vUv, uFrom[i], uSplat[i].xy);
+    float w = exp(-d * d / (uRadius[i] * uRadius[i]));
     v = mix(v, uSplat[i].zw, w);         // the hand sets the liquid's speed under it
   }
   outColor = vec4(v, 0., 1.);
@@ -84,6 +92,11 @@ void main() {
   float n = .25 * (texture(uState, back + vec2(uTexel.x, 0.)).z + texture(uState, back - vec2(uTexel.x, 0.)).z
                  + texture(uState, back + vec2(0., uTexel.y)).z + texture(uState, back - vec2(0., uTexel.y)).z);
   s.z = mix(s.z, n, .04);
+  // A touch of diffusion on the offset too, so sheared regions stay smooth
+  // instead of breaking into stair-stepped seams.
+  vec2 o = .25 * (texture(uState, back + vec2(uTexel.x, 0.)).xy + texture(uState, back - vec2(uTexel.x, 0.)).xy
+                + texture(uState, back + vec2(0., uTexel.y)).xy + texture(uState, back - vec2(0., uTexel.y)).xy);
+  s.xy = mix(s.xy, o + v * uDt, .12);
   outColor = s;
 }`;
 
@@ -123,30 +136,34 @@ void main() {
   vec3 n = normalize(vec3(-dx * 3.2, -dy * 3.2, 1.));
   float m = max(metal(vUv), uAll);
 
-  // Chrome reflects its surroundings: bend the camera picture by the normal,
-  // keep mostly its brightness (metal is barely coloured) with high contrast.
-  vec3 r = cam(vUv - s.xy + n.xy * .18);
-  float g = lum(r);
-  vec3 chrome = vec3(smoothstep(.0, .85, g)) * .75 + .22;   // bright, washed-out reflection
-  // A studio overhead: bright above, dark floor below, and a soft horizon band.
+  // Chrome reflects its surroundings. Keep the dragged picture's own detail
+  // (so a smear still reads as "my face, stretched") and blend in a reflection
+  // bent by the surface normal. Metal is barely coloured, so work in brightness
+  // with a firm contrast curve.
+  vec3 r = cam(vUv - s.xy + n.xy * .12);
+  float g = mix(lum(c), lum(r), .55);
+  vec3 chrome = vec3(smoothstep(.12, .88, g)) * .9 + .08;   // liquid metal reads through strong darks and lights
+  // A studio overhead: bright above, dark floor below, a soft horizon band.
   vec3 R = reflect(vec3(0., 0., -1.), n);
   float sky = smoothstep(-.6, .7, R.y);
   float slope = clamp(length(n.xy) * 1.6, 0., .85);
-  chrome = mix(chrome, mix(vec3(.12), vec3(1.), sky) + .3 * exp(-30. * (R.y + .2) * (R.y + .2)), slope * .7);
+  chrome = mix(chrome, mix(vec3(.06), vec3(1.), sky) + .3 * exp(-30. * (R.y + .2) * (R.y + .2)), slope * .75);
   vec3 L = normalize(vec3(uLight, .7));
-  float spec = pow(max(dot(reflect(-L, n), vec3(0., 0., 1.)), 0.), 70.);
-  chrome = chrome * uTint + spec * .9 + (dot(n, L) - L.z) * .18;
-  // Oil-slick colour on the rims: a film thinner than a wavelength of light
-  // (the same thin-film interference as the card's pearl). Its hue depends on
-  // the film's thickness, which we take from the height and the flow, and on
-  // the viewing angle, which we take from the slope.
-  float phase = 9. * smoothstep(0., 1., m) + 6. * slope + 3. * dot(s.xy, vec2(7., -5.)) + uTime * .3;
-  vec3 film = .5 + .5 * cos(phase + vec3(0., 2.1, 4.2));
-  chrome = mix(chrome, chrome * .6 + film * .45, smoothstep(.15, .7, slope) * .65);
-  // The thin edge of a puddle darkens where it meets the picture (meniscus).
-  float edge = smoothstep(.06, .3, m);
+  float spec = pow(max(dot(reflect(-L, n), vec3(0., 0., 1.)), 0.), 80.);
+  chrome = chrome * uTint + spec * .8 + (dot(n, L) - L.z) * .14;
+  // Pearl-like colour on the rims: a film thinner than a wavelength of light
+  // (thin-film interference, like the card's pearl). The hue follows the
+  // film's thickness (height and flow) and the viewing angle (slope). Mixed
+  // towards white so it reads as nacre, not a neon rainbow.
+  float phase = 8. * smoothstep(0., 1., m) + 5. * slope + 3. * dot(s.xy, vec2(7., -5.)) + uTime * .25;
+  vec3 film = mix(vec3(1.), .5 + .5 * cos(phase + vec3(0., 2.1, 4.2)), .36);
+  float rim = smoothstep(.3, .75, slope);
+  chrome = mix(chrome, chrome * film * 1.12, rim * .8);
+  // Blend into the picture over a short distance, with a thin bright lip
+  // where the liquid meets it instead of a grey halo.
+  float edge = smoothstep(.05, .32, m);
   vec3 col = mix(c, chrome, edge);
-  col *= 1. - .25 * smoothstep(.02, .12, m) * (1. - smoothstep(.12, .3, m));
+  col += .1 * smoothstep(.06, .14, m) * (1. - smoothstep(.14, .3, m));
   outColor = vec4(clamp(col, 0., 1.), 1.);
 }`;
 
@@ -214,9 +231,9 @@ export function createLiquid(canvas, video) {
     canvas.width = w;
     canvas.height = h;
     aspect = w / h;
-    // The liquid itself runs on a coarse grid: ~320 texels across is plenty
+    // The liquid itself runs on a coarse grid: ~a third of the screen resolution, at most 480 texels across, is plenty
     // for something this soft, and keeps it fast on laptops and phones.
-    SW = 320;
+    SW = Math.max(240, Math.min(480, Math.round(w / 3)));
     SH = Math.max(1, Math.round(SW / aspect));
     for (const p of [V, S]) p?.forEach(({ t, fb }) => (gl.deleteTexture(t), gl.deleteFramebuffer(fb)));
     V = pair(SW, SH);
@@ -251,8 +268,13 @@ export function createLiquid(canvas, video) {
       gl.uniform1f(vel.u.uDt, dt);
       gl.uniform1f(vel.u.uFriction, Math.pow(0.04, dt));    // ~4% of the speed left after a second
       const list = splats.slice(0, SPLATS);
-      const sp = new Float32Array(SPLATS * 4), rad = new Float32Array(SPLATS);
-      list.forEach((s, i) => (sp.set([s.x, s.y, s.vx, s.vy], i * 4), (rad[i] = s.r)));
+      const sp = new Float32Array(SPLATS * 4), from = new Float32Array(SPLATS * 2), rad = new Float32Array(SPLATS);
+      list.forEach((s, i) => {
+        sp.set([s.x, s.y, s.vx, s.vy], i * 4);
+        from.set(s.from || [s.x, s.y], i * 2);
+        rad[i] = s.r;
+      });
+      gl.uniform2fv(vel.u.uFrom, from);
       gl.uniform1i(vel.u.uCount, list.length);
       gl.uniform4fv(vel.u.uSplat, sp);
       gl.uniform1fv(vel.u.uRadius, rad);
@@ -269,7 +291,7 @@ export function createLiquid(canvas, video) {
       gl.uniform2f(state.u.uTexel, 1 / SW, 1 / SH);
       gl.uniform1f(state.u.uAspect, aspect);
       gl.uniform1f(state.u.uDt, dt);
-      gl.uniform1f(state.u.uSettle, Math.pow(0.75, dt));    // a smear takes a few seconds to settle, leaving long trails
+      gl.uniform1f(state.u.uSettle, Math.pow(0.5, dt));    // a smear halves each second: trails linger, then the picture heals
       gl.uniform1i(state.u.uPour, pour ? 1 : 0);
       if (pour) {
         gl.uniform4f(state.u.uSeg, ...pour.from, ...pour.to);

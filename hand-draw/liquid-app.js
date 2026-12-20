@@ -3,7 +3,7 @@ import { createTracker, describeHand } from "./hands.js";
 import { OneEuro2D } from "./one-euro.js";
 
 const $ = (id) => document.getElementById(id);
-const video = $("video"), canvas = $("gl"), marks = $("marks"), mctx = marks.getContext("2d");
+const video = $("video"), canvas = $("gl");
 
 const METALS = [
   ["Silver", "#e8eaee"],
@@ -17,8 +17,9 @@ let liquid, tracker, saving = false;
 try {
   liquid = createLiquid(canvas, video);
 } catch (e) {
-  $("status").textContent = e.message;
-  $("go").disabled = true;
+  $("askText").textContent = e.message;
+  $("go").hidden = true;
+  $("ask").hidden = false;
 }
 
 // ---------------------------------------------------------------- coordinates
@@ -35,24 +36,27 @@ function landmarkToUv(p) {
 }
 
 // ---------------------------------------------------------------- input → splats
+// Each fingertip drags its own narrow trail, so a wave leaves five streaks
+// (like fingers through wet paint) rather than one big blob. A pinch pours.
 let splats = [], pour = null;
-const hands = [0, 1].map(() => ({ filter: new OneEuro2D({ minCutoff: 1.5, beta: 0.5 }), prev: null, t: 0, down: false }));
-const POUR_R = 0.011, OPEN_R = 0.07, PINCH_R = 0.035;
+const TIPS = [4, 8, 12, 16, 20];
+const TIP_R = 0.024, PINCH_R = 0.03, POUR_R = 0.011;
+const tracker5 = () => ({ filter: new OneEuro2D({ minCutoff: 1.5, beta: 0.5 }), prev: null, t: 0, down: false });
+const hands = [0, 1].map(() => ({ pen: tracker5(), tips: TIPS.map(tracker5) }));
 
-function push(h, x, y, t, pinching) {
+function push(h, x, y, t, r, pinching) {
   const [fx, fy] = h.filter.filter(x, y, t);
   if (h.prev) {
     const dt = Math.max(1 / 120, t - h.t);
     let vx = (fx - h.prev[0]) / dt, vy = (fy - h.prev[1]) / dt;
     const speed = Math.hypot(vx, vy);
     if (speed > 4) (vx *= 4 / speed), (vy *= 4 / speed); // a tracking jump, not a swipe
-    splats.push({ x: fx, y: fy, vx, vy, r: pinching ? PINCH_R : OPEN_R });
+    if (speed > 0.05) splats.push({ x: fx, y: fy, from: h.prev, vx, vy, r });
     if (pinching && h.down) pour = { from: h.prev, to: [fx, fy], r: POUR_R };
   }
   h.down = pinching;
   h.prev = [fx, fy];
   h.t = t;
-  return [fx, fy];
 }
 function release(h) {
   h.prev = null;
@@ -72,7 +76,7 @@ canvas.addEventListener("pointermove", (e) => {
     state.lightUntil = performance.now() + 3000;
   }
   if (!pointer.active) return;
-  push(pointer, e.clientX / innerWidth, 1 - e.clientY / innerHeight, e.timeStamp / 1000, e.shiftKey);
+  push(pointer, e.clientX / innerWidth, 1 - e.clientY / innerHeight, e.timeStamp / 1000, e.shiftKey ? PINCH_R : 0.04, e.shiftKey);
 });
 const up = () => {
   pointer.active = false;
@@ -82,9 +86,9 @@ canvas.addEventListener("pointerup", up);
 canvas.addEventListener("pointercancel", up);
 
 // ---------------------------------------------------------------- camera + tracking
+// The camera starts by itself: the whole experience is your hand.
 async function start() {
-  $("go").disabled = true;
-  $("status").textContent = "Starting the camera…";
+  $("ask").hidden = true;
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -92,20 +96,18 @@ async function start() {
     });
     await video.play();
   } catch {
-    $("status").textContent = "The camera is off or blocked. Allow it in the browser and try again.";
-    $("go").disabled = false;
+    $("askText").textContent = "Liquid metal needs your camera.";
+    $("ask").hidden = false;
     return;
   }
-  $("start").hidden = true;
-  $("hint").hidden = false;
-  $("bar").hidden = false;
   try {
-    tracker = await createTracker();
+    tracker ??= await createTracker();
   } catch (e) {
-    $("hint").lastChild.textContent = " Hand tracking couldn't load (" + e.message + "). The mouse still works.";
+    console.warn("Hand tracking couldn't load:", e.message); // the mouse still works
   }
 }
 $("go").onclick = start;
+if (liquid) start();
 
 let lastVideoTime = -1, seen = [];
 function track(now) {
@@ -117,74 +119,43 @@ function track(now) {
   seen = result.landmarks.slice(0, 2).map((lm) => describeHand(lm, aspect));
   hands.forEach((h, i) => {
     const hand = seen[i];
-    if (!hand) return release(h);
-    const pinching = hand.pinch < (h.down ? 0.45 : 0.32); // hysteresis, as in the card mode
-    const [x, y] = landmarkToUv(hand.pen);
-    hand.screen = push(h, x, y, t, pinching);
-    hand.pinching = pinching;
-    // An open hand sweeps with its palm too, so the whole hand moves the liquid.
-    const last = splats[splats.length - 1];
-    if (!pinching && last && last.x === hand.screen[0]) {
-      const [px, py] = landmarkToUv(hand.palm);
-      splats.push({ x: px, y: py, vx: last.vx, vy: last.vy, r: 0.09 });
+    if (!hand) {
+      release(h.pen);
+      h.tips.forEach(release);
+      return;
+    }
+    const pinching = hand.pinch < (h.pen.down ? 0.45 : 0.32); // hysteresis, as in the card mode
+    if (pinching) {
+      h.tips.forEach(release);
+      const [x, y] = landmarkToUv(hand.pen);
+      push(h.pen, x, y, t, PINCH_R, true);
+    } else {
+      release(h.pen);
+      TIPS.forEach((k, j) => {
+        const [x, y] = landmarkToUv(hand.landmarks[k]);
+        push(h.tips[j], x, y, t, TIP_R, false);
+      });
     }
   });
 }
 
-function drawMarks() {
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  if (marks.width !== innerWidth * dpr) {
-    marks.width = innerWidth * dpr;
-    marks.height = innerHeight * dpr;
-  }
-  mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  mctx.clearRect(0, 0, innerWidth, innerHeight);
-  for (const hand of seen) {
-    if (!hand.screen) continue;
-    const x = hand.screen[0] * innerWidth, y = (1 - hand.screen[1]) * innerHeight;
-    mctx.beginPath();
-    mctx.arc(x, y, hand.pinching ? 7 : 11, 0, Math.PI * 2);
-    mctx.lineWidth = 1.5;
-    mctx.strokeStyle = "rgba(255,255,255,.9)";
-    mctx.fillStyle = hand.pinching ? "rgba(255,255,255,.6)" : "transparent";
-    mctx.shadowColor = "rgba(0,0,0,.35)";
-    mctx.shadowBlur = 3;
-    mctx.fill();
-    mctx.stroke();
-  }
+// ---------------------------------------------------------------- keys (no on-screen UI)
+// 1–4 metal, A all chrome, C clear, S save.
+function setMetal(i) {
+  state.tint = METALS[i][1].slice(1).match(/../g).map((v) => parseInt(v, 16) / 245);
 }
-
-// ---------------------------------------------------------------- toolbar
-const sw = $("swatches");
-for (const [name, c] of METALS) {
-  const b = document.createElement("button");
-  b.className = "swatch";
-  b.style.background = c;
-  b.title = name;
-  b.setAttribute("aria-label", name);
-  b.setAttribute("aria-pressed", "false");
-  b.onclick = () => {
-    state.tint = c.slice(1).match(/../g).map((v) => parseInt(v, 16) / 245);
-    for (const o of sw.children) o.setAttribute("aria-pressed", String(o === b));
-  };
-  sw.append(b);
-}
-sw.firstChild.click();
-function toggleAll() {
-  state.all = !state.all;
-  $("all").setAttribute("aria-pressed", String(state.all));
-}
-$("all").onclick = toggleAll;
-$("clear").onclick = () => liquid.clear();
-$("save").onclick = () => (saving = true);
+setMetal(0);
 addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input, textarea, [contenteditable]")) return;
-  if (e.key.toLowerCase() === "c") liquid.clear();
-  if (e.key.toLowerCase() === "a") toggleAll();
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k >= "1" && k <= "4") setMetal(+k - 1);
+  else if (k === "a") state.all = !state.all;
+  else if (k === "c") liquid?.clear();
+  else if (k === "s") saving = true;
 });
 
 // ---------------------------------------------------------------- loop
-let last = performance.now();
+let last = performance.now(), lastSplats = 0;
 function frame(now) {
   const dt = (now - last) / 1000;
   last = now;
@@ -207,12 +178,13 @@ function frame(now) {
       });
     }
   }
+  lastSplats = splats.length || lastSplats;
   splats = [];
   pour = null;
-  drawMarks();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // For automated checks.
 window.__liquid = { set tracker(t) { tracker = t; }, state, start };
+window.__liquidDebug = () => ({ hands: seen.length, splats: lastSplats });
