@@ -42,7 +42,20 @@
   .below { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
   .camera { display: none; position: relative; flex: none; margin-top: 12px; width: 160px;
     border-radius: 12px; overflow: hidden; background: #222; box-shadow: 0 6px 20px -8px #0000004d; }
-  .tracking .camera { display: block; }
+  /* With the camera on, the mirrored video fills the whole page and the
+     pieces float over it; text sits on frosted panels to stay readable. */
+  .tracking .camera { display: block; position: fixed; inset: 0; width: 100%; margin: 0;
+    border-radius: 0; z-index: -1; box-shadow: none; background: #111; }
+  .tracking .camera video { width: 100%; height: 100%; aspect-ratio: auto; }
+  .tracking .camera canvas { display: none; }
+  .tracking body, body.tracking { background: #111; }
+  .tracking #board { background: transparent; box-shadow: none; }
+  .tracking .panel { background: #ffffffd9; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    border-radius: 14px; padding: 10px 14px; }
+  .tracking header.panel { display: inline-block; margin-bottom: 16px; }
+  .tracking .lede { margin-bottom: 0; }
+  .tracking .below > .panel { margin-top: 12px; }
+  .tracking .below > .panel #hint { margin-top: 0; }
   .camera video, .camera canvas { display: block; width: 100%; aspect-ratio: 4 / 3; transform: scaleX(-1); object-fit: cover; }
   .camera canvas { position: absolute; inset: 0; height: 100%; }
   #status { margin: 6px 2px 0; font-size: 12px; color: var(--muted); min-height: 1.3em; }
@@ -54,14 +67,16 @@
 </head>
 <body>
 <main>
-  <h1>Pressed Play</h1>
-  <p class="lede">The Christmas card's games, pressed into pearl or cardstock, played with your hand in the air.</p>
+  <header class="panel">
+    <h1>Pressed Play</h1>
+    <p class="lede">The Christmas card's games, pressed into pearl or cardstock, played with your hand in the air.</p>
+  </header>
 
   <div class="stage">
     <canvas id="board" tabindex="0" aria-label="Game board. Click or press Space to start. Arrow keys steer."></canvas>
   </div>
   <div class="below">
-    <div>
+    <div class="panel">
       <p id="hint"></p>
       <p id="status" role="status"></p>
     </div>
@@ -71,7 +86,7 @@
     </div>
   </div>
 
-  <div class="controls">
+  <div class="controls panel">
     <div class="group"><span>Game</span>
       <div class="seg" data-group="game" role="group" aria-label="Game">
         <button data-value="snowball" aria-pressed="true">Snowball Bounce</button>
@@ -93,9 +108,9 @@
     </div>
     <button id="camera">Play with your hand</button>
   </div>
-  <p class="privacy">The camera is off until you turn it on. Video is processed in this browser and never uploaded.</p>
+  <p class="privacy panel">The camera is off until you turn it on. Video is processed in this browser and never uploaded.</p>
 
-  <details>
+  <details class="panel">
     <summary>How it works</summary>
     <ul>
       <li><b>Hand tracking.</b> MediaPipe's Hand Landmarker runs a small neural network on each camera frame and returns 21 points on your hand. The index fingertip (point 8) becomes the pointer; the mitten is drawn there.</li>

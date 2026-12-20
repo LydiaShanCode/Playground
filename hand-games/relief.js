@@ -132,6 +132,7 @@ uniform vec2 uRes;
 uniform vec2 uLight;   // where the light comes from, in screen space (y down)
 uniform float uPearl;  // 0 = cardstock, 1 = pearl
 uniform float uSign;   // +1 raised (embossed), -1 pressed in (debossed)
+uniform float uCutout; // 1 = no stock sheet: pieces float over the camera
 uniform float uScale;  // canvas pixels per game unit
 
 float H(vec2 p) { return uSign * texture2D(uH, p / uRes).a; }
@@ -215,7 +216,12 @@ void main() {
         + vec3(1.0, 0.985, 0.96) * spec;
     col *= 1.0 - 0.08 * shadow - 0.18 * ao;
   }
-  gl_FragColor = vec4(col, 1.0);
+  // Cutout: keep only the pressed pieces and their soft shadows, so the
+  // camera shows through wherever the sheet would have been flat.
+  float piece = smoothstep(0.015, 0.1, abs(here));
+  float dark = clamp(shadow * 0.35 + ao * 0.45, 0.0, 0.4);
+  float alpha = mix(1.0, piece + dark * (1.0 - piece), uCutout);
+  gl_FragColor = vec4(col * mix(1.0, piece / max(alpha, 1e-3), uCutout), alpha);
 }`;
 
 export function createSurface(canvas) {
@@ -244,8 +250,8 @@ export function createSurface(canvas) {
     gl.texParameteri(gl.TEXTURE_2D, k, v);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   const at = (name) => gl.getUniformLocation(program, name);
-  const u = { res: at("uRes"), light: at("uLight"), pearl: at("uPearl"), sign: at("uSign"), scale: at("uScale") };
-  return function render(heights, { light, pearl, raised, scale }) {
+  const u = { res: at("uRes"), light: at("uLight"), pearl: at("uPearl"), sign: at("uSign"), scale: at("uScale"), cutout: at("uCutout") };
+  return function render(heights, { light, pearl, raised, scale, cutout }) {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, heights);
     gl.uniform2f(u.res, canvas.width, canvas.height);
@@ -253,6 +259,7 @@ export function createSurface(canvas) {
     gl.uniform1f(u.pearl, pearl ? 1 : 0);
     gl.uniform1f(u.sign, raised ? 1 : -1);
     gl.uniform1f(u.scale, scale);
+    gl.uniform1f(u.cutout, cutout ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 }

@@ -136,7 +136,8 @@ function paint() {
     hc.restore();
   }
 
-  render?.(heights, { light, pearl: ui.material === "pearl", raised: ui.relief === "raised", scale: SCALE });
+  render?.(heights, { light, pearl: ui.material === "pearl", raised: ui.relief === "raised", scale: SCALE,
+    cutout: document.body.classList.contains("tracking") });
 }
 
 function drawPreview(marks) {
