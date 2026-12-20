@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pressed in the air</title>
+<style>
+:root{
+  color-scheme:light;
+  --canvas:#ebebeb;--surface:#fafafa;--raised:#ffffff;--line:#dcdcdc;
+  --ink:#1c1c1c;--muted:#6b6b6b;--focus:#3a3a3a;
+  --shadow-contact:0 1px 2px rgba(0,0,0,.09);
+  --shadow-ambient:0 10px 30px rgba(0,0,0,.06);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--canvas);color:var(--ink);
+  font:14px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+#stage{position:fixed;inset:0;touch-action:none}
+#card{position:absolute;border-radius:6px;overflow:hidden;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.08),var(--shadow-contact),0 18px 40px rgba(0,0,0,.07)}
+#gl{display:block;width:100%;height:100%;cursor:crosshair}
+
+/* Fingertip cursor: a ring while hovering, filled while the pen is down. */
+#cursor{position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;
+  border:1.5px solid rgba(28,28,28,.55);pointer-events:none;transition:background-color .08s,transform .08s;opacity:0}
+#cursor.on{opacity:1}
+#cursor.down{background:rgba(28,28,28,.28);transform:scale(.7)}
+#lamp{position:fixed;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,rgba(255,250,235,.95),rgba(255,240,200,.35) 45%,rgba(255,240,200,0) 70%);opacity:0;transition:opacity .2s}
+#lamp.on{opacity:1}
+
+/* Toolbar */
+.bar{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);
+  display:flex;align-items:center;gap:6px;padding:6px;background:var(--surface);border-radius:14px;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.08),var(--shadow-contact),var(--shadow-ambient);max-width:calc(100vw - 20px);
+  overflow-x:auto;scrollbar-width:none}
+.bar::-webkit-scrollbar{display:none}
+.sep{width:1px;align-self:stretch;margin:4px 2px;background:var(--line);flex:none}
+a.btn-link{color:inherit;text-decoration:none;border-radius:9px;padding:7px 11px;white-space:nowrap;flex:none}
+a.btn-link:hover{background:rgba(0,0,0,.05)}
+button{font:inherit;color:inherit;border:0;background:transparent;border-radius:9px;padding:7px 11px;cursor:pointer;white-space:nowrap;flex:none}
+button:hover{background:rgba(0,0,0,.05)}
+button:active{background:rgba(0,0,0,.08)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--raised);box-shadow:0 0 0 .5px rgba(0,0,0,.1),var(--shadow-contact);font-weight:600}
+.seg{display:flex;gap:2px;background:rgba(0,0,0,.04);border-radius:10px;padding:2px;flex:none}
+.swatches{display:flex;gap:4px;padding:0 4px;flex:none}
+.swatch{width:22px;height:22px;padding:0;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}
+.swatch[aria-pressed="true"]{box-shadow:inset 0 0 0 1px rgba(0,0,0,.14),0 0 0 2px var(--surface),0 0 0 3.5px var(--ink)}
+.primary{background:var(--ink);color:#fff}
+.primary:hover{background:#333}
+label.slider{display:flex;align-items:center;gap:6px;color:var(--muted);padding:0 6px;flex:none}
+input[type=range]{width:84px;accent-color:var(--ink)}
+
+/* With the camera on, the live feed fills the whole background (mirrored, like a
+   mirror) and the tracked skeleton is drawn over it, behind the card. */
+#bg{position:fixed;inset:0;z-index:0;background:#000}
+#bg video,#bg canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+body.camera,html:has(body.camera){background:#000}
+body.camera .hint{background:var(--surface);padding:10px 12px;border-radius:12px;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.08),var(--shadow-contact),var(--shadow-ambient)}
+body.camera #cursor{border-color:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+body.camera #cursor.down{background:rgba(255,255,255,.55)}
+#cam{position:fixed;right:14px;top:14px;width:208px;background:var(--surface);border-radius:12px;padding:6px;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.08),var(--shadow-contact),var(--shadow-ambient)}
+#cam .status{padding:6px 4px 2px;color:var(--muted);font-size:12px}
+#cam .meter{height:4px;border-radius:2px;background:rgba(0,0,0,.08);margin:4px 4px 2px;overflow:hidden}
+#cam .meter i{display:block;height:100%;width:0;background:var(--ink);transition:width .05s}
+
+.hint{position:fixed;left:16px;top:14px;max-width:360px;color:var(--muted);font-size:13px}
+.hint b{color:var(--ink);font-weight:600;display:block;font-size:15px;margin-bottom:2px}
+
+#tune{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(14px,env(safe-area-inset-bottom)) + 62px);width:min(300px,calc(100vw - 20px));
+  background:var(--surface);border-radius:12px;padding:12px;display:grid;gap:10px;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.08),var(--shadow-contact),var(--shadow-ambient)}
+#tune .row{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+#tune .row span{display:flex;justify-content:space-between}
+#tune .row input{width:100%}
+#tune p{margin:0;font-size:12px;color:var(--muted)}
+button[aria-expanded="true"]{background:rgba(0,0,0,.07)}
+@media (max-width:900px){.hint{max-width:calc(100vw - 250px)}}
+@media (max-width:600px){#cam{width:132px}.hint{display:none}}
+</style>
+</head>
+<body>
+<div id="bg" hidden><video id="video" playsinline muted></video><canvas id="skeleton"></canvas></div>
+<div id="stage">
+  <div id="card"><canvas id="gl"></canvas></div>
+</div>
+<div id="lamp"></div>
+<div id="cursor"></div>
+
+<div class="hint" id="hint">
+  <b>Pressed in the air</b>
+  <span id="hintText">Draw with the mouse or a finger, or turn on the camera and pinch your thumb and index finger to draw in the air.</span>
+</div>
+
+<div id="cam" hidden>
+  <div class="meter" title="Pinch: how close your thumb and index finger are"><i id="pinchMeter"></i></div>
+  <div class="status" id="camStatus">Starting the camera…</div>
+</div>
+
+<div id="tune" role="dialog" aria-label="Tuning" hidden>
+    <p>The pen is smoothed with a One Euro filter: calm when you move slowly, quick when you move fast.</p>
+    <label class="row"><span>Calm when slow <output id="minCutoffOut"></output></span>
+      <input type="range" id="minCutoff" min="0.2" max="5" step="0.1" value="1.2"></label>
+    <label class="row"><span>Quick when fast <output id="betaOut"></output></span>
+      <input type="range" id="beta" min="0" max="0.1" step="0.002" value="0.02"></label>
+    <label class="row"><span>Pinch closes at <output id="pinchOut"></output></span>
+      <input type="range" id="pinch" min="0.15" max="0.6" step="0.01" value="0.32"></label>
+    <label class="row"><span>Relief depth <output id="depthOut"></output></span>
+      <input type="range" id="depth" min="1" max="10" step="0.5" value="4"></label>
+</div>
+
+<div class="bar" role="toolbar" aria-label="Drawing tools">
+  <div class="seg" role="group" aria-label="Material" id="materials">
+    <button data-material="0" aria-pressed="true" title="Metal (1)">Metal</button>
+    <button data-material="1" aria-pressed="false" title="Pearl (2)">Pearl</button>
+    <button data-material="2" aria-pressed="false" title="Cardstock (3)">Cardstock</button>
+  </div>
+  <div class="swatches" role="group" aria-label="Colour" id="swatches"></div>
+  <span class="sep"></span>
+  <div class="seg" role="group" aria-label="Press" id="press">
+    <button data-sign="1" aria-pressed="true" title="Raise the strokes (E)">Emboss</button>
+    <button data-sign="-1" aria-pressed="false" title="Sink the strokes (E)">Deboss</button>
+  </div>
+  <label class="slider" title="Pen width">Width <input type="range" id="width" min="3" max="30" step="1" value="10"></label>
+  <span class="sep"></span>
+  <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="clear" title="Clear (C)">Clear</button>
+  <button id="save" title="Save as PNG">Save</button>
+  <button id="tuneBtn" aria-expanded="false" aria-controls="tune">Tuning</button>
+  <span class="sep"></span>
+  <button id="camera" class="primary">Use camera</button>
+  <a href="./words" class="btn-link" title="Write a sentence along your path">Words</a>
+  <a href="./liquid" class="btn-link" title="Smear the camera like liquid metal">Liquid metal</a>
+</div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
