@@ -3,12 +3,11 @@
 //   pinch (thumb + index)   pen down: write
 //   open your fingers       pen up
 //   your other hand         moves the light, so the metal catches it
-//   make a fist             next metal (silver, gold, rose, gunmetal)
 //   hold an open palm still the metal shivers, then evaporates (clear)
 //
 // No on-screen UI: the only mark that isn't metal is a thin ring around your
 // pinch that closes as your fingers do, so you can feel where the pen is.
-// Mouse or touch: drag to write. Keys: 1–4 metal, C clear, S save.
+// Mouse or touch: drag to write. Keys: C clear, S save.
 
 import { createMetal } from "./metal.js";
 import { createTracker, describeHand } from "./hands.js";
@@ -17,14 +16,9 @@ import { OneEuro2D } from "./one-euro.js";
 const $ = (id) => document.getElementById(id);
 const video = $("video"), canvas = $("gl");
 
-// Each metal as three tones (deep, mid, pale), linear 0–1.
-const METALS = [
-  ["Silver", [[0.04, 0.045, 0.055], [0.58, 0.6, 0.64], [1, 1, 1]]],
-  ["Gold", [[0.2, 0.11, 0.03], [0.82, 0.63, 0.33], [1, 0.95, 0.8]]],
-  ["Rose", [[0.2, 0.07, 0.06], [0.84, 0.54, 0.47], [1, 0.92, 0.88]]],
-  ["Gunmetal", [[0.02, 0.022, 0.03], [0.3, 0.31, 0.35], [0.82, 0.84, 0.88]]],
-];
-const state = { metal: 0, ramp: METALS[0][1], light: [-0.45, 0.6], lightUntil: 0, strokes: 0 };
+// Silver, as three tones (deep, mid, pale), linear 0–1.
+const SILVER = [[0.07, 0.085, 0.12], [0.5, 0.54, 0.6], [0.98, 0.99, 1]];
+const state = { ramp: SILVER, light: [-0.45, 0.6], lightUntil: 0, strokes: 0 };
 
 let metal, tracker, saving = false;
 try {
@@ -48,8 +42,10 @@ function toScreen(p) {
 }
 
 // ---------------------------------------------------------------- the pen
-// Line radius in CSS pixels, from the screen size: ~19 px thick on a laptop.
-const baseRadius = () => Math.max(6, Math.min(innerWidth, innerHeight) * 0.0105);
+// Core line radius in CSS pixels, from the screen size. The blur then puffs
+// it out to roughly three times that: ~40 px thick on a laptop.
+const baseRadius = () => Math.max(5, Math.min(innerWidth, innerHeight) * 0.008);
+const blurRadius = () => Math.max(6, Math.min(innerWidth, innerHeight) * 0.0095);
 
 // Raw tracker points are ~30 per second and a little shaky. Two steps turn
 // them into handwriting:
@@ -97,7 +93,7 @@ class Pen {
     // sample can't pinch the line.
     this.v += (step / dt / innerHeight - this.v) * (1 - Math.exp(-dt / 0.15));
     const R = baseRadius();
-    const target = R * Math.min(1.15, Math.max(0.6, 1.2 - this.v * 0.5));
+    const target = R * Math.min(1.5, Math.max(0.55, 1.5 - this.v * 0.8)); // slow spots swell into blobs
     // The width eases over ~50 px of line, not per sample: changing it quickly
     // would leave ridges that the chrome picks up as stripes.
     const r0 = this.r;
@@ -144,18 +140,23 @@ function pose(hand) {
   const fingers = [[8, 6, 5], [12, 10, 9], [16, 14, 13], [20, 18, 17]];
   // A flat hand, like a high five. Held still, it wipes the metal away.
   const open = fingers.every(([t, p]) => straight(lm, t, p)) && d2(lm, 4, 5) / size > 0.3;
-  // In a fist the fingertips fold back towards the wrist, closer to it than
-  // the knuckles are. The thumb often rests on the index finger, which
-  // looks like a pinch to a distance check alone; this tells them apart.
-  const fist = fingers.every(([t, , m]) => curled(lm, t, m));
+  // In a fist the thumb rests on the curled index finger, which looks like a
+  // pinch to a distance check alone. What gives it away is the index tip
+  // folded right back, nearer the wrist than its own knuckle. (In a real
+  // pinch the other fingers are often curled too, so only the index decides.)
+  const fist = d2(lm, 0, 8) < d2(lm, 0, 5) * 0.97 && fingers.slice(1).every(([t, , m]) => curled(lm, t, m));
   return { open, fist };
 }
 
 const pens = [0, 1].map(() => new Pen({ minCutoff: 0.9, beta: 0.45 }));
 const mouse = new Pen({ minCutoff: 4, beta: 0.4 });
 let cursor = null;
-const gesture = { palmSince: 0, palmAt: null, clearing: 0, fistSince: 0, fistFired: false };
+const gesture = { palmSince: 0, palmAt: null, clearing: 0 };
 const PALM_HOLD = 1.3; // seconds
+// Thumb-to-index gap, as a share of hand size, below which the pen goes down.
+// Fingertip landmarks sit at the very ends of the fingers, so even touching
+// pads read as a gap of ~0.15–0.35.
+const PINCH_START = 0.38;
 
 // ---------------------------------------------------------------- camera + tracking
 async function start() {
@@ -180,6 +181,12 @@ async function start() {
 $("go").onclick = start;
 if (metal) start();
 
+// ?debug shows what the tracker sees, for tuning on a real camera.
+const debug = new URLSearchParams(location.search).has("debug")
+  ? document.body.appendChild(Object.assign(document.createElement("pre"), {
+      style: "position:fixed;left:12px;bottom:12px;margin:0;font:12px/1.4 ui-monospace,monospace;color:#fff;text-shadow:0 1px 2px #0008;pointer-events:none",
+    }))
+  : null;
 let lastVideoTime = -1, seen = [], lostAt = [0, 0];
 function track(now) {
   if (!tracker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
@@ -199,6 +206,9 @@ function track(now) {
   }
   seen = found;
 
+  if (debug) debug.textContent = found.length
+    ? found.map((h, i) => `hand ${i + 1}  gap ${h.pinch.toFixed(2)}  ${pens[i].down ? "WRITING" : ""} ${pose(h).fist ? "fist" : ""} ${pose(h).open ? "palm" : ""}`).join("\n")
+    : "no hand";
   cursor = null;
   let freeHand = null, anyPen = false;
   pens.forEach((pen, i) => {
@@ -211,7 +221,7 @@ function track(now) {
     lostAt[i] = t;
     const p = pen.smooth(...toScreen(hand.pen), t);
     // Hysteresis: harder to start than to keep going. And never in a fist.
-    const pinching = hand.pinch < (pen.down ? 0.46 : 0.3) && !pose(hand).fist;
+    const pinching = hand.pinch < (pen.down ? 0.55 : PINCH_START) && !pose(hand).fist;
     if (pinching) {
       if (!pen.down) pen.start(p, t);
       else pen.move(p, t);
@@ -223,7 +233,7 @@ function track(now) {
     // The ring: wide when the fingers are apart, closing onto the line as you pinch.
     if (!cursor || pinching) {
       const R = baseRadius();
-      const open = Math.min(1, Math.max(0, (hand.pinch - 0.3) / 0.6));
+      const open = Math.min(1, Math.max(0, (hand.pinch - PINCH_START) / 0.6));
       cursor = { x: p[0], y: p[1], r: pinching ? R + 4 : R + 6 + open * 26, down: pinching };
     }
   });
@@ -254,17 +264,6 @@ function track(now) {
     gesture.palmAt = null;
     gesture.palmUsed = false;
   }
-  const fist = !anyPen && found.some((f) => pose(f).fist);
-  if (fist) {
-    gesture.fistSince ||= t;
-    if (!gesture.fistFired && t - gesture.fistSince > 0.25) {
-      gesture.fistFired = true;
-      setMetal((state.metal + 1) % METALS.length);
-    }
-  } else {
-    gesture.fistSince = 0;
-    gesture.fistFired = false;
-  }
 }
 const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -293,16 +292,10 @@ canvas.addEventListener("pointerup", up);
 canvas.addEventListener("pointercancel", up);
 
 // ---------------------------------------------------------------- keys (no on-screen UI)
-function setMetal(i) {
-  state.metal = i;
-  state.ramp = METALS[i][1];
-}
-setMetal(0);
 addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k >= "1" && k <= "4") setMetal(+k - 1);
-  else if (k === "c") clearAll();
+  if (k === "c") clearAll();
   else if (k === "s") saving = true;
 });
 
@@ -322,18 +315,17 @@ function frame(now) {
     segs = [];
     // Holding an open palm: the metal starts to shiver, so you can see the clear coming and stop.
     const holding = gesture.palmSince && !gesture.palmUsed ? Math.max(0, (now / 1000 - gesture.palmSince - 0.3) / (PALM_HOLD - 0.3)) : 0;
-    let erode = 0;
+    let melt = 0;
     if (gesture.clearing) {
-      const k = (now - gesture.clearing) / 700;
-      erode = 26 * dt / 0.7;
-      if (k > 1) {
+      melt = (now - gesture.clearing) / 800;
+      if (melt > 1) {
         metal.clear();
         gesture.clearing = 0;
-        erode = 0;
+        melt = 0;
       }
     }
     metal.frame({
-      dt, ramp: state.ramp, light: state.light, time: now / 1000, erode,
+      ramp: state.ramp, light: state.light, time: now / 1000, melt, blur: blurRadius(),
       cursor: gesture.clearing ? null : cursor,
       shiver: gesture.clearing ? 1 : Math.min(1, holding),
     });
@@ -355,7 +347,7 @@ requestAnimationFrame(frame);
 // For automated checks.
 window.__metal = {
   set tracker(t) { tracker = t; },
-  state, gesture, start, setMetal, clearAll,
+  state, gesture, start, clearAll,
   get pose() {
     return seen.map((h) => {
       const lm = h.landmarks, r = (a, b, c, e) => +(d2(lm, a, b) / d2(lm, c, e)).toFixed(2);
