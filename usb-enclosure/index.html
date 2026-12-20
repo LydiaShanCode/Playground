@@ -202,9 +202,9 @@ const SPEC = [
   { k: 'capOn', l: 'Plug cap', type: 'chk' },
   { k: 'capOverlap', l: 'Overlap onto body', min: 4, max: 15, step: 0.5, h: 'Length of the stepped-in neck at the front of the body. The cap slides over it, flush with the body, and stops against the step.' },
   { k: 'capGap', l: 'Cap sliding gap', min: 0.05, max: 0.5, step: 0.05, h: 'Smaller is tighter. Raise it if the cap won\'t slide on.' },
-  { k: 'capSnap', l: 'Snap ridge size', min: 0, max: 0.7, step: 0.05, h: 'Ridges inside the cap click into slots on the sides of the neck. Bigger means a firmer click; 0 means friction only.' },
+  { k: 'capSnap', l: 'Snap ridge size', min: 0, max: 0.7, step: 0.05, h: 'Ridges inside the cap click into slots on the sides of the neck. They bite this much minus the cap gap (0.45 − 0.15 = 0.30 mm). A 0.35 mm bite printed too tight to pull off; 0.25 with no ribs was too loose. 0 means friction only.' },
   { k: 'capSlot', l: 'Snap slot length', min: 2, max: 10, step: 0.5 },
-  { k: 'capRibs', l: 'Grip ribs', min: 0, max: 0.3, step: 0.02, h: 'Four thin ribs inside the cap press this much on the neck, so the cap can\'t wobble even if your printer runs a little loose. They slide rather than click, so they add little pull-off force. 0 turns them off.' },
+  { k: 'capRibs', l: 'Grip ribs', min: 0, max: 0.3, step: 0.02, h: 'Four thin ribs inside the cap press this much on the neck, so the cap can\'t wobble even if your printer runs a little loose. They slide rather than click, but they still add friction: keep them around 0.05. 0 turns them off.' },
   { k: 'capWall', l: 'Cap wall', min: 0.6, max: 2, step: 0.05, h: 'The neck steps in by this plus the sliding gap, so a thicker cap means a thinner neck.' },
   { k: 'capTip', l: 'Space in front of the plug', min: 0.3, max: 4, step: 0.1 },
   { g: 'Drive retention', only: 'sleeve' },
@@ -234,13 +234,16 @@ const SPEC = [
 ];
 const LOOK_DEFAULTS = { translucency: 0.8, frost: 0.38 };
 const DEF = { ...CASE_DEFAULTS, ...LOOK_DEFAULTS, name: 0 };
-const STORE = 'usb-enclosure-case-v11';
+const STORE = 'usb-enclosure-case-v12';
 // v9 deepened the deboss to 0.8 mm; v10 split the body into two halves and firmed up the cap
 // (overlap 6.5, snap 0.5, grip ribs). Carry older saved settings over, but let the new defaults through.
 const older = JSON.parse(localStorage.getItem('usb-enclosure-case-v9') || 'null') ?? (({ textDepth, ...rest }) => rest)(JSON.parse(localStorage.getItem('usb-enclosure-case-v8') || '{}'));
 // v11 made 0.35 mm (fit-test size 3) the default clearance: carry v10 settings over without their clearance.
 const v10 = JSON.parse(localStorage.getItem('usb-enclosure-case-v10') || 'null');
-const saved = JSON.parse(localStorage.getItem(STORE) || 'null') ?? (v10 ? (({ clearance, ...rest }) => rest)(v10) : (({ capOverlap, capSnap, clearance, ...rest }) => rest)(older));
+// v12 eased the cap (snap 0.45, ribs 0.05) after the 0.5 / 0.1 cap printed too tight to pull off.
+const v11 = JSON.parse(localStorage.getItem('usb-enclosure-case-v11') || 'null');
+const dropCap = ({ capSnap, capRibs, ...rest }) => rest;
+const saved = JSON.parse(localStorage.getItem(STORE) || 'null') ?? dropCap(v11 ?? (v10 ? (({ clearance, ...rest }) => rest)(v10) : (({ capOverlap, clearance, ...rest }) => rest)(older)));
 const C = { ...DEF, ...saved };
 
 /* ---------- Renderer ---------- */
@@ -454,9 +457,9 @@ function report() {
   if (C.capOn && info.neckSide - C.capSnap - 0.05 < 0.6) w.push(`The neck side wall is only ${f(info.neckSide)} mm, and the snap slot cuts into it. Thicken the side walls or use a thinner cap wall.`);
   if (C.capOn && info.neckTop < 0.6) w.push(`The neck's top and bottom are only ${f(info.neckTop)} mm thick. Thicken the top and bottom or use a thinner cap wall.`);
   if (C.capOn && C.capSnap === 0) w.push('No cap snap: only friction will hold the cap on.');
-  if (C.capOn && C.capSnap > 0 && C.capSnap - C.capGap > 0.45) w.push('Very firm cap snap: the cap may be hard to push on. Lower the ridge or widen the gap.');
+  if (C.capOn && C.capSnap > 0 && C.capSnap - C.capGap > 0.32) w.push(`Firm cap snap (${f(C.capSnap - C.capGap)} mm bite): a 0.35 mm bite printed too tight to pull off. Lower the ridge or widen the gap.`);
   if (C.capOn && C.capSnap > 0 && C.capSnap - C.capGap < 0.2) w.push('Weak cap snap: the click may be hard to feel. Raise the ridge or narrow the gap.');
-  if (C.capOn && C.capRibs > 0.2) w.push('Strong grip ribs: the cap will be stiff to slide. 0.08–0.15 mm is usually plenty.');
+  if (C.capOn && C.capRibs > 0.08) w.push('Strong grip ribs: the cap will be stiff to slide and hard to pull off. Around 0.05 mm is plenty.');
   if (info.split && info.splitClamped) w.push('The wings reach too close to the top for the split to clear them, so the lid line cuts through the wings. Lower Height on the case or make the wings less puffy.');
   if (info.split && info.lidThickness < 2) w.push(`The lid is only ${f(info.lidThickness)} mm thick. Lower the wings so the split can sit lower.`);
   if (info.split && C.splitSnap > 0 && info.splitBite > 0.45) w.push('Very firm lid snap: the lid may be hard to get off. Lower the lid snap bump.');

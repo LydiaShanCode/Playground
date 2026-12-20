@@ -25,7 +25,7 @@ export const CASE_DEFAULTS = {
   frontCatch: 0.25,
   textLid: 1, textSize: 7, textDepth: 0.8, textRound: 0.3, textShift: 0, textFlip: 0,
   bottomMark: 2, markSize: 13, markShift: 0,   // bottomMark: 0 none, 1 the word, 2 the traced mark
-  capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 6.5, capTip: 1.0, capSnap: 0.5, capSlot: 6, capRibs: 0.1,
+  capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 6.5, capTip: 1.0, capSnap: 0.45, capSlot: 6, capRibs: 0.05,   // 0.30 mm snap bite: 0.35 + 0.1 ribs printed too tight to pull off
   wings: 1, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
 };
 
@@ -189,7 +189,7 @@ export function buildCase(W, p, word = null, mark = null) {
     }
     // Grip ribs: two thin ribs along the inside of the cap's top and bottom, running the way the cap
     // slides. They press lightly on the neck (capRibs mm), so the cap can't wobble whatever your
-    // printer's tolerance, but they slide rather than click, so they add little pull-off force.
+    // printer's tolerance, but they slide rather than click. Keep them light: 0.1 mm ribs plus a 0.35 mm snap printed too tight to pull off.
     // Each rib tapers to nothing at the cap's mouth so it starts gently.
     if (p.capRibs > 0) {
       // A shallow round-topped rib: a 0.7 mm radius rod sunk into the cap wall so only its crown stands
