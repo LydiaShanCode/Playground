@@ -25,6 +25,8 @@ Static experiments, no build step.
 - `card-gallery/` — Pressed cards: an open canvas of watercolour-paper cards with debossed names and dates.
 - `landscapes/` — The Open Land: landscape paintings from the National Gallery of Art open data, one movement at a time.
 
+The home page (`index.html`) mirrors the Play page on lydiashan.com: a grid of preview cards. Each card's image lives in `assets/thumbs/` (1200×800 webp screenshots of the page); add a new experiment to the `items` list in `index.html` with its own thumbnail.
+
 ## Run locally
 
 Open any `index.html` in a browser, or serve the folder: `npx serve .`
