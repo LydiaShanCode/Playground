@@ -16,6 +16,7 @@ Static experiments, no build step.
 - `texture-gallery/` — Skins gallery: folder and envelope UI with configurable skins.
 - `room-visuals/` — Room Visuals: listens through the mic and drives visuals from BPM, key, genre, rhythm and melodic phrasing.
 - `card-gallery/` — Pressed cards: an open canvas of watercolour-paper cards with debossed names and dates.
+- `hand-draw/` — Pressed in the air: draw with your fingertip in front of the webcam (MediaPipe Hand Landmarker, pinch = pen down, One Euro filter) or the mouse, and the strokes are pressed into the Christmas card's metal, pearl or cardstock as an emboss or deboss. Your other hand moves the lamp. Loads the hand model from jsDelivr and Google storage when the camera is turned on; serve over HTTP (it uses ES modules).
 - `landscapes/` — The Open Land: landscape paintings from the National Gallery of Art open data, one movement at a time.
 
 ## Run locally
