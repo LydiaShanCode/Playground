@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Holo Disc</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#050506;color:#e7e2d7;overflow:hidden;overscroll-behavior:none;transition:color .3s}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.ui{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px 20px;justify-content:center;align-items:center;flex-wrap:wrap;padding:0 16px;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase}
+.ui button,.ui label.b{background:none;border:0;border-bottom:1px solid transparent;padding:11px 1px 5px;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;opacity:.75}
+.ui button:active,.ui label.b:active,.ui .on{opacity:1;border-bottom-color:currentColor}
+.ui .sl{display:flex;align-items:center;gap:8px;opacity:.75}
+input[type=range]{width:70px;height:20px;accent-color:currentColor}
+input[type=file]{display:none}
+.hint{position:fixed;top:calc(52px + env(safe-area-inset-top));left:0;right:0;text-align:center;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.6;transition:opacity .8s;pointer-events:none}
+.mast{position:fixed;top:calc(16px + env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:baseline;pointer-events:none;}
+.mast a{pointer-events:auto;color:inherit;text-decoration:none;font:500 10.5px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;padding:8px 0;opacity:.8}
+.mast span{font:400 19px/1 "Iowan Old Style","Hoefler Text",Baskerville,"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;letter-spacing:-.01em}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="mast"><a href="/">Playground</a><span>Holo Disc</span></div>
+<div class="hint" id="hint">Tilt or drag to turn the disc</div>
+<div class="ui">
+  <label class="b">Selfie<input id="selfie" type="file" accept="image/*" capture="user"></label>
+  <label class="b">Photo<input id="file" type="file" accept="image/*"></label>
+  <button class="sw on" data-m="0">Black</button>
+  <button class="sw" data-m="1">Silver</button>
+  <button class="sw" data-m="2">Pink</button>
+  <span class="sl">Size<input id="zoom" type="range" min="0.6" max="2.5" step="0.01" value="1.15"></span>
+  <span class="sl">Place<input id="pos" type="range" min="-0.45" max="0.45" step="0.005" value="-0.12"></span>
+  <button id="save">Save</button>
+</div>
+<script>
+const cv=document.getElementById('c'),hint=document.getElementById('hint');
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:true});
+if(!gl){hint.textContent='This needs WebGL2';throw 0;}
+function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
+const P=gl.createProgram();
+gl.attachShader(P,sh(gl.VERTEX_SHADER,`#version 300 es
+void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}`));
+gl.attachShader(P,sh(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;
+uniform vec2 uRes,uTilt;uniform sampler2D uTex;uniform float uImgA,uZoom,uPos,uR,uHas;uniform int uMode;
+out vec4 o;
+float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1.,0.)),f.x),mix(h1(i+vec2(0.,1.)),h1(i+1.),f.x),f.y);}
+// smooth visible spectrum, wavelength in nm
+vec3 spec(float w){
+  vec3 c=vec3(exp(-pow((w-612.)/62.,2.))+.22*exp(-pow((w-432.)/26.,2.)),exp(-pow((w-545.)/56.,2.)),exp(-pow((w-458.)/44.,2.)));
+  return c*smoothstep(385.,425.,w)*smoothstep(705.,655.,w);
+}
+float img(vec2 p){
+  vec2 q=p/(2.*uZoom)+vec2(0.,uPos);
+  if(uImgA>1.)q.x/=uImgA;else q.y*=uImgA;
+  q+=.5;
+  float l=dot(textureLod(uTex,q,1.6).rgb,vec3(.299,.587,.114));
+  float m=smoothstep(0.,.02,q.x)*smoothstep(1.,.98,q.x)*smoothstep(0.,.02,q.y)*smoothstep(1.,.98,q.y);
+  return mix(.5,smoothstep(.05,.95,l),m*uHas);
+}
+vec3 backdrop(){return uMode==0?vec3(.018,.018,.022):(uMode==1?vec3(.953,.941,.914):vec3(.925,.894,.878));}
+void main(){
+  vec2 ctr=uRes*vec2(.5,.545);
+  vec2 s=(gl_FragCoord.xy-ctr)/uR;
+  vec3 bg=backdrop();
+  bg+=(vn(gl_FragCoord.xy*.7)-.5)*.012;
+
+  // the disc is a real plane that turns under fixed lights
+  float ay=uTilt.x*.5,ax=-uTilt.y*.5;
+  float cx=cos(ax),sx=sin(ax),cy=cos(ay),sy=sin(ay);
+  vec3 ex=vec3(cy,0.,-sy),ey=vec3(sx*sy,cx,sx*cy),N=vec3(cx*sy,-sx,cx*cy);
+  vec3 O=vec3(0.,0.,4.2),D=normalize(vec3(s,-4.2));
+  float t=-dot(O,N)/dot(D,N);vec3 W=O+t*D;
+  vec2 p=vec2(dot(W,ex),dot(W,ey));
+  float r=length(p),fw=1.4/uR;
+  vec2 rd=p/max(r,1e-4),td=vec2(-rd.y,rd.x);
+  vec3 Ws=W*.22;vec3 V=normalize(O-Ws);
+
+  // soft contact shadow on the surface behind
+  vec2 sp=s-vec2(.035,-.06)-vec2(N.x,N.y)*.12;
+  float shd=smoothstep(1.16,.9,length(sp));
+  bg*=1.-(uMode==0?.55:.2)*shd;
+
+  // three lights: a key, a window, a low fill
+  vec3 LP[3];LP[0]=vec3(-3.4,5.2,8.);LP[1]=vec3(6.,1.2,7.);LP[2]=vec3(-1.5,-6.,7.5);
+  float LI[3];LI[0]=1.;LI[1]=.7;LI[2]=.45;
+  float I=img(p);float th0=atan(p.y,p.x);
+  vec3 dif=vec3(0.);float fan=0.,mir=0.;vec2 kd=vec2(0.);
+  for(int i=0;i<3;i++){
+    vec3 L=normalize(LP[i]-Ws);vec3 H=L+V;
+    vec2 hp=vec2(dot(H,ex),dot(H,ey));
+    float hr=dot(hp,rd),ht=dot(hp,td);
+    if(i==0)kd=normalize(hp+1e-4);
+    // grooves run around the disc, so light only comes back where the radius lines up with the light
+    float lobe=exp(-ht*ht/.02)+.32*exp(-ht*ht/.14);
+    float wob=1.+.03*sin(r*23.+th0*3.+float(i)*2.)+.07*(I-.5);
+    vec3 c=vec3(0.);
+    for(int n=1;n<=3;n++)c+=spec(1600.*abs(hr)*wob/float(n))/(.6+.4*float(n));
+    dif+=c*lobe*LI[i];
+    fan+=(exp(-ht*ht/.5)*.55+exp(-ht*ht/.035)*.45)*LI[i]*smoothstep(.02,.2,abs(hr)+.12);
+    mir+=exp(-dot(hp,hp)/.012)*LI[i];
+  }
+  float e=.011;
+  float emb=img(p+kd*e)-img(p-kd*e);
+
+  // micro detail: fine track shimmer, a recorded band, dust, hairline scratches
+  float track=.988+.012*sin(r*uR*1.15);
+  float burn=smoothstep(.80,.805,r);
+  float dust=step(.9972,h1(floor(p*uR*.5)))*h1(floor(p*uR*.5)+3.);
+  float scr=0.;
+  for(int i=0;i<7;i++){
+    float fi=float(i);float an=h1(vec2(fi,1.))*6.283;vec2 nrm=vec2(cos(an),sin(an));
+    float off=(h1(vec2(fi,2.))-.5)*1.5;float d=abs(dot(p,nrm)-off-.012*sin(dot(p,vec2(-nrm.y,nrm.x))*5.+fi));
+    float al=dot(p,vec2(-nrm.y,nrm.x));float seg=smoothstep(.0,.08,al-(h1(vec2(fi,3.))-.9))*smoothstep(.0,.08,(h1(vec2(fi,4.))*.9+.1)-al);
+    scr+=smoothstep(fw*.8,0.,d)*seg*(.3+.7*h1(vec2(fi,5.)));
+  }
+
+  vec3 col;
+  if(uMode==0){            // black polycarbonate
+    col=vec3(.012,.012,.018)+vec3(.05,.052,.06)*fan*track;
+    col+=dif*1.35*mix(.4,1.25,I)*track;
+    col+=vec3(.07,.075,.09)*(I-.5)*(.5+fan)+emb*.07*(.25+fan);
+    col+=mir*vec3(1.,.98,.95)*1.1;
+    col+=(dust*.5+scr*.18)*(.15+fan);
+  }else if(uMode==1){      // silver
+    col=mix(vec3(.5,.51,.53),vec3(.93,.935,.94),clamp(fan*.6,0.,1.))*track;
+    col*=1.-.03*burn;
+    col=mix(col,col*.5+dif*.8,clamp(dot(dif,vec3(.9)),0.,.85)*mix(.55,1.,I));
+    col*=1.+.3*(I-.5)+emb*.14;
+    col+=mir*.5;
+    col+=dust*.25-scr*.06*fan;
+  }else{                   // metallic pink
+    vec3 base=mix(vec3(.58,.25,.37),vec3(.99,.72,.8),clamp(fan*.6,0.,1.));
+    col=base*track;col*=1.-.03*burn;
+    col=mix(col,col*.55+dif*vec3(1.,.85,.92)*.75,clamp(dot(dif,vec3(.9)),0.,.85)*mix(.5,1.,I));
+    col*=1.+.34*(I-.5)+emb*.15;
+    col+=mir*vec3(1.,.92,.94)*.55;
+    col+=dust*.25-scr*.05*fan;
+  }
+
+  // mirror band with its tiny mastering code, stacking ring, clear hub and rim
+  vec3 mcol=uMode==0?vec3(.02,.02,.026)+fan*.09:(uMode==1?mix(vec3(.42,.43,.45),vec3(.9),clamp(fan,0.,1.)):mix(vec3(.5,.2,.3),vec3(.96,.66,.75),clamp(fan,0.,1.)));
+  mcol+=mir*.6+dif*.12;
+  float th=atan(p.y,p.x);
+  float code=step(abs(r-.352),.0065)*step(.55,th)*step(th,1.75)*step(.45,h1(vec2(floor(th*150.),2.)))*step(.2,fract(th*150.));
+  mcol=mix(mcol,uMode==0?vec3(.42):mcol*.55,code*.8);
+  col=mix(mcol,col,smoothstep(.385-fw,.385+fw,r));
+  col=mix(col,col*.5+.04,smoothstep(fw*1.3,0.,abs(r-.385))*.7);
+  vec3 clr=mix(bg,uMode==0?vec3(.1,.1,.115):vec3(.86,.87,.88),uMode==0?.5:.28);
+  clr+=fan*(uMode==0?.035:.05)+mir*.5;
+  float rings=smoothstep(fw*1.4,0.,abs(r-.285))+smoothstep(fw*1.4,0.,abs(r-.262))+.6*smoothstep(fw*1.2,0.,abs(r-.205))+.6*smoothstep(fw*1.2,0.,abs(r-.165));
+  clr+=rings*(uMode==0?.11:-.16)*(.5+fan);
+  clr+=smoothstep(.262,.285,r)*smoothstep(.285,.262,r)*.02;
+  col=mix(clr,col,smoothstep(.31-fw,.31+fw,r));
+  col=mix(col,col*.45,smoothstep(fw*1.4,0.,abs(r-.31))*.8);
+  col=mix(bg*(uMode==0?1.:.93),col,smoothstep(.125-fw,.125+fw,r));
+  col=mix(col,uMode==0?vec3(.2,.2,.23):vec3(.6,.6,.63),smoothstep(fw*1.4,0.,abs(r-.125))*.6);
+  vec3 rimc=mix(bg,uMode==0?vec3(.16,.16,.19):vec3(.8,.81,.83),.55)+fan*.06;
+  col=mix(col,rimc,smoothstep(.972-fw,.972+fw,r));
+  col=mix(col,col*.55,smoothstep(fw*1.2,0.,abs(r-.972))*.6);
+  col=mix(col,bg,smoothstep(1.-fw,1.+fw,r));
+  col+=(h1(gl_FragCoord.xy+7.)-.5)/200.;
+  o=vec4(col,1.);
+}`));
+gl.linkProgram(P);if(!gl.getProgramParameter(P,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(P));
+gl.useProgram(P);
+const U={};for(const n of['uRes','uTilt','uTex','uImgA','uZoom','uPos','uR','uHas','uMode'])U[n]=gl.getUniformLocation(P,n);
+
+const tex=gl.createTexture();let imgA=1,has=0;
+gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([128,128,128,255]));
+function setImage(src){
+  const k=Math.min(1,1400/Math.max(src.width,src.height));
+  const c=document.createElement('canvas');c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);
+  c.getContext('2d').drawImage(src,0,0,c.width,c.height);imgA=c.width/c.height;has=1;
+  gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);
+  gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+}
+function load(url){const im=new Image();im.onload=()=>{setImage(im);if(url.startsWith('blob:'))URL.revokeObjectURL(url);};im.src=url;}
+// Built-in imprint: Claude Monet, Woman with a Parasol (1875), National Gallery of Art, public domain.
+load('../room-visuals/moods/nga-parasol.webp');
+
+let mode=0,W=1,H=1,tilt=[.3,.2],tgt=[.3,.2],lastInput=-1e9,down=false;
+const zoom=document.getElementById('zoom'),pos=document.getElementById('pos');
+function resize(){const d=Math.min(devicePixelRatio||1,2.5);W=cv.width=Math.round(innerWidth*d);H=cv.height=Math.round(innerHeight*d);gl.viewport(0,0,W,H);}
+addEventListener('resize',resize);resize();
+const pick=e=>{const f=e.target.files[0];if(!f)return;load(URL.createObjectURL(f));e.target.value='';};
+document.getElementById('file').onchange=pick;document.getElementById('selfie').onchange=pick;
+document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{mode=+b.dataset.m;document.querySelectorAll('.sw').forEach(x=>x.classList.toggle('on',x===b));
+  document.body.style.background=['#050506','#f3f0e9','#ece4e0'][mode];document.body.style.color=mode?'#1d1b18':'#e7e2d7';});
+
+let tiltOn=false;
+function ori(e){if(e.gamma==null)return;tgt=[Math.max(-1,Math.min(1,e.gamma/32)),Math.max(-1,Math.min(1,-(e.beta-45)/32))];lastInput=performance.now();}
+function enableTilt(){if(tiltOn)return;tiltOn=true;const D=window.DeviceOrientationEvent;if(!D)return;
+  if(D.requestPermission)D.requestPermission().then(r=>{if(r==='granted')addEventListener('deviceorientation',ori);}).catch(()=>{});else addEventListener('deviceorientation',ori);}
+const setT=e=>{tgt=[e.clientX/innerWidth*2-1,-(e.clientY/innerHeight*2-1)];lastInput=performance.now();};
+cv.addEventListener('pointerdown',e=>{enableTilt();down=true;cv.setPointerCapture(e.pointerId);setT(e);hint.style.opacity=0;});
+cv.addEventListener('pointermove',e=>{if(down||e.pointerType==='mouse')setT(e);});
+addEventListener('pointerup',()=>down=false);addEventListener('pointercancel',()=>down=false);
+
+function draw(ms){
+  const t=ms/1000;
+  if(ms-lastInput>3500)tgt=[.55*Math.cos(t*.42),.5*Math.sin(t*.57)+.1];
+  tilt[0]+=(tgt[0]-tilt[0])*.08;tilt[1]+=(tgt[1]-tilt[1])*.08;
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.uniform2f(U.uRes,W,H);gl.uniform2fv(U.uTilt,tilt);gl.uniform1i(U.uTex,0);gl.uniform1f(U.uImgA,imgA);gl.uniform1f(U.uZoom,+zoom.value);gl.uniform1f(U.uPos,+pos.value);
+  gl.uniform1f(U.uR,Math.min(W*.42,H*.33));gl.uniform1f(U.uHas,has);gl.uniform1i(U.uMode,mode);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+function frame(ms){draw(ms);requestAnimationFrame(frame);}
+document.getElementById('save').onclick=()=>{draw(performance.now());cv.toBlob(async b=>{
+  const f=new File([b],'holo-disc.png',{type:'image/png'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return;}catch(e){if(e.name==='AbortError')return;}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='holo-disc.png';a.click();});};
+requestAnimationFrame(frame);
+setTimeout(()=>hint.style.opacity=0,6000);
+</script>
+</body>
+</html>
