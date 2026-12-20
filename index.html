@@ -5,35 +5,86 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Playground</title>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#121211);--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#e3e1dc,#2f2d2a)}
+:root{color-scheme:light;--bone:#f3f0e9;--stone:#e7e2d7;--ink:#1d1b18;--mute:#7a746a;--rule:rgba(29,27,24,.16);
+  --serif:"Iowan Old Style","Hoefler Text",Baskerville,"Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+  --sans:"Helvetica Neue",Helvetica,Arial,sans-serif}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,sans-serif}
-main{max-width:760px;margin:0 auto;padding:56px 20px}
-h1{font-size:40px;line-height:1.05;letter-spacing:-.02em;margin:0 0 28px}
-a.card{display:block;border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:12px;color:inherit;text-decoration:none}
-a.card:hover{border-color:var(--muted)}
-a.card b{font-size:19px}
-a.card p{margin:4px 0 0;color:var(--muted)}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bone);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.label{font:500 10.5px/1.2 var(--sans);letter-spacing:.16em;text-transform:uppercase}
+main{max-width:1080px;margin:0 auto;padding:0 28px 120px}
+header{display:flex;justify-content:space-between;align-items:baseline;padding:26px 0 0}
+header .label+.label{color:var(--mute)}
+h1{font:400 clamp(54px,12vw,132px)/.95 var(--serif);letter-spacing:-.025em;margin:clamp(72px,16vw,180px) 0 0}
+.lede{max-width:30em;margin:28px 0 0;color:var(--mute);font-size:15px;text-wrap:pretty}
+section{margin-top:clamp(72px,11vw,128px)}
+section>.label{display:flex;justify-content:space-between;padding-bottom:14px;border-bottom:1px solid var(--ink)}
+section>.label span:last-child{color:var(--mute)}
+.row{display:grid;grid-template-columns:3.2em minmax(0,17em) minmax(0,1fr) auto;gap:0 24px;align-items:baseline;padding:22px 0 21px;border-bottom:1px solid var(--rule);transition:background-color .35s,padding .35s}
+.row .n{font:400 11px/1 var(--sans);letter-spacing:.1em;color:var(--mute);font-variant-numeric:tabular-nums}
+.row .t{font:400 25px/1.15 var(--serif);letter-spacing:-.01em}
+.row .d{color:var(--mute);font-size:14px;line-height:1.5;text-wrap:pretty}
+.row .go{font:400 11px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;opacity:0;transition:opacity .35s}
+@media (hover:hover){.row:hover{background:var(--stone);padding-left:14px;padding-right:14px}.row:hover .go{opacity:1}}
+.row:focus-visible{outline:1px solid var(--ink);outline-offset:4px}
+footer{margin-top:120px;padding-top:16px;border-top:1px solid var(--ink);display:flex;justify-content:space-between;color:var(--mute)}
+@media (max-width:720px){
+  main{padding:0 20px 80px}
+  .row{grid-template-columns:2.6em minmax(0,1fr);padding:18px 0 17px}
+  .row .t{font-size:23px}
+  .row .d{grid-column:2;margin-top:6px}
+  .row .go{display:none}
+}
+@media (prefers-reduced-motion:reduce){.row,.row .go{transition:none}}
 </style>
 </head>
 <body>
 <main>
+  <header><span class="label">Playground</span><span class="label">Index of experiments</span></header>
   <h1>Playground</h1>
-  <a class="card" href="/m20x-ear/"><b>M20x ear · wing fitting</b><p>A parametric 3D ATH-M20x earcup in millimetres for designing a wing on the outer face: orbit, measure, section-cut, import the real model and export STL.</p></a>
-  <a class="card" href="/imprint/"><b>Imprint</b><p>Design a Christmas card on real-looking paper: letterpress, hot foil, blind deboss and your own handwriting, under a lamp you can tilt.</p></a>
-  <a class="card" href="/texture-lab/"><b>Texture Lab</b><p>A pocket camera for surfaces: capture a texture, see it as an image, folder or envelope, recolour it and download a texture pack.</p></a>
-  <a class="card" href="/texture-lab/classic"><b>Texture Lab classic</b><p>The earlier desktop studio, with crop controls, a glazed sphere and colourways.</p></a>
-  <a class="card" href="/room-visuals/"><b>Room Visuals</b><p>Visuals that listen to the music in the room and follow its tempo, key, genre, rhythm and melodic phrasing.</p></a>
-  <a class="card" href="/crossbook/"><b>Crossbook</b><p>Tax controls for global spend: VAT recovery, taxable benefits in payroll and where employees work. Prototype with sample data.</p></a>
-  <a class="card" href="/art-gallery/"><b>Selected Works</b><p>A walk-through 3D gallery of my drawings and paintings: stroll the room, or take the guided tour piece by piece.</p></a>
-  <a class="card" href="/dither-audio/"><b>Dither Phrase</b><p>Music as a live dot-matrix dither: phrases bloom into starbursts, vines and rings, coloured by key and mode.</p></a>
-  <a class="card" href="/dither-audio/patterns"><b>Dither Phrase · Patterns</b><p>Playground of audio→visual interaction patterns: what the tool uses today and ideas, each live on its own dot grid.</p></a>
-  <a class="card" href="/digital-jewelry/"><b>Digital jewelry</b><p>A music visualizer on a square ESP32 screen, mocked up in 3D as a wire-wrapped pendant and a norigae bag charm.</p></a>
-  <a class="card" href="/colour-catcher/"><b>Colour catcher</b><p>Point your camera at anything, catch its colours, and a round charm screen wears them as a dithered pattern.</p></a>
-  <a class="card" href="/oled-link/"><b>OLED Link</b><p>Your phone listens and runs the visualizer; an ESP32 shows it on a 128×64 OLED over Bluetooth.</p></a>
-  <a class="card" href="/usb-enclosure/"><b>USB Enclosure Lab</b><p>A snap-lid, slightly translucent case with little wings for a Kingston DT101 G2. Every case dimension is adjustable; export print-ready base and lid STLs.</p></a>
-  <a class="card" href="/texture-gallery/"><b>Skins gallery</b><p>Folders and envelopes that open, skinned with gradients, generative paintings and photo textures.</p></a>
-  <a class="card" href="/card-gallery/"><b>Pressed cards</b><p>An open canvas of watercolour cardstock cards with blind-debossed names and dates: pan, zoom, move them around.</p></a>
+  <p class="lede">Small studies in image, sound and material. Each one opens in the browser and most are made for a phone in the hand.</p>
+
+  <section>
+    <div class="label"><span>Photograph</span><span>09</span></div>
+    <a class="row" href="/photo-meadow/"><span class="n">01</span><span class="t">Photo Meadow</span><span class="d">The sky stays and the ground grows into grass in the photo's own colours. It bends under a finger.</span><span class="go">Open</span></a>
+    <a class="row" href="/living-strands/"><span class="n">02</span><span class="t">Living Strands</span><span class="d">A photo or video rebuilt from thousands of wind-blown strands. Up close, every strand is a character.</span><span class="go">Open</span></a>
+    <a class="row" href="/holo-disc/"><span class="n">03</span><span class="t">Holo Disc</span><span class="d">A selfie pressed into a disc that throws rainbows as it turns in the light. Black, silver or pink.</span><span class="go">Open</span></a>
+    <a class="row" href="/jelly-paint/"><span class="n">04</span><span class="t">Jelly Paint</span><span class="d">Any photo laid down in brush strokes on paper. Pull it and it springs back.</span><span class="go">Open</span></a>
+    <a class="row" href="/keepsake-note/"><span class="n">05</span><span class="t">Keepsake Note</span><span class="d">A photo engraved in fine lines on a pastel note, with wave patterns that shift as it tilts.</span><span class="go">Open</span></a>
+    <a class="row" href="/soft-dabs/"><span class="n">06</span><span class="t">Soft Dabs</span><span class="d">A photo in dabs of paint, with a bar of window light to drag across and a breeze to turn up.</span><span class="go">Open</span></a>
+    <a class="row" href="/texture-lab/"><span class="n">07</span><span class="t">Texture Lab</span><span class="d">A pocket camera for surfaces. Capture a texture, see it as an image, folder or envelope, recolour it and download a texture pack.</span><span class="go">Open</span></a>
+    <a class="row" href="/texture-lab/classic"><span class="n">08</span><span class="t">Texture Lab, classic</span><span class="d">The earlier desktop studio, with crop controls, a glazed sphere and colourways.</span><span class="go">Open</span></a>
+    <a class="row" href="/colour-catcher/"><span class="n">09</span><span class="t">Colour Catcher</span><span class="d">Point the camera at anything, catch its colours, and a round charm screen wears them as a dithered pattern.</span><span class="go">Open</span></a>
+  </section>
+
+  <section>
+    <div class="label"><span>Sound</span><span>05</span></div>
+    <a class="row" href="/room-visuals/"><span class="n">10</span><span class="t">Room Visuals</span><span class="d">Visuals that listen to the music in the room and follow its tempo, key, genre, rhythm and melodic phrasing.</span><span class="go">Open</span></a>
+    <a class="row" href="/dither-audio/"><span class="n">11</span><span class="t">Dither Phrase</span><span class="d">Music as a live dot-matrix dither. Phrases bloom into starbursts, vines and rings, coloured by key and mode.</span><span class="go">Open</span></a>
+    <a class="row" href="/dither-audio/patterns"><span class="n">12</span><span class="t">Dither Phrase, patterns</span><span class="d">The audio-to-visual interaction patterns, those in use and those still ideas, each live on its own dot grid.</span><span class="go">Open</span></a>
+    <a class="row" href="/digital-jewelry/"><span class="n">13</span><span class="t">Digital Jewelry</span><span class="d">A music visualizer on a small screen, mocked up in 3D as a wire-wrapped pendant and a norigae bag charm.</span><span class="go">Open</span></a>
+    <a class="row" href="/oled-link/"><span class="n">14</span><span class="t">OLED Link</span><span class="d">The phone listens and runs the visualizer. An ESP32 shows it on a 128×64 OLED over Bluetooth.</span><span class="go">Open</span></a>
+  </section>
+
+  <section>
+    <div class="label"><span>Paper and galleries</span><span>06</span></div>
+    <a class="row" href="/imprint/"><span class="n">15</span><span class="t">Imprint</span><span class="d">A Christmas card on real-looking paper: letterpress, hot foil, blind deboss and your own handwriting, under a lamp you can tilt.</span><span class="go">Open</span></a>
+    <a class="row" href="/card-gallery/"><span class="n">16</span><span class="t">Pressed Cards</span><span class="d">An open canvas of watercolour cardstock cards with blind-debossed names and dates.</span><span class="go">Open</span></a>
+    <a class="row" href="/texture-gallery/"><span class="n">17</span><span class="t">Skins Gallery</span><span class="d">Folders and envelopes that open, skinned with gradients, generative paintings and photo textures.</span><span class="go">Open</span></a>
+    <a class="row" href="/art-gallery/"><span class="n">18</span><span class="t">Selected Works</span><span class="d">A walk-through 3D gallery of my drawings and paintings. Stroll the room, or take the guided tour piece by piece.</span><span class="go">Open</span></a>
+    <a class="row" href="/landscapes/"><span class="n">19</span><span class="t">The Open Land</span><span class="d">Four centuries of landscape painting from the National Gallery of Art, one movement at a time.</span><span class="go">Open</span></a>
+    <a class="row" href="/fonts/dotwork/alphabet"><span class="n">20</span><span class="t">Dotwork</span><span class="d">A stippled alphabet, in sans and serif.</span><span class="go">Open</span></a>
+  </section>
+
+  <section>
+    <div class="label"><span>Objects and tools</span><span>03</span></div>
+    <a class="row" href="/m20x-ear/"><span class="n">21</span><span class="t">M20x Ear</span><span class="d">A parametric ATH-M20x earcup in millimetres for fitting a wing on the outer face. Orbit, measure, section-cut, import the real model and export STL.</span><span class="go">Open</span></a>
+    <a class="row" href="/usb-enclosure/"><span class="n">22</span><span class="t">USB Enclosure Lab</span><span class="d">A snap-lid case with little wings for a Kingston DT101 G2. Every dimension is adjustable; exports print-ready STLs.</span><span class="go">Open</span></a>
+    <a class="row" href="/crossbook/"><span class="n">23</span><span class="t">Crossbook</span><span class="d">Tax controls for global spend: VAT recovery, taxable benefits in payroll and where employees work. A prototype with sample data.</span><span class="go">Open</span></a>
+  </section>
+
+  <footer class="label"><span>Twenty-three studies</span><span>Static pages, no build step</span></footer>
 </main>
 </body>
 </html>
