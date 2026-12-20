@@ -7,7 +7,7 @@
 // 2. The games draw those sprites into one transparent canvas every frame,
 //    so the whole board becomes a single height field.
 // 3. `createSurface()` hands that canvas to a WebGL shader, which reads the
-//    slope of the height at every pixel and lights it as pearl or cardstock.
+//    slope of the height at every pixel and lights it as pearl, cardstock or chrome.
 //    Moving the light (your hand or the mouse) relights everything at once,
 //    without re-baking a single sprite.
 
@@ -130,7 +130,7 @@ precision highp float;
 uniform sampler2D uH;
 uniform vec2 uRes;
 uniform vec2 uLight;   // where the light comes from, in screen space (y down)
-uniform float uPearl;  // 0 = cardstock, 1 = pearl
+uniform float uMat;    // 0 = cardstock, 1 = pearl, 2 = chrome
 uniform float uSign;   // +1 raised (embossed), -1 pressed in (debossed)
 uniform float uCutout; // 1 = no stock sheet: pieces float over the camera
 uniform float uScale;  // canvas pixels per game unit
@@ -191,7 +191,23 @@ void main() {
   float facing = dot(n, L) - L.z;   // 0 on flat stock, + toward light
   vec3 col;
 
-  if (uPearl < 0.5) {
+  if (uMat > 1.5) {
+    // Chrome: a mirror, so its colour is whatever it reflects. We fake a
+    // photo studio: bright softbox above, dark floor below, two strip lights.
+    vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+    vec2 lr = r.xy - uLight * 0.5;
+    float sky = smoothstep(-0.1, 0.7, -lr.y);
+    vec3 env = mix(vec3(0.30, 0.31, 0.33), vec3(0.93, 0.94, 0.96), sky);
+    env += 0.55 * exp(-60.0 * pow(lr.y + 0.32, 2.0)) + 0.35 * exp(-80.0 * pow(lr.x - 0.45, 2.0));
+    env -= 0.25 * exp(-30.0 * pow(lr.y - 0.25, 2.0));       // dark horizon line
+    float brush = fbm(vec2(p.x * 0.02, p.y * 1.4)) - 0.5;  // brushed grain on the flat
+    vec3 sheet = vec3(0.74, 0.75, 0.77) + brush * 0.05 + 0.06 * (uLight.x - uLight.y);
+    float slope = clamp(length(n.xy) * 2.2, 0.0, 1.0);
+    vec3 Hv = normalize(L + vec3(0.0, 0.0, 1.0));
+    float spec = pow(max(dot(n, Hv), 0.0), 120.0);
+    col = mix(sheet, env, slope) + vec3(1.0) * spec * 0.7;
+    col *= 1.0 - 0.12 * shadow - 0.22 * ao;
+  } else if (uMat < 0.5) {
     // Cardstock: matte, light scatters, fibres at three scales.
     float g = fbm(p * 0.55) * 0.55 + fbm(p * 0.09) * 0.3 + hash(p) * 0.15;
     vec3 stock = vec3(0.958, 0.956, 0.951) + (g - 0.5) * 0.05;
@@ -250,13 +266,13 @@ export function createSurface(canvas) {
     gl.texParameteri(gl.TEXTURE_2D, k, v);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   const at = (name) => gl.getUniformLocation(program, name);
-  const u = { res: at("uRes"), light: at("uLight"), pearl: at("uPearl"), sign: at("uSign"), scale: at("uScale"), cutout: at("uCutout") };
-  return function render(heights, { light, pearl, raised, scale, cutout }) {
+  const u = { res: at("uRes"), light: at("uLight"), mat: at("uMat"), sign: at("uSign"), scale: at("uScale"), cutout: at("uCutout") };
+  return function render(heights, { light, material, raised, scale, cutout }) {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, heights);
     gl.uniform2f(u.res, canvas.width, canvas.height);
     gl.uniform2f(u.light, light[0], light[1]);
-    gl.uniform1f(u.pearl, pearl ? 1 : 0);
+    gl.uniform1f(u.mat, { cardstock: 0, pearl: 1, metal: 2 }[material] ?? 1);
     gl.uniform1f(u.sign, raised ? 1 : -1);
     gl.uniform1f(u.scale, scale);
     gl.uniform1f(u.cutout, cutout ? 1 : 0);

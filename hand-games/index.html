@@ -49,12 +49,22 @@
   .tracking .camera video { width: 100%; height: 100%; aspect-ratio: auto; }
   .tracking .camera canvas { display: none; }
   .tracking body, body.tracking { background: #111; }
-  .tracking #board { background: transparent; box-shadow: none; }
+  .tracking #board { background: transparent; box-shadow: none; border-radius: 0;
+    width: min(100vw, calc(100vh * 1.875)); pointer-events: auto; }
+  .tracking .stage { position: fixed; inset: 0; display: grid; place-items: center; z-index: 0; pointer-events: none; }
+  #hud { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; visibility: hidden; }
   .tracking .panel { background: #ffffffd9; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border-radius: 14px; padding: 10px 14px; }
-  .tracking header.panel { display: inline-block; margin-bottom: 16px; }
   .tracking .lede { margin-bottom: 0; }
-  .tracking .below > .panel { margin-top: 12px; }
+  .tracking .privacy, .tracking details, .tracking header { display: none; }
+  /* Camera mode: the board fills the screen, controls dock to the edges. */
+  .tracking .controls { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: max-content; max-width: calc(100vw - 32px); margin: 0; z-index: 4; transition: opacity .3s; }
+  .tracking #camera { margin-left: 0; }
+  .tracking .below { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); width: max-content; max-width: min(440px, calc(100vw - 400px)); z-index: 4; transition: opacity .3s; }
+  .tracking.playing .controls, .tracking.playing .below { opacity: .18; }
+  .tracking.playing .controls:hover { opacity: 1; }
+  .tracking .below > .panel { margin-top: 0; }
   .tracking .below > .panel #hint { margin-top: 0; }
   .camera video, .camera canvas { display: block; width: 100%; aspect-ratio: 4 / 3; transform: scaleX(-1); object-fit: cover; }
   .camera canvas { position: absolute; inset: 0; height: 100%; }
@@ -66,6 +76,10 @@
 </style>
 </head>
 <body>
+<div class="camera" aria-hidden="true">
+  <video id="video" playsinline muted></video>
+  <canvas id="bones" width="320" height="240"></canvas>
+</div>
 <main>
   <header class="panel">
     <h1>Pressed Play</h1>
@@ -79,10 +93,6 @@
     <div class="panel">
       <p id="hint"></p>
       <p id="status" role="status"></p>
-    </div>
-    <div class="camera" aria-hidden="true">
-      <video id="video" playsinline muted></video>
-      <canvas id="bones" width="320" height="240"></canvas>
     </div>
   </div>
 
@@ -98,6 +108,7 @@
       <div class="seg" data-group="material" role="group" aria-label="Material">
         <button data-value="pearl" aria-pressed="true">Pearl</button>
         <button data-value="cardstock" aria-pressed="false">Cardstock</button>
+        <button data-value="metal" aria-pressed="false">Chrome</button>
       </div>
     </div>
     <div class="group"><span>Relief</span>
@@ -116,10 +127,13 @@
       <li><b>Hand tracking.</b> MediaPipe's Hand Landmarker runs a small neural network on each camera frame and returns 21 points on your hand. The index fingertip (point 8) becomes the pointer; the mitten is drawn there.</li>
       <li><b>Smoothing.</b> Raw landmarks jitter by a few pixels. A One Euro filter smooths heavily when your hand is still and lightly when it moves fast, so the sled doesn't shake and doesn't lag.</li>
       <li><b>Flick to jump.</b> The page watches how fast your palm rises, measured in hand-lengths per second, so the same flick works close to the camera or far away.</li>
+      <li><b>Palm dial.</b> Hold up an open palm and a dial appears pinned to it, scaled to your hand. Your hand is the knob: tilt it to sweep the needle, pinch thumb and index to pick. Pointing (index out, other fingers curled) is a different pose, so it presses the pearl play button instead: hold your fingertip on it until the ring of beads fills.</li>
+      <li><b>Riding reindeer.</b> In camera mode the reindeer doesn't jump; it follows your palm's height on screen, so you lift it over obstacles yourself.</li>
       <li><b>Embossing.</b> Every piece is drawn as a height map, not a picture: a soft shoulder made from three blurs of the silhouette, with the detail lines pressed down. A WebGL shader reads the slope at each pixel and lights it as pearl (iridescent, glossy) or cardstock (matte, fibrous). The light follows your hand, like tilting the card under a lamp.</li>
     </ul>
   </details>
 </main>
+<canvas id="hud" aria-hidden="true"></canvas>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

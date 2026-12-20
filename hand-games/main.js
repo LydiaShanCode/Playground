@@ -1,6 +1,7 @@
 import { die, pressedText, bake, createSurface } from "./relief.js";
 import { HandInput, startCamera, BONES } from "./hands.js";
-import { width as W, height as H, fresh, advance, jump, finishScore } from "./games/flight-physics.js";
+import { createHud } from "./hud.js";
+import { width as W, height as H, fresh, advance, jump, finishScore, ground } from "./games/flight-physics.js";
 import { freshSnowball, advanceSnowball, snowballArt } from "./games/snowball.js";
 import { freshCookies, advanceCookies, cookieArt } from "./games/cookies.js";
 import { runnerArt } from "./games/reindeer.js";
@@ -12,13 +13,13 @@ const SCALE = 2; // canvas pixels per game unit
 const GAMES = {
   snowball: { fresh: freshSnowball, step: advanceSnowball, art: snowballArt(die), steer: true,
     goal: () => 27, mouse: "Click to launch, then move the mouse to steer the sled",
-    hand: "Flick up to launch, then point to steer the sled" },
+    hand: "Point at the pearl button to start, then point to steer the sled. Open your palm for the dial" },
   reindeer: { fresh, step: advance, art: runnerArt(die), steer: false,
     goal: () => finishScore, mouse: "Click or press Space to jump",
-    hand: "Flick your hand up to jump" },
+    hand: "Point at the pearl button to start. The reindeer rides your hand: lift it over the obstacles. Open your palm for the dial" },
   cookies: { fresh: freshCookies, step: advanceCookies, art: cookieArt(die), steer: true,
     goal: () => 16, mouse: "Click, then move to aim Santa. His beam fires by itself",
-    hand: "Flick up to start, then point to move Santa" },
+    hand: "Point at the pearl button to start, then point to move Santa. Open your palm for the dial" },
 };
 
 // An embossed mitten is the hand cursor. Its tip sits at the fingertip.
@@ -46,6 +47,7 @@ heights.width = view.width;
 heights.height = view.height;
 const hc = heights.getContext("2d", { willReadFrequently: false });
 const render = createSurface(view);
+const hud = createHud($("#hud"), select);
 if (!render) $("#status").textContent = "This browser has no WebGL, so the relief can't be lit.";
 
 const ui = { game: "snowball", material: "pearl", relief: "raised" };
@@ -53,6 +55,8 @@ let game = GAMES[ui.game];
 let run = game.fresh(), phase = "ready", result = null;
 const hand = new HandInput();
 let camera = null, fakeMarks;
+let tip = null;          // fingertip on the board, 0..1 (camera mode)
+let hudState = {};
 const pointer = { x: .5, y: .5, active: false };
 const light = [-.5, -.6];
 
@@ -62,7 +66,20 @@ function start() {
     phase = "play";
     result = null;
   }
-  if (!game.steer) jump(run);
+  // With the camera on, the reindeer rides your hand instead of jumping.
+  // Push the first obstacles back so there's time to bring your hand up.
+  if (!game.steer && tracking() && !run.distance && !run.delayed) {
+    for (const item of run.items) item.x += 380;
+    run.delayed = true;
+  }
+  if (!game.steer && !tracking()) jump(run);
+}
+const tracking = () => document.body.classList.contains("tracking");
+function select(group, value) {
+  const box = document.querySelector(`[data-group="${group}"]`);
+  for (const b of box.querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.value === value);
+  ui[group] = value;
+  if (group === "game") pickGame(value);
 }
 function steer(x) {
   if (game.steer && phase === "play") run.target = Math.max(0, Math.min(W, (x - gutter) / playScale));
@@ -107,7 +124,7 @@ function paint() {
     hc.roundRect(tx + 5, ty + 6, Math.max(6, 140 * score / goal), 6, 3);
     hc.fill();
     hc.globalAlpha = 1;
-    if (phase === "ready") centered(camera ? "Flick up to start" : "Click to start", 13, W / 2, game.steer ? 23 : 16);
+    if (phase === "ready" && !tracking()) centered("Click to start", 13, W / 2, game.steer ? 23 : 16);
   }
 
   hc.save();
@@ -122,13 +139,15 @@ function paint() {
   hc.restore();
 
   if (phase === "over") {
-    centered(result.won ? "You won!" : "Score " + result.score, 40, W / 2, H / 2 - 22);
-    centered(camera ? "Flick up to play again" : "Click or press Space to play again", 14, W / 2, H / 2 + 30);
+    centered(result.won ? "You won!" : "Score " + result.score, 40, W / 2, tracking() ? H * .2 : H / 2 - 22);
+    if (!tracking()) centered("Click or press Space to play again", 14, W / 2, H / 2 + 30);
   }
 
-  if (hand.present) {
+  const cursor = tracking() ? tip : hand.present ? hand : null;
+  const riding = game === GAMES.reindeer && phase === "play" && run.handLift != null;
+  if (cursor && !riding && !hudState.point && !(hudState.show > .3)) {
     hc.save();
-    hc.translate(hand.x * W, hand.y * H);
+    hc.translate(cursor.x * W, cursor.y * H);
     hc.rotate(hand.angle * .6);
     hc.scale(1.3, 1.3);
     hc.translate(-1, 20);
@@ -136,7 +155,7 @@ function paint() {
     hc.restore();
   }
 
-  render?.(heights, { light, pearl: ui.material === "pearl", raised: ui.relief === "raised", scale: SCALE,
+  render?.(heights, { light, material: ui.material, raised: ui.relief === "raised", scale: SCALE,
     cutout: document.body.classList.contains("tracking") });
 }
 
@@ -168,15 +187,27 @@ function frame(now) {
   // Hand input
   const marks = fakeMarks !== undefined ? fakeMarks : camera ? camera.detect(now) : null;
   if (camera || fakeMarks !== undefined) {
-    if (hand.update(marks, now / 1000)) start();
-    if (hand.present) steer(hand.x * W);
+    hand.update(marks, now / 1000);
+    // Everything in camera mode is placed where your hand appears on screen.
+    hudState = hud({ marks, video: $("#video"), dt, active: true, ui, light, material: ui.material,
+      showPlay: phase !== "play", onPlay: start });
+    const r = view.getBoundingClientRect();
+    const onBoard = ([x, y]) => ({ x: (x - r.left) / r.width, y: (y - r.top) / r.height });
+    tip = hudState.tip ? onBoard(hudState.tip) : null;
+    if (tip) steer(tip.x * W);
+    // Reindeer: your palm's height on screen becomes the deer's height.
+    if (game === GAMES.reindeer && hudState.palm) {
+      const worldY = onBoard(hudState.palm).y * H - 32;
+      const want = Math.max(0, Math.min(150, ground - 38 - worldY));
+      run.handLift = run.handLift == null ? want : run.handLift + (want - run.handLift) * Math.min(1, dt * 14);
+    } else run.handLift = null;
     drawPreview(marks);
     $("#status").textContent = !camera && fakeMarks === undefined ? "" :
       hand.present ? "Tracking your hand" : "Show one hand to the camera";
   }
 
   // The light leans toward the pointer, like tilting a card under a lamp.
-  const src = hand.present ? hand : pointer.active ? pointer : null;
+  const src = tracking() ? tip : pointer.active ? pointer : null;
   const tx = -.5 + (src ? (src.x - .5) * .9 : 0), ty = -.6 + (src ? (src.y - .5) * .9 : 0);
   const ease = Math.min(1, dt * 6);
   light[0] += (tx - light[0]) * ease;
@@ -187,7 +218,11 @@ function frame(now) {
     let left = dt;
     while (left > 0) {
       const step = Math.min(left, 1 / 120);
-      if (!game.step(run, step)) {
+      const ride = run.handLift != null;
+      if (ride) { run.lift = run.handLift; run.speed = 0; }
+      const alive = game.step(run, step);
+      if (ride) { run.lift = run.handLift; run.speed = 0; }
+      if (!alive) {
         phase = "over";
         result = { won: run.won, score: run.score };
         break;
@@ -195,6 +230,7 @@ function frame(now) {
       left -= step;
     }
   }
+  document.body.classList.toggle("playing", phase === "play");
   paint();
   requestAnimationFrame(frame);
 }
@@ -233,9 +269,7 @@ for (const group of document.querySelectorAll("[data-group]")) {
   group.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-value]");
     if (!b) return;
-    for (const other of group.querySelectorAll("button")) other.setAttribute("aria-pressed", other === b);
-    ui[group.dataset.group] = b.dataset.value;
-    if (group.dataset.group === "game") pickGame(b.dataset.value);
+    select(group.dataset.group, b.dataset.value);
     view.focus({ preventScroll: true });
   });
 }
@@ -247,6 +281,7 @@ $("#camera").addEventListener("click", async () => {
     camera = null;
     hand.update(null, 0);
     document.body.classList.remove("tracking");
+    hud({ marks: null, dt: 1, active: false, ui, light, material: ui.material, showPlay: false });
     button.textContent = "Play with your hand";
     $("#status").textContent = "";
     hint();
