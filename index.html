@@ -3,38 +3,182 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Playground</title>
+<title>Play · Lydia Shan</title>
+<link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400&family=Cormorant+Garamond:ital,wght@1,400&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#121211);--ink:light-dark(#171615,#f0eee9);--muted:light-dark(#6b6862,#a19d95);--line:light-dark(#e3e1dc,#2f2d2a)}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,sans-serif}
-main{max-width:760px;margin:0 auto;padding:56px 20px}
-h1{font-size:40px;line-height:1.05;letter-spacing:-.02em;margin:0 0 28px}
-a.card{display:block;border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:12px;color:inherit;text-decoration:none}
-a.card:hover{border-color:var(--muted)}
-a.card b{font-size:19px}
-a.card p{margin:4px 0 0;color:var(--muted)}
+/* Matches lydiashan.com/play: bracket nav, 12-column grid of rounded preview cards, glass hover badges. */
+:root{
+  --page:#fafbfd;--surface:#f8f8fb;--text:#1c1c1c;--subdued:#6f6f6f;--blue:#001dd9;--hair:rgba(18,26,78,.12);
+  --sans:Geist,ui-sans-serif,system-ui,-apple-system,sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.22,.61,.36,1);--ease-dramatic:cubic-bezier(.7,0,.2,1);
+  color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--text);font:16px/1.5 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip}
+a{color:inherit;text-decoration:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:6px}
+
+/* top nav */
+.nav{position:fixed;inset:0 0 auto;z-index:50;height:64px}
+.nav::before{content:"";position:absolute;inset:0 0 -40px;z-index:-1;pointer-events:none;
+  background:linear-gradient(to bottom,color-mix(in srgb,var(--page) 85%,transparent),color-mix(in srgb,var(--page) 60%,transparent) 40%,transparent);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);mask-image:linear-gradient(#000,#000 30%,transparent)}
+.nav-row{max-width:1280px;height:100%;margin:0 auto;padding:0 32px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.nav-side{display:flex;gap:32px}.nav-side:last-child{justify-content:flex-end}
+.nav a.item{color:var(--blue);display:inline-flex;gap:8px;white-space:nowrap}
+.nav a.item .b{display:inline-block;width:24px;text-align:center;white-space:pre}
+.nav a.item:hover .b{letter-spacing:.06em}
+.logo{display:inline-flex;width:24px;height:24px}
+.logo img{width:100%;height:100%}
+.logo:hover img{animation:spin .75s var(--ease-dramatic) 1}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* grid */
+.play{padding:120px 5vw 96px;display:flex;justify-content:center}
+.inner{width:min(1200px,100%)}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:120px;grid-auto-flow:dense;gap:18px;margin:0;padding:0;list-style:none}
+.card{position:relative;display:block;overflow:hidden;isolation:isolate;border-radius:24px;background:var(--surface);
+  box-shadow:0 4px 32px rgba(18,26,78,.04);transition:transform .2s var(--ease),box-shadow .2s var(--ease)}
+.card:hover{transform:translateY(-4px) scale(.99);box-shadow:0 10px 40px rgba(18,26,78,.10)}
+.card img{width:100%;height:100%;display:block;object-fit:cover;object-position:var(--pos,center)}
+.s{grid-area:span 3/span 4}.w{grid-area:span 3/span 6}.l{grid-area:span 3/span 8}.f{grid-area:span 3/span 12}
+.badge{position:absolute;left:14px;bottom:14px;z-index:5;display:inline-flex;align-items:center;gap:10px;max-width:calc(100% - 28px);
+  padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.72);backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+  box-shadow:0 0 0 .5px rgba(18,26,78,.08),0 4px 16px rgba(18,26,78,.08);opacity:0;transform:translateY(6px);
+  transition:opacity .2s var(--ease),transform .2s var(--ease);pointer-events:none}
+.card:hover .badge,.card:focus-visible .badge{opacity:1;transform:none}
+.badge b{font:500 13px/1.2 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge time{flex:none;padding-left:10px;border-left:1px solid var(--hair);font:400 11px/1.2 var(--mono);color:var(--subdued);white-space:nowrap}
+@media(hover:none){.badge{opacity:1;transform:none}}
+
+/* footer */
+.thanks{max-width:1200px;margin:0 auto;padding:96px 5vw 0;box-sizing:content-box}
+.thanks p{margin:0;font:italic 400 22px/1.1 "Cormorant Garamond",Georgia,serif;color:var(--blue)}
+.social{display:flex;gap:4px;margin:16px 0 0 2px}
+.social a{display:grid;place-items:center;width:34px;height:34px;color:var(--blue);border-radius:8px;opacity:.85}
+.social a:hover{opacity:1;background:rgba(0,29,217,.06)}
+.social svg{width:16px;height:16px}
+.foot{max-width:1200px;margin:96px auto 0;padding:18px 0 40px;border-top:1px solid var(--hair);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  color:var(--blue);font:400 12px/18px var(--sans);letter-spacing:-.2px;width:calc(100% - 10vw)}
+.clock{font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* phone: floating pill nav at the bottom, one card per row */
+.pill{display:none}
+@media(max-width:1000px){.s,.w{grid-area:span 3/span 6}.l,.f{grid-area:span 3/span 12}}
+@media(max-width:700px){
+  .nav{display:none}
+  .play{padding:16px 16px 120px}
+  .grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:16px}
+  .s,.w,.l,.f{grid-area:auto}
+  .card{aspect-ratio:4/3}
+  .thanks{padding:24px 16px 0}
+  .foot{width:auto;margin:64px 16px 0;padding-bottom:120px}
+  .pill{display:flex;position:fixed;z-index:50;left:50%;bottom:16px;transform:translateX(-50%);align-items:center;gap:22px;padding:14px 26px;border-radius:999px;
+    background:rgba(250,251,253,.6);backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+    box-shadow:0 0 0 .5px rgba(18,26,78,.1),0 8px 30px rgba(18,26,78,.12);white-space:nowrap}
+  .pill a{color:rgba(0,29,217,.55);font-size:15px}.pill a[aria-current]{color:var(--blue)}
+}
+@media(prefers-reduced-motion:reduce){.card,.badge{transition:none}.card:hover{transform:none}.logo:hover img{animation:none}}
 </style>
 </head>
 <body>
-<main>
-  <h1>Playground</h1>
-  <a class="card" href="/m20x-ear/"><b>M20x ear · wing fitting</b><p>A parametric 3D ATH-M20x earcup in millimetres for designing a wing on the outer face: orbit, measure, section-cut, import the real model and export STL.</p></a>
-  <a class="card" href="/imprint/"><b>Imprint</b><p>Design a Christmas card on real-looking paper: letterpress, hot foil, blind deboss and your own handwriting, under a lamp you can tilt.</p></a>
-  <a class="card" href="/texture-lab/"><b>Texture Lab</b><p>A pocket camera for surfaces: capture a texture, see it as an image, folder or envelope, recolour it and download a texture pack.</p></a>
-  <a class="card" href="/texture-lab/classic"><b>Texture Lab classic</b><p>The earlier desktop studio, with crop controls, a glazed sphere and colourways.</p></a>
-  <a class="card" href="/room-visuals/"><b>Room Visuals</b><p>Visuals that listen to the music in the room and follow its tempo, key, genre, rhythm and melodic phrasing.</p></a>
-  <a class="card" href="/crossbook/"><b>Crossbook</b><p>Tax controls for global spend: VAT recovery, taxable benefits in payroll and where employees work. Prototype with sample data.</p></a>
-  <a class="card" href="/art-gallery/"><b>Selected Works</b><p>A walk-through 3D gallery of my drawings and paintings: stroll the room, or take the guided tour piece by piece.</p></a>
-  <a class="card" href="/dither-audio/"><b>Dither Phrase</b><p>Music as a live dot-matrix dither: phrases bloom into starbursts, vines and rings, coloured by key and mode.</p></a>
-  <a class="card" href="/dither-audio/patterns"><b>Dither Phrase · Patterns</b><p>Playground of audio→visual interaction patterns: what the tool uses today and ideas, each live on its own dot grid.</p></a>
-  <a class="card" href="/digital-jewelry/"><b>Digital jewelry</b><p>A music visualizer on a square ESP32 screen, mocked up in 3D as a wire-wrapped pendant and a norigae bag charm.</p></a>
-  <a class="card" href="/colour-catcher/"><b>Colour catcher</b><p>Point your camera at anything, catch its colours, and a round charm screen wears them as a dithered pattern.</p></a>
-  <a class="card" href="/oled-link/"><b>OLED Link</b><p>Your phone listens and runs the visualizer; an ESP32 shows it on a 128×64 OLED over Bluetooth.</p></a>
-  <a class="card" href="/usb-enclosure/"><b>USB Enclosure Lab</b><p>A snap-lid, slightly translucent case with little wings for a Kingston DT101 G2. Every case dimension is adjustable; export print-ready base and lid STLs.</p></a>
-  <a class="card" href="/texture-gallery/"><b>Skins gallery</b><p>Folders and envelopes that open, skinned with gradients, generative paintings and photo textures.</p></a>
-  <a class="card" href="/hand-draw/"><b>Pressed in the air</b><p>Draw with your fingertip in front of the camera and watch each stroke press into brushed metal, pearl or cardstock. Your other hand holds the lamp.</p></a>
-  <a class="card" href="/card-gallery/"><b>Pressed cards</b><p>An open canvas of watercolour cardstock cards with blind-debossed names and dates: pan, zoom, move them around.</p></a>
+<nav class="nav" aria-label="Site">
+  <div class="nav-row">
+    <div class="nav-side">
+      <a class="item" href="https://www.lydiashan.com/"><span class="b">[ ]</span>Work</a>
+      <a class="item" href="/" aria-current="page"><span class="b">[•]</span>Play</a>
+    </div>
+    <a class="logo" href="https://www.lydiashan.com/" aria-label="Lydia Shan home"><img src="/assets/logo.svg" alt=""></a>
+    <div class="nav-side">
+      <a class="item" href="https://www.lydiashan.com/about"><span class="b">[ ]</span>About</a>
+      <a class="item" href="https://www.lydiashan.com/resume"><span class="b">[ ]</span>CV</a>
+    </div>
+  </div>
+</nav>
+
+<main class="play">
+  <div class="inner">
+    <h1 class="sr">Playground</h1>
+    <ul class="grid" id="grid">
+      <!-- rendered from the list below; this fallback keeps every page reachable without script -->
+      <noscript><li><a href="/photo-meadow/">Photo Meadow</a></li></noscript>
+    </ul>
+  </div>
 </main>
+
+<section class="thanks" aria-label="Contact">
+  <p>Thanks for stopping by</p>
+  <div class="social">
+    <a href="mailto:lydiashan.c@gmail.com" aria-label="Email"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1.5" y="3" width="13" height="10" rx="1.5"/><path d="m2 4 6 5 6-5"/></svg></a>
+    <a href="https://www.linkedin.com/in/lydiashan/" aria-label="LinkedIn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M5 7v4.5M5 4.6v.1M7.8 11.5V7m0 2c0-1.2.8-2 1.9-2s1.6.8 1.6 2v2.5"/></svg></a>
+    <a href="https://x.com/lydia_shann" aria-label="X"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="m2.5 2.5 11 11M13.5 2.5l-11 11"/></svg></a>
+    <a href="https://github.com/LydiaShanCode" aria-label="GitHub"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M6 14v-2.2c0-.8.2-1.3.6-1.6-2.2-.3-3.8-1.2-3.8-3.6 0-.8.3-1.5.8-2-.1-.4-.3-1.2.1-2.1 0 0 .7-.2 2.1.8a7 7 0 0 1 4.4 0c1.4-1 2.1-.8 2.1-.8.4.9.2 1.7.1 2.1.5.5.8 1.2.8 2 0 2.4-1.6 3.3-3.8 3.6.4.3.6.9.6 1.6V14M6 12.6c-2 .6-2.6-.8-3.4-1.1"/></svg></a>
+    <a href="https://www.are.na/lydia-shan/website-designs-that-make-me-go-wow" aria-label="Are.na"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M4.5 4v8M1.3 6l6.4 4M1.3 10l6.4-4M11.5 4v8M8.3 6l6.4 4M8.3 10l6.4-4"/></svg></a>
+  </div>
+</section>
+
+<footer class="foot">
+  <span>© 2026 — coded by me and Claude Code</span>
+  <span class="clock"><span id="clock">&nbsp;</span> in New York City</span>
+</footer>
+
+<nav class="pill" aria-label="Site">
+  <a href="https://www.lydiashan.com/">Work</a>
+  <a href="/" aria-current="page">Play</a>
+  <a class="logo" href="https://www.lydiashan.com/" aria-label="Lydia Shan home"><img src="/assets/logo.svg" alt=""></a>
+  <a href="https://www.lydiashan.com/about">About</a>
+  <a href="https://www.lydiashan.com/resume">CV</a>
+</nav>
+
+<script>
+{
+// newest first; img is the file in /assets/thumbs; pos nudges the crop when a card is narrower than the shot
+const items=[
+  {t:"Pressed in the Air",u:"/hand-draw/",img:"hand-draw",d:"2026-12-20",x:"Draw with a fingertip in front of the camera and each stroke presses into brushed metal, pearl or cardstock. The other hand holds the lamp."},
+  {t:"Photo Meadow",u:"/photo-meadow/",img:"photo-meadow",d:"2026-12-16",x:"The sky stays and the ground grows into grass in the photo's own colours. It bends under a finger."},
+  {t:"Living Strands",u:"/living-strands/",img:"living-strands",d:"2026-12-16",x:"A photo or video rebuilt from thousands of wind-blown strands. Up close, every strand is a character."},
+  {t:"Holo Disc",u:"/holo-disc/",img:"holo-disc",d:"2026-12-16",x:"A selfie pressed into a disc that throws rainbows as it turns in the light."},
+  {t:"Jelly Paint",u:"/jelly-paint/",img:"jelly-paint",d:"2026-12-16",x:"Any photo laid down in brush strokes on paper. Pull it and it springs back."},
+  {t:"Keepsake Note",u:"/keepsake-note/",img:"keepsake-note",d:"2026-12-16",x:"A photo engraved in fine lines on a pastel note, with wave patterns that shift as it tilts."},
+  {t:"Soft Dabs",u:"/soft-dabs/",img:"soft-dabs",d:"2026-12-16",x:"A photo in dabs of paint, with a bar of window light to drag across and a breeze to turn up."},
+  {t:"Imprint",u:"/imprint/",img:"imprint",d:"2026-12-14",pos:"30% center",x:"A Christmas card on real-looking paper: letterpress, hot foil, blind deboss and your own handwriting."},
+  {t:"Colour Catcher",u:"/colour-catcher/",img:"colour-catcher",d:"2026-12-12",x:"Point the camera at anything, catch its colours, and a round charm screen wears them as a dithered pattern."},
+  {t:"USB Enclosure Lab",u:"/usb-enclosure/",img:"usb-enclosure",d:"2026-12-12",pos:"65% center",x:"A snap-lid case with little wings for a Kingston DT101 G2. Exports print-ready STLs."},
+  {t:"Digital Jewelry",u:"/digital-jewelry/",img:"digital-jewelry",d:"2026-12-11",x:"A music visualizer on a small screen, mocked up in 3D as a wire-wrapped pendant and a norigae bag charm."},
+  {t:"OLED Link",u:"/oled-link/",img:"oled-link",d:"2026-12-11",x:"The phone listens and runs the visualizer. An ESP32 shows it on a 128×64 OLED over Bluetooth."},
+  {t:"Dotwork",u:"/fonts/dotwork/alphabet",img:"dotwork",d:"2026-12-10",pos:"left top",x:"A stippled alphabet, in sans and serif."},
+  {t:"Selected Works",u:"/art-gallery/",img:"art-gallery",d:"2026-12-05",x:"A walk-through 3D gallery of my drawings and paintings."},
+  {t:"Dither Phrase",u:"/dither-audio/",img:"dither-audio",d:"2026-12-04",x:"Music as a live dot-matrix dither. Phrases bloom into starbursts, vines and rings."},
+  {t:"Dither Phrase · Patterns",u:"/dither-audio/patterns",img:"dither-patterns",d:"2026-12-04",x:"The audio-to-visual interaction patterns, each live on its own dot grid."},
+  {t:"Crossbook",u:"/crossbook/",img:"crossbook",d:"2026-12-04",pos:"left top",x:"Tax controls for global spend. A prototype with sample data."},
+  {t:"Pressed Cards",u:"/card-gallery/",img:"card-gallery",d:"2026-12-03",x:"An open canvas of watercolour cardstock cards with blind-debossed names and dates."},
+  {t:"The Open Land",u:"/landscapes/",img:"landscapes",d:"2026-12-03",pos:"left top",x:"Four centuries of landscape painting from the National Gallery of Art."},
+  {t:"M20x Ear",u:"/m20x-ear/",img:"m20x-ear",d:"2026-12-02",pos:"75% center",x:"A parametric ATH-M20x earcup for fitting a wing on the outer face."},
+  {t:"Room Visuals",u:"/room-visuals/",img:"room-visuals",d:"2026-11-26",x:"Visuals that listen to the music in the room and follow its tempo, key, genre and rhythm."},
+  {t:"Texture Lab",u:"/texture-lab/",img:"texture-lab",d:"2026-11-25",x:"A pocket camera for surfaces. Capture a texture, recolour it and download a texture pack."},
+  {t:"Texture Lab · Classic",u:"/texture-lab/classic",img:"texture-lab-classic",d:"2026-11-25",pos:"left top",x:"The earlier desktop studio, with crop controls, a glazed sphere and colourways."},
+  {t:"Skins Gallery",u:"/texture-gallery/",img:"texture-gallery",d:"2026-11-25",x:"Folders and envelopes that open, skinned with gradients, generative paintings and photo textures."}
+];
+// row rhythm from the Play page: halves, third + two-thirds, two-thirds + third, halves, three thirds
+const rows=[['w','w'],['s','l'],['l','s'],['w','w'],['s','s','s']],sizes=[];
+for(let i=0,r=0;i<items.length;r++){let row=rows[r%rows.length];const left=items.length-i;
+  if(left<row.length)row=left===1?['f']:left===2?['w','w']:['s','s','s'].slice(0,left);
+  sizes.push(...row);i+=row.length}
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const mon=new Intl.DateTimeFormat('en-US',{month:'short',year:'numeric'});
+const label=d=>{const[y,m]=d.split('-').map(Number);return mon.format(new Date(y,m-1,1))};
+document.getElementById('grid').innerHTML=items.map((c,i)=>`<li style="display:contents"><a class="card ${sizes[i]}" href="${esc(c.u)}" title="${esc(c.x)}"${c.pos?` style="--pos:${esc(c.pos)}"`:''}>
+  <img src="/assets/thumbs/${esc(c.img)}.webp" alt="" loading="${i<6?'eager':'lazy'}" decoding="async" width="1200" height="800">
+  <span class="badge"><b>${esc(c.t)}</b><time datetime="${esc(c.d)}">${label(c.d)}</time></span></a></li>`).join('');
+
+const clock=document.getElementById('clock');
+const tf=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'America/New_York'});
+const tick=()=>{clock.textContent=tf.format(new Date())};tick();setInterval(tick,1000);
+}
+</script>
 </body>
 </html>
