@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Metal pen</title>
+<style>
+:root{color-scheme:light}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#e9e9e9;
+  font:14px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+video{display:none}
+/* Only shown when the camera can't start. */
+#ask{position:fixed;inset:0;display:grid;place-items:center;text-align:center;color:#555}
+#ask button{font:inherit;margin-top:10px;border:0;border-radius:999px;padding:9px 16px;background:#1c1c1c;color:#fff;cursor:pointer}
+#ask button:focus-visible{outline:2px solid #3a3a3a;outline-offset:2px}
+</style>
+</head>
+<body>
+<video id="video" playsinline muted></video>
+<canvas id="gl" aria-label="Pinch your thumb and index finger to write in liquid metal."></canvas>
+<div id="ask" hidden><div><div id="askText">The metal pen needs your camera.</div><button id="go">Allow camera</button></div></div>
+<script type="module" src="./metal-app.js"></script>
+</body>
+</html>
