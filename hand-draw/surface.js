@@ -106,6 +106,10 @@ void main() {
   vec3 n = normalize(vec3(-dx, -dy, 1.));
   vec3 L = normalize(uLight);
   vec3 V = vec3(0., 0., 1.);
+  // For highlights, treat the lamp as a point hovering over the sheet rather
+  // than a distant sun: each pixel sees it from a slightly different angle, so
+  // the glint is a spot that follows the lamp instead of washing the whole sheet.
+  vec3 Lp = normalize(vec3(uLight.xy - (vUv - .5) * 2., uLight.z * 1.2));
 
   // Cast shadow: march from this pixel towards the lamp. If the relief rises
   // above the ray, part of the light is blocked. Kept faint and grainy.
@@ -133,10 +137,10 @@ void main() {
     // soft gradient, and moving the lamp sweeps the whole studio across it.
     vec2 s = r.xy * 1.9 + (vUv - .5) * vec2(.7, .5) - L.xy * .6;
     float env = studio(s);
-    vec3 H = normalize(L + V);
+    vec3 H = normalize(Lp + V);
     float hn = max(.2, dot(H, n));
     float spec = exp(-(pow(H.x / .07, 2.) + pow(H.y / .32, 2.)) / (hn * hn));
-    col = uTint * (env * 1.18 + tooth) + spec * .38 * (.55 + .45 * uTint);
+    col = uTint * (env * 1.18 + tooth) + spec * .3 * (.55 + .45 * uTint);
     col *= 1. - .08 * block * grain;
   } else if (uMaterial == 1) {
     // Pearl. Nacre is stacked layers thinner than a wavelength of light, so
@@ -144,7 +148,7 @@ void main() {
     // thickness (fixed noise) and the angle you see it at (the normal and lamp).
     float body = noise(p * .004 + 9.), drift = noise(p * .006 + body);
     float silk = noise(vec2(p.x * .02 + p.y * .009, p.y * .03)) + .5 * noise(p * .09);
-    vec3 H = normalize(L + V);
+    vec3 H = normalize(Lp + V);
     float nh = max(0., dot(n, H));
     vec3 r = reflect(-V, n);
     vec2 q = r.xy - L.xy * .6;

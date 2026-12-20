@@ -199,25 +199,30 @@ const handPen = { down: false, lastSeen: 0, at: null };
 let tracker = null, stream = null, lastVideoTime = -1, lightHandSeen = false;
 let pinchClose = 0.32;
 
-// The camera's middle 70% maps onto the card, so you can reach the edges
-// without your hand leaving the frame.
-const MARGIN = 0.15;
+// The video fills the screen with object-fit: cover (scaled up until it covers
+// the window, overflow cropped) and mirrored. Map landmarks through that same
+// transform, so the pen sits exactly on your fingertip in the background.
 function toScreen(p) {
-  const x = (1 - p.x - MARGIN) / (1 - 2 * MARGIN); // mirrored, like a mirror
-  const y = (p.y - MARGIN) / (1 - 2 * MARGIN);
-  return [box.left + x * box.width, box.top + y * box.height];
+  const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+  const scale = Math.max(innerWidth / vw, innerHeight / vh);
+  const dw = vw * scale, dh = vh * scale;
+  return [(innerWidth - dw) / 2 + (1 - p.x) * dw, (innerHeight - dh) / 2 + p.y * dh];
 }
 
 async function startCamera() {
   $("cam").hidden = false;
+  $("bg").hidden = false;
+  document.body.classList.add("camera");
   camStatus.textContent = "Starting the camera…";
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     });
   } catch (e) {
     camStatus.textContent = "The camera is off or blocked. You can still draw with the mouse.";
+    $("bg").hidden = true;
+    document.body.classList.remove("camera");
     $("camera").textContent = "Use camera";
     return;
   }
@@ -238,13 +243,15 @@ async function startCamera() {
   }
   camStatus.textContent = "Show your hand to the camera.";
   $("hintText").textContent =
-    "Pinch thumb and index finger to draw, open them to lift the pen. Raise your other hand to move the lamp.";
+    "The pen follows your fingertip on screen. Pinch thumb and index finger to draw, open them to lift the pen. Your other hand moves the lamp.";
 }
 function stopCamera() {
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
   video.srcObject = null;
   $("cam").hidden = true;
+  $("bg").hidden = true;
+  document.body.classList.remove("camera");
   $("camera").textContent = "Use camera";
   $("camera").classList.add("primary");
   liftHandPen();
@@ -334,8 +341,8 @@ function drawSkeleton(hands, pen) {
   for (const hand of hands) {
     const lm = hand.landmarks;
     const isPen = hand === pen;
-    sctx.strokeStyle = isPen ? "rgba(28,28,28,.85)" : "rgba(196,140,40,.9)";
-    sctx.lineWidth = 2;
+    sctx.strokeStyle = isPen ? "rgba(255,255,255,.8)" : "rgba(255,200,90,.9)";
+    sctx.lineWidth = Math.max(2, w / 320);
     sctx.beginPath();
     for (const [a, b] of BONES) {
       sctx.moveTo(lm[a].x * w, lm[a].y * h);
@@ -343,10 +350,9 @@ function drawSkeleton(hands, pen) {
     }
     sctx.stroke();
     if (isPen) {
-      sctx.fillStyle = handPen.down ? "#1c1c1c" : "#fff";
-      sctx.strokeStyle = "#1c1c1c";
+      sctx.fillStyle = handPen.down ? "#fff" : "rgba(255,255,255,.2)";
       sctx.beginPath();
-      sctx.arc(hand.pen.x * w, hand.pen.y * h, 6, 0, Math.PI * 2);
+      sctx.arc(hand.pen.x * w, hand.pen.y * h, Math.max(6, w / 100), 0, Math.PI * 2);
       sctx.fill();
       sctx.stroke();
     }
