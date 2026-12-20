@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hand Producer · make music with your hands</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#050505;color:#eee;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,5,5,.86);z-index:3;overflow:auto}
+.box{max-width:760px;padding:26px;border:1px solid rgba(255,255,255,.3);margin:20px}
+h1{font-size:20px;font-weight:500;margin:0 0 6px;letter-spacing:.06em}
+.box>p{margin:0 0 16px;color:#aaa}
+table{border-collapse:collapse;width:100%;margin:0 0 18px}
+th{text-align:left;font-weight:500;color:#fff;padding:8px 0 4px;border-bottom:1px solid rgba(255,255,255,.2);letter-spacing:.08em;text-transform:uppercase;font-size:11px}
+td{padding:4px 10px 4px 0;vertical-align:top;color:#ccc;border-bottom:1px solid rgba(255,255,255,.06)}
+td:first-child{white-space:nowrap;color:#fff;width:34%}
+button{font:inherit;color:#fff;background:transparent;border:1px solid #fff;padding:6px 14px;cursor:pointer;margin-right:8px}
+button:hover{background:#fff;color:#000}
+#status{margin-top:12px;color:#9cf;min-height:1.4em}
+#help{position:fixed;right:12px;bottom:12px;z-index:2;font-size:12px;opacity:.6;cursor:pointer;border:1px solid rgba(255,255,255,.4);padding:2px 8px;display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="help">? gestures</div>
+<div id="start"><div class="box">
+  <h1>HAND PRODUCER</h1>
+  <p>Your hands are the controller. Left hand runs the beat and the mix, right hand plays the chords. Everything stays on your device.</p>
+  <table>
+    <tr><th colspan="2">Left hand · beat + mix</th></tr>
+    <tr><td>✋ open palm</td><td>drums play (start)</td></tr>
+    <tr><td>✊ fist</td><td>drums stop</td></tr>
+    <tr><td>☝ ✌ 🤟 1–4 fingers</td><td>drum layers: 1 kick · 2 + clap · 3 + hats · 4 + percussion</td></tr>
+    <tr><td>↕ hand height</td><td>master volume (higher = louder)</td></tr>
+    <tr><td>↻ tilt / rotate wrist</td><td>filter sweep: tilt to close the low-pass, upright = open</td></tr>
+    <tr><td>👌 pinch and hold</td><td>snare roll that builds (release for the drop)</td></tr>
+    <tr><th colspan="2">Right hand · chords + melody</th></tr>
+    <tr><td>↔ hand position left/right</td><td>chooses the chord (6 zones across the top bar)</td></tr>
+    <tr><td>✋ open palm</td><td>sustained pad chord</td></tr>
+    <tr><td>✊ fist</td><td>chord off</td></tr>
+    <tr><td>👌 pinch (tap thumb + index)</td><td>strum the chord once, on your timing</td></tr>
+    <tr><td>☝ point</td><td>arpeggiator runs the chord in 16ths; height = octave</td></tr>
+    <tr><td>✌ peace, hold</td><td>switch minor ⇄ major key</td></tr>
+    <tr><td>↕ hand height</td><td>brightness: higher = brighter, wider voicing</td></tr>
+    <tr><th colspan="2">Both hands</th></tr>
+    <tr><td>↔ distance between hands</td><td>space: reverb amount (wide = big room)</td></tr>
+    <tr><td>👏 bring hands together fast</td><td>crash / impact</td></tr>
+    <tr><td>✊✊ both fists, hold 1 s</td><td>stop everything</td></tr>
+  </table>
+  <button id="go">start camera</button><button id="sim">try without camera</button>
+  <div id="status"></div>
+  <p style="margin-top:14px">Keys: ←/→ tempo · H hide labels · ? this sheet</p>
+</div></div>
+<script type="module">
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
+const ema = (a, b, tau, dt) => a + (b - a) * (1 - Math.exp(-dt / Math.max(tau, 1e-4)));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const TAU = Math.PI * 2;
+
+/* ================= gesture → music map (the spec) ================= */
+const KEYS = {
+  minor: { name: 'A minor', chords: [['Am', [57, 60, 64]], ['C', [60, 64, 67]], ['Dm', [62, 65, 69]], ['Em', [64, 67, 71]], ['F', [65, 69, 72]], ['G', [67, 71, 74]]] },
+  major: { name: 'A major', chords: [['A', [57, 61, 64]], ['Bm', [59, 62, 66]], ['C#m', [61, 64, 68]], ['D', [62, 66, 69]], ['E', [64, 68, 71]], ['F#m', [66, 69, 73]]] }
+};
+const CHORD_HUE = [200, 260, 320, 30, 90, 150];
+const M = { // musical state set by gestures
+  playing: false, drumsOn: false, layers: 4, roll: false, volume: .75, cutoff: 18000, space: .15,
+  key: 'minor', degree: 0, padOn: false, arpOn: false, bright: .5, octave: 0, bpm: 112, step: 0, stopHold: 0, peaceHold: 0
+};
+
+/* ================= audio engine ================= */
+let ac, bus, filt, dry, wet, conv, comp, vol, an, padF, padG, padVox = [], noiseBuf;
+function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+function initAudio() {
+  ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+  bus = ac.createGain(); filt = ac.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 18000; filt.Q.value = 1.2;
+  dry = ac.createGain(); wet = ac.createGain(); wet.gain.value = .15; conv = ac.createConvolver(); conv.buffer = makeIR(2.8);
+  comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+  vol = ac.createGain(); vol.gain.value = .75; an = ac.createAnalyser(); an.fftSize = 256; an.smoothingTimeConstant = .7;
+  bus.connect(filt); filt.connect(dry); filt.connect(conv); conv.connect(wet); dry.connect(comp); wet.connect(comp); comp.connect(vol); vol.connect(ac.destination); vol.connect(an);
+  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  // pad: 4 voices × 2 detuned saws
+  padF = ac.createBiquadFilter(); padF.type = 'lowpass'; padF.frequency.value = 1200; padF.Q.value = .8; padG = ac.createGain(); padG.gain.value = 0; padF.connect(padG); padG.connect(bus);
+  for (let v = 0; v < 4; v++) { const pair = []; for (const det of [-8, 8]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.detune.value = det; const g = ac.createGain(); g.gain.value = .06; o.connect(g); g.connect(padF); o.start(); pair.push(o); } padVox.push(pair); }
+  setPadChord(true); setInterval(schedule, 25);
+}
+function makeIR(sec) { const n = ac.sampleRate * sec, b = ac.createBuffer(2, n, ac.sampleRate); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); } return b; }
+function chordNotes() { return KEYS[M.key].chords[M.degree][1]; }
+function setPadChord(now) {
+  if (!ac) return; const n = chordNotes(), notes = [n[0] - 12, n[0], n[1], n[2] + (M.bright > .6 ? 12 : 0)];
+  padVox.forEach((pair, i) => pair.forEach(o => o.frequency.setTargetAtTime(mtof(notes[i]), ac.currentTime, now ? .001 : .06)));
+}
+function env(g, t, a, peak, d) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
+function kick(t, v = 1) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .13); env(g, t, .003, v, .38); o.connect(g); g.connect(bus); o.start(t); o.stop(t + .45); fx.push({ k: 'kick', t }); }
+function noise(t, type, f, q, a, peak, d, dest = bus) { const s = ac.createBufferSource(); s.buffer = noiseBuf; const bf = ac.createBiquadFilter(); bf.type = type; bf.frequency.value = f; bf.Q.value = q; const g = ac.createGain(); env(g, t, a, peak, d); s.connect(bf); bf.connect(g); g.connect(dest); s.start(t); s.stop(t + a + d + .05); }
+function clap(t, v = .5) { for (let i = 0; i < 3; i++) noise(t + i * .011, 'bandpass', 1400, 1.2, .002, v * (i === 2 ? 1 : .6), i === 2 ? .18 : .02); fx.push({ k: 'clap', t }); }
+function hat(t, v = .18) { noise(t, 'highpass', 8000, .7, .002, v, .05); fx.push({ k: 'hat', t }); }
+function perc(t, f = 820, v = .16) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * .6, t + .07); env(g, t, .002, v, .09); o.connect(g); g.connect(bus); o.start(t); o.stop(t + .12); }
+function crash(t) { noise(t, 'highpass', 3500, .5, .003, .5, 1.8); kick(t, 1); fx.push({ k: 'crash', t }); }
+function pluck(t, m, v = .22, dec = .7) { const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(m); f.type = 'lowpass'; f.frequency.setValueAtTime(400 + 5000 * M.bright, t); f.frequency.exponentialRampToValueAtTime(300, t + dec); env(g, t, .003, v, dec); o.connect(f); f.connect(g); g.connect(bus); o.start(t); o.stop(t + dec + .05); fx.push({ k: 'note', t, m }); }
+function strum() { if (!ac) return; const t = ac.currentTime + .01; chordNotes().concat([chordNotes()[0] + 12]).forEach((m, i) => pluck(t + i * .035, m, .2, 1.1)); }
+let nextT = 0, rollV = 0;
+function schedule() {
+  if (!ac) return; const spb = 60 / M.bpm / 4;
+  if (nextT < ac.currentTime - .2) nextT = ac.currentTime + .05;
+  while (nextT < ac.currentTime + .12) {
+    const s = M.step % 16, t = nextT;
+    if (M.drumsOn) {
+      const L = M.layers;
+      if (L >= 1 && s % 4 === 0) kick(t);
+      if (L >= 2 && (s === 4 || s === 12)) clap(t);
+      if (L >= 3 && s % 4 === 2) hat(t, .2);
+      if (L >= 4) { if (s % 2 === 1) hat(t, .07); if (s === 3 || s === 11 || s === 14) perc(t, s === 14 ? 600 : 820); }
+    }
+    if (M.roll) { rollV = Math.min(1, rollV + .04); clap(t, .15 + .35 * rollV); } else rollV = 0;
+    if (M.arpOn) { const n = chordNotes(), seq = [n[0], n[1], n[2], n[0] + 12, n[2], n[1]]; pluck(t, seq[s % seq.length] + 12 * M.octave, .14, .22); }
+    fx.push({ k: 'step', t, s });
+    nextT += spb; M.step++;
+  }
+}
+function applyMix() {
+  if (!ac) return; const t = ac.currentTime;
+  vol.gain.setTargetAtTime(M.volume, t, .05); filt.frequency.setTargetAtTime(M.cutoff, t, .05);
+  wet.gain.setTargetAtTime(M.space, t, .1); dry.gain.setTargetAtTime(1 - M.space * .5, t, .1);
+  padG.gain.setTargetAtTime(M.padOn ? .5 : 0, t, M.padOn ? .15 : .25); padF.frequency.setTargetAtTime(300 + 4200 * M.bright * M.bright, t, .08);
+}
+// visual-side event queue: audio events fire visuals at their scheduled time
+const fx = []; const fired = [];
+function drainFx() { if (!ac) return; const now = ac.currentTime; for (let i = fx.length - 1; i >= 0; i--) if (fx[i].t <= now) { fired.push(fx[i]); fx.splice(i, 1); } }
+
+/* ================= hand tracking ================= */
+const video = document.createElement('video'); video.playsInline = true; video.muted = true;
+let landmarker = null, sim = false, lastVT = -1;
+async function startCam() {
+  const st = document.getElementById('status');
+  st.textContent = 'starting camera…';
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+  video.srcObject = stream; await video.play();
+  st.textContent = 'loading hand model…';
+  const V = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const { HandLandmarker, FilesetResolver } = await import(V + '/vision_bundle.mjs');
+  const fs = await FilesetResolver.forVisionTasks(V + '/wasm');
+  const opts = d => ({ baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .6, minTrackingConfidence: .5 });
+  try { landmarker = await HandLandmarker.createFromOptions(fs, opts('GPU')); } catch { landmarker = await HandLandmarker.createFromOptions(fs, opts('CPU')); }
+}
+document.getElementById('go').onclick = async () => {
+  initAudio();
+  try { await startCam(); hideSheet(); }
+  catch (e) { document.getElementById('status').textContent = 'camera or model unavailable (' + (e.message || e) + '). Try without camera.'; }
+};
+document.getElementById('sim').onclick = () => { initAudio(); sim = true; hideSheet(); };
+function hideSheet() { document.getElementById('start').style.display = 'none'; document.getElementById('help').style.display = 'block'; }
+document.getElementById('help').onclick = () => document.getElementById('start').style.display = 'flex';
+
+/* synthetic hand for the no-camera demo: same 21-point layout as MediaPipe */
+const FDIR = [-58, -14, 0, 13, 26], FBASE = [.4, .95, .95, .9, .82], FSEG = [[.38, .32, .26], [.42, .28, .24], [.46, .3, .25], [.43, .28, .24], [.34, .24, .21]];
+function synthHand(cx, cy, S, ext, rollDeg, pinch, left) {
+  const pts = [{ x: 0, y: 0 }], rr = rollDeg * Math.PI / 180;
+  for (let f = 0; f < 5; f++) {
+    let a = FDIR[f] * Math.PI / 180, x = Math.sin(a) * FBASE[f], y = -Math.cos(a) * FBASE[f]; pts.push({ x, y });
+    const bend = ext[f] ? 0 : (f === 0 ? .7 : 1.05);
+    for (let k = 0; k < 3; k++) { a += (f === 0 ? -1 : 1) * bend * (k === 0 ? .9 : 1) * (f === 0 ? -1 : 1); x += Math.sin(a) * FSEG[f][k]; y += -Math.cos(a) * FSEG[f][k]; pts.push({ x, y }); }
+  }
+  if (pinch) { const tip = pts[8]; pts[4] = { x: tip.x - .04, y: tip.y + .05 }; pts[3] = { x: lerp(pts[2].x, pts[4].x, .55), y: lerp(pts[2].y, pts[4].y, .55) }; }
+  return pts.map(p => { let x = p.x * (left ? -1 : 1), y = p.y; const X = x * Math.cos(rr) - y * Math.sin(rr), Y = x * Math.sin(rr) + y * Math.cos(rr); return { x: 1 - (cx + X * S), y: cy + Y * S * 1.6 }; });
+}
+function simHands(t) {
+  // beat hand (screen-left): fist → 1..4 → open, with some tilt; chord hand (screen-right) moves across zones
+  const ph = Math.floor(t / 2.2) % 7, cnt = [0, 1, 2, 3, 4, 5, 5][ph];
+  const extB = [cnt >= 5, cnt >= 1, cnt >= 2, cnt >= 3, cnt >= 4];
+  const b = synthHand(.27 + .03 * Math.sin(t), .62 + .08 * Math.sin(t * .5), .13, extB, 25 * Math.sin(t * .4), ph === 6 && t % 2.2 > 1.1, true);
+  const cph = Math.floor(t / 1.6) % 6, mode = Math.floor(t / 4.8) % 3; // open / point / pinch taps
+  const extC = mode === 0 ? [1, 1, 1, 1, 1] : mode === 1 ? [0, 1, 0, 0, 0] : [1, 1, 1, 1, 1];
+  const pin = mode === 2 && (t * 2.5) % 1 < .35;
+  const c = synthHand(.45 + cph * .09, .66 + .08 * Math.sin(t * .7), .12, extC, -8, pin, false);
+  return [b, c];
+}
+
+/* ================= gesture recognition ================= */
+function analyseHand(lm) {
+  const palm = dist(lm[0], lm[9]) || 1e-3;
+  const ext = [dist(lm[4], lm[5]) > palm * .62 && dist(lm[4], lm[17]) > dist(lm[3], lm[17]) * 1.04];
+  for (const [tip, pip] of [[8, 6], [12, 10], [16, 14], [20, 18]]) ext.push(dist(lm[0], lm[tip]) > dist(lm[0], lm[pip]) * 1.12);
+  const fingers = ext.slice(1).filter(Boolean).length, pinchD = dist(lm[4], lm[8]) / palm;
+  const c = { x: 0, y: 0 }; for (const i of [0, 5, 9, 13, 17]) { c.x += lm[i].x / 5; c.y += lm[i].y / 5; }
+  const roll = Math.atan2(lm[9].x - lm[0].x, -(lm[9].y - lm[0].y)) * 180 / Math.PI;
+  let g = 'other';
+  if (pinchD < .32 && ext[2] + ext[3] + ext[4] >= 2) g = 'pinch';
+  else if (fingers === 0) g = 'fist';
+  else if (fingers === 4) g = 'open';
+  else if (fingers === 1 && ext[1]) g = 'point';
+  else if (fingers === 2 && ext[1] && ext[2]) g = 'peace';
+  return { lm, palm, ext, fingers, pinchD, c, roll, g };
+}
+// per role: stable gesture with debounce
+const roles = { beat: mkRole(), chord: mkRole() };
+function mkRole() { return { h: null, g: 'none', cand: 'none', candT: 0, fingers: 0, fcand: 0, fT: 0, zone: 0, zcand: 0, zT: 0, prevPinch: false, seen: 0, trail: [[], [], [], [], []], vis: 0 }; }
+let handsSeen = [], lastBoth = 0, prevSep = null;
+function updateGestures(hands, dt, now) {
+  // assign by screen side (mirrored view): screen x = 1 - x
+  const A = hands.map(analyseHand).sort((a, b) => (1 - a.c.x) - (1 - b.c.x));
+  let beat = null, chord = null;
+  if (A.length === 2) { beat = A[0]; chord = A[1]; } else if (A.length === 1) { (1 - A[0].c.x) < .5 ? beat = A[0] : chord = A[0]; }
+  for (const [name, h] of [['beat', beat], ['chord', chord]]) {
+    const r = roles[name]; r.h = h; r.vis = ema(r.vis, h ? 1 : 0, .15, dt);
+    if (!h) { r.g = 'none'; r.cand = 'none'; continue; }
+    if (h.g !== r.cand) { r.cand = h.g; r.candT = 0; } else r.candT += dt;
+    const need = h.g === 'pinch' ? .03 : .12; const prev = r.g; if (r.candT >= need) r.g = r.cand;
+    r.changed = prev !== r.g;
+    if (h.fingers !== r.fcand) { r.fcand = h.fingers; r.fT = 0; } else r.fT += dt; if (r.fT > .18) r.fingers = r.fcand;
+    for (let f = 0; f < 5; f++) { const tp = h.lm[[4, 8, 12, 16, 20][f]]; r.trail[f].push({ x: tp.x, y: tp.y }); if (r.trail[f].length > 18) r.trail[f].shift(); }
+  }
+  const b = roles.beat, c = roles.chord;
+  /* ---- left hand: beat + mix ---- */
+  if (b.h) {
+    if (b.g === 'fist') M.drumsOn = false;
+    else if (b.g === 'open') { M.drumsOn = true; M.playing = true; M.layers = 4; }
+    else if (b.g !== 'pinch' && b.fingers >= 1 && b.fingers <= 4 && b.fT > .18) { M.drumsOn = true; M.playing = true; M.layers = b.fingers; }
+    M.roll = b.g === 'pinch';
+    M.volume = clamp(lerp(1.05, .1, (b.h.c.y - .15) / .7), 0, 1);
+    const tilt = Math.abs(b.h.roll); M.cutoff = 18000 * Math.pow(.015, clamp((tilt - 10) / 60, 0, 1));
+  } else { M.roll = false; M.cutoff = ema(M.cutoff, 18000, .5, dt); }
+  /* ---- right hand: chords + melody ---- */
+  if (c.h) {
+    const sx = 1 - c.h.c.x, z = clamp(Math.floor((sx - .36) / .64 * 6), 0, 5);
+    if (z !== c.zcand) { c.zcand = z; c.zT = 0; } else c.zT += dt;
+    if (c.zT > .12 && M.degree !== z) { M.degree = z; setPadChord(); burst(c.h.c, CHORD_HUE[z], 10); }
+    M.bright = clamp(lerp(1, 0, (c.h.c.y - .15) / .7), 0, 1);
+    M.octave = M.bright > .66 ? 1 : M.bright < .33 ? -1 : 0;
+    if (c.g === 'open') { M.padOn = true; M.playing = true; } else if (c.g === 'fist') M.padOn = false;
+    M.arpOn = c.g === 'point'; if (M.arpOn) M.playing = true;
+    const pin = c.h.pinchD < .3; if (pin && !c.prevPinch) { strum(); M.playing = true; burst(c.h.lm[8], CHORD_HUE[M.degree], 18); } c.prevPinch = pin;
+    if (c.g === 'peace') { M.peaceHold += dt; if (M.peaceHold > .6 && M.peaceHold - dt <= .6) { M.key = M.key === 'minor' ? 'major' : 'minor'; setPadChord(); burst(c.h.c, 50, 30); } } else M.peaceHold = 0;
+  } else { M.arpOn = false; c.prevPinch = false; }
+  /* ---- both hands ---- */
+  if (b.h && c.h) {
+    const sep = Math.abs(b.h.c.x - c.h.c.x); M.space = clamp(lerp(.02, .7, (sep - .15) / .6), 0, .7);
+    if (prevSep != null && sep < .14 && (prevSep - sep) / dt > .9 && now - lastBoth > .6) { if (ac) crash(ac.currentTime + .005); lastBoth = now; burst({ x: (b.h.c.x + c.h.c.x) / 2, y: (b.h.c.y + c.h.c.y) / 2 }, 0, 60, true); }
+    prevSep = sep;
+    if (b.g === 'fist' && c.g === 'fist') { M.stopHold += dt; if (M.stopHold > 1) { M.drumsOn = M.padOn = M.arpOn = false; M.playing = false; } } else M.stopHold = 0;
+  } else prevSep = null;
+  applyMix();
+}
+
+/* ================= visuals ================= */
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W = 0, H = 0, dpr = 1, showLabels = true;
+function resize() { dpr = Math.min(2, devicePixelRatio || 1); W = cv.width = Math.round(innerWidth * dpr); H = cv.height = Math.round(innerHeight * dpr); }
+addEventListener('resize', resize); resize();
+let view = { ox: 0, oy: 0, w: 1, h: 1 };
+function computeView() { const vw = sim ? 16 : (video.videoWidth || 16), vh = sim ? 9 : (video.videoHeight || 9), s = Math.max(W / vw, H / vh); view = { w: vw * s, h: vh * s, ox: (W - vw * s) / 2, oy: (H - vh * s) / 2 }; }
+const P = p => ({ x: view.ox + (1 - p.x) * view.w, y: view.oy + p.y * view.h }); // landmark → screen (mirrored)
+const parts = [], digits = [];
+function burst(p, hue, n, white) { const s = P(p); for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = (.3 + Math.random()) * 260 * dpr; parts.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: .5 + Math.random() * .6, t: 0, hue: white ? -1 : hue + (Math.random() - .5) * 40 }); } }
+function spark(s, hue, n, sp = 140) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = (.2 + Math.random()) * sp * dpr; parts.push({ x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30 * dpr, life: .3 + Math.random() * .4, t: 0, hue }); } }
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+const TIPS = [4, 8, 12, 16, 20];
+let kickPulse = 0, stepNow = 0, spec = new Uint8Array(128), lastNote = 0;
+function font(px, w = 400) { ctx.font = `${w} ${px * dpr}px ui-monospace, SFMono-Regular, Menlo, monospace`; }
+
+function drawSkeleton(h, col, alpha) {
+  const S = h.lm.map(P);
+  ctx.strokeStyle = col; ctx.globalAlpha = alpha * .85; ctx.lineWidth = 1.4 * dpr; ctx.setLineDash([1.5 * dpr, 4 * dpr]); ctx.lineCap = 'round';
+  ctx.beginPath(); for (const [a, b] of BONES) { ctx.moveTo(S[a].x, S[a].y); ctx.lineTo(S[b].x, S[b].y); } ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = col; for (let i = 0; i < 21; i++) { ctx.beginPath(); ctx.arc(S[i].x, S[i].y, (TIPS.includes(i) ? 2.2 : 1.6) * dpr, 0, TAU); ctx.fill(); }
+  ctx.globalAlpha = 1; return S;
+}
+function tipRings(S, h, col, pulse, r) {
+  ctx.strokeStyle = col; ctx.lineWidth = 1.2 * dpr;
+  TIPS.forEach((t, f) => { if (!h.ext[f]) return; const rr = (r + pulse * 5) * dpr, a0 = performance.now() / 900 + f; ctx.beginPath(); ctx.arc(S[t].x, S[t].y, rr, a0, a0 + 4.4); ctx.stroke(); ctx.beginPath(); ctx.arc(S[t].x, S[t].y, rr * .55, a0 * -1.3, a0 * -1.3 + 2.4); ctx.stroke(); });
+}
+function trails(r, hueFn) {
+  r.trail.forEach((tr, f) => { if (!r.h || !r.h.ext[f]) return; for (let i = 0; i < tr.length; i += 1) { const s = P(tr[i]), k = i / tr.length; ctx.fillStyle = hueFn(f, k); ctx.globalAlpha = k * .8; ctx.beginPath(); ctx.arc(s.x, s.y, (.6 + 1.6 * k) * dpr, 0, TAU); ctx.fill(); } }); ctx.globalAlpha = 1;
+}
+function drawBeatHand(r, t) {
+  const h = r.h; if (!h) return; const S = drawSkeleton(h, '#ffffff', r.vis), c = P(h.c), R = h.palm * view.h * .55;
+  trails(r, (f, k) => `hsl(30, 100%, ${60 + 30 * k}%)`);
+  tipRings(S, h, 'rgba(255,255,255,.85)', kickPulse, 9);
+  // palm dial: rotates with wrist roll; 16-step sequencer ring
+  ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(h.roll * Math.PI / 180);
+  ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.2 * dpr;
+  for (let i = 0; i < 3; i++) { const rr = R * (.35 + i * .18) * (1 + .08 * kickPulse), a = t * (i % 2 ? -.6 : .8) + i; ctx.beginPath(); ctx.arc(0, 0, rr, a, a + 1.6 + i * .7); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, rr, a + Math.PI, a + Math.PI + .9); ctx.stroke(); }
+  for (let s = 0; s < 16; s++) {
+    const a = s / 16 * TAU - Math.PI / 2, on = M.drumsOn && ((M.layers >= 1 && s % 4 === 0) || (M.layers >= 2 && (s === 4 || s === 12)) || (M.layers >= 3 && s % 4 === 2) || (M.layers >= 4 && s % 2 === 1)), cur = s === stepNow;
+    const rr = R * .98, x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+    ctx.fillStyle = cur ? '#ffb347' : on ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.25)';
+    ctx.beginPath(); ctx.arc(x, y, (cur ? 3.6 : on ? 2.4 : 1.4) * dpr * (s % 4 === 0 ? 1.3 : 1), 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+  // filter meter arc (rotation)
+  const fk = Math.log(M.cutoff / 270) / Math.log(18000 / 270);
+  ctx.strokeStyle = '#ff6b3d'; ctx.lineWidth = 3 * dpr; ctx.beginPath(); ctx.arc(c.x, c.y, R * 1.22, -Math.PI * .75, -Math.PI * .75 + Math.PI * 1.5 * fk); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,107,61,.3)'; ctx.lineWidth = 1 * dpr; ctx.beginPath(); ctx.arc(c.x, c.y, R * 1.22, -Math.PI * .75, Math.PI * .75); ctx.stroke();
+  if (showLabels) {
+    font(12); ctx.fillStyle = '#ff6b3d'; const lx = c.x - R * 1.9, ly = c.y + R * 1.25;
+    ctx.fillText(`rotation ${Math.round(((h.roll % 360) + 360) % 360)}°`, lx, ly); ctx.fillText(`filter ${M.cutoff > 1000 ? (M.cutoff / 1000).toFixed(1) + 'k' : Math.round(M.cutoff)}`, lx, ly + 15 * dpr);
+    ctx.fillStyle = '#fff'; ctx.fillText(`vol ${M.volume.toFixed(2)}`, lx, ly + 30 * dpr);
+    ctx.fillText(M.roll ? 'ROLL ▲' : M.drumsOn ? `beat · ${M.layers} layer${M.layers > 1 ? 's' : ''}` : 'beat · stopped', lx, ly + 45 * dpr);
+    // finger count digits floating at tips
+    font(14, 600); TIPS.forEach((tp, f) => { if (f && h.ext[f]) { ctx.fillStyle = 'rgba(255,200,120,.95)'; ctx.fillText(String(r.fingers), S[tp].x + 8 * dpr, S[tp].y - 8 * dpr); } });
+  }
+}
+function drawChordHand(r, t) {
+  const h = r.h; if (!h) return; const hue = CHORD_HUE[M.degree], col = `hsl(${hue},90%,72%)`;
+  const S = drawSkeleton(h, col, r.vis), c = P(h.c), R = h.palm * view.h * .5;
+  trails(r, (f, k) => `hsl(${hue + f * 25},95%,${55 + 35 * k}%)`);
+  tipRings(S, h, col, 0, 8);
+  // spectrum aura around the palm
+  const n = 48, base = R * .55;
+  for (let i = 0; i < n; i++) {
+    const v = spec[2 + i] / 255, a = i / n * TAU + t * .3, len = R * (.15 + 1.3 * v * (M.playing ? 1 : .2));
+    ctx.strokeStyle = `hsl(${hue + i * 7},95%,${55 + 25 * v}%)`; ctx.lineWidth = (2 + 3 * v) * dpr; ctx.globalAlpha = .45 + .55 * v;
+    ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a) * base, c.y + Math.sin(a) * base); ctx.lineTo(c.x + Math.cos(a) * (base + len), c.y + Math.sin(a) * (base + len)); ctx.stroke();
+  }
+  ctx.globalAlpha = 1; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1 * dpr;
+  ctx.beginPath(); ctx.arc(c.x, c.y, base * .8, 0, TAU); ctx.stroke();
+  // chord tone dots on the inner ring (pitch class position)
+  for (const m of chordNotes()) { const a = (m % 12) / 12 * TAU - Math.PI / 2; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(c.x + Math.cos(a) * base * .8, c.y + Math.sin(a) * base * .8, 3 * dpr, 0, TAU); ctx.fill(); }
+  // pinch gauge between thumb and index
+  ctx.strokeStyle = h.pinchD < .3 ? '#fff' : `hsla(${hue},90%,75%,.6)`; ctx.setLineDash([2 * dpr, 3 * dpr]); ctx.beginPath(); ctx.moveTo(S[4].x, S[4].y); ctx.lineTo(S[8].x, S[8].y); ctx.stroke(); ctx.setLineDash([]);
+  if (showLabels) {
+    font(26, 600); ctx.fillStyle = col; const name = KEYS[M.key].chords[M.degree][0];
+    ctx.fillText(name, c.x + R * 1.5, c.y - R * .2);
+    font(12); ctx.fillStyle = '#fff';
+    const mode = r.g === 'point' ? `arp · oct ${M.octave > 0 ? '+1' : M.octave < 0 ? '-1' : '0'}` : r.g === 'open' ? 'pad · hold' : r.g === 'pinch' ? 'strum' : r.g === 'fist' ? 'chord off' : r.g === 'peace' ? `key ⇄ ${Math.min(100, Math.round(M.peaceHold / .6 * 100))}%` : r.g;
+    ctx.fillText(mode, c.x + R * 1.5, c.y - R * .2 + 18 * dpr); ctx.fillText(`bright ${M.bright.toFixed(2)}`, c.x + R * 1.5, c.y - R * .2 + 33 * dpr);
+  }
+}
+function drawDigits(dt) {
+  font(13, 600);
+  for (const d of digits) { d.t += dt; d.x += d.vx * dt; d.y += d.vy * dt; const k = d.t / d.life; ctx.globalAlpha = Math.max(0, 1 - k); ctx.fillStyle = d.col; ctx.fillText(d.s, d.x, d.y); }
+  ctx.globalAlpha = 1; for (let i = digits.length - 1; i >= 0; i--) if (digits[i].t > digits[i].life) digits.splice(i, 1);
+}
+function drawParticles(dt) {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .96; p.vy = p.vy * .96 + 60 * dpr * dt; const k = 1 - p.t / p.life; ctx.fillStyle = p.hue < 0 ? `rgba(255,255,255,${k})` : `hsla(${p.hue},100%,65%,${k})`; ctx.beginPath(); ctx.arc(p.x, p.y, (1 + 2 * k) * dpr, 0, TAU); ctx.fill(); }
+  ctx.globalCompositeOperation = 'source-over'; for (let i = parts.length - 1; i >= 0; i--) if (parts[i].t > parts[i].life) parts.splice(i, 1);
+  if (parts.length > 900) parts.splice(0, parts.length - 900);
+}
+function drawTopBar() {
+  const chords = KEYS[M.key].chords, x0 = W * .36, w = W * .64 / 6, y = 14 * dpr, hgt = 30 * dpr;
+  for (let i = 0; i < 6; i++) {
+    const on = i === M.degree; ctx.strokeStyle = on ? `hsl(${CHORD_HUE[i]},90%,70%)` : 'rgba(255,255,255,.25)'; ctx.lineWidth = (on ? 2 : 1) * dpr;
+    ctx.strokeRect(x0 + i * w + 3 * dpr, y, w - 6 * dpr, hgt); if (on && M.padOn) { ctx.fillStyle = `hsla(${CHORD_HUE[i]},90%,60%,.25)`; ctx.fillRect(x0 + i * w + 3 * dpr, y, w - 6 * dpr, hgt); }
+    font(13, on ? 600 : 400); ctx.fillStyle = on ? '#fff' : 'rgba(255,255,255,.55)'; ctx.textAlign = 'center'; ctx.fillText(chords[i][0], x0 + i * w + w / 2, y + 20 * dpr); ctx.textAlign = 'left';
+  }
+  font(12); ctx.fillStyle = 'rgba(255,255,255,.8)';
+  ctx.fillText(`${M.playing ? '▶' : '■'} ${M.bpm} bpm · ${KEYS[M.key].name}`, 14 * dpr, y + 12 * dpr);
+  ctx.fillText(`space ${M.space.toFixed(2)} · ${sim ? 'demo hands' : landmarker ? (roles.beat.h || roles.chord.h ? 'tracking' : 'show your hands') : 'loading…'}`, 14 * dpr, y + 28 * dpr);
+  if (M.stopHold > 0) { ctx.fillStyle = '#ff6b6b'; ctx.fillText(`stopping ${Math.round(M.stopHold * 100)}%`, 14 * dpr, y + 44 * dpr); }
+}
+function drawLink() {
+  const b = roles.beat.h, c = roles.chord.h; if (!b || !c) return; const p = P(b.c), q = P(c.c);
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.setLineDash([2 * dpr, 6 * dpr]); ctx.lineWidth = 1 * dpr; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
+  if (showLabels) { font(11); ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.textAlign = 'center'; ctx.fillText(`space ${M.space.toFixed(2)}`, (p.x + q.x) / 2, (p.y + q.y) / 2 - 6 * dpr); ctx.textAlign = 'left'; }
+}
+function handleFired() {
+  for (const e of fired) {
+    if (e.k === 'kick') { kickPulse = 1; const h = roles.beat.h; if (h) { const S = h.lm.map(P); TIPS.forEach((tp, f) => h.ext[f] && spark(S[tp], 30, 4, 120)); } }
+    else if (e.k === 'step') stepNow = e.s;
+    else if (e.k === 'note') { const h = roles.chord.h; if (h) { const s = P(h.lm[8]), deg = (e.m % 12); spark(s, CHORD_HUE[M.degree] + deg * 6, 6, 90); digits.push({ s: String(deg + 1), x: s.x, y: s.y, vx: (Math.random() - .5) * 60 * dpr, vy: -60 * dpr, t: 0, life: 1, col: `hsl(${CHORD_HUE[M.degree] + deg * 10},95%,75%)` }); } }
+    else if (e.k === 'clap' && M.roll) { const h = roles.beat.h; if (h) spark(P(h.lm[8]), 10, 3, 200); }
+    else if (e.k === 'crash') kickPulse = 1.6;
+  }
+  fired.length = 0;
+}
+
+/* ================= loop ================= */
+let last = performance.now();
+function loop(now) {
+  const dt = clamp((now - last) / 1000, .001, .1); last = now; const t = now / 1000;
+  computeView();
+  let hands = [];
+  if (sim) hands = simHands(t);
+  else if (landmarker && video.readyState >= 2 && video.currentTime !== lastVT) { lastVT = video.currentTime; const res = landmarker.detectForVideo(video, now); hands = res.landmarks || []; handsSeen = hands; }
+  else hands = handsSeen;
+  updateGestures(hands, dt, t);
+  drainFx(); handleFired(); kickPulse *= Math.exp(-dt / .12);
+  if (an) an.getByteFrequencyData(spec);
+  // camera background, darkened so the light pops
+  ctx.fillStyle = '#050505'; ctx.fillRect(0, 0, W, H);
+  if (!sim && video.readyState >= 2) { ctx.save(); ctx.filter = 'grayscale(.35) brightness(.5) contrast(1.05)'; ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, W - view.ox - view.w, view.oy, view.w, view.h); ctx.restore(); }
+  else if (sim) { const g = ctx.createRadialGradient(W / 2, H * .55, 0, W / 2, H * .55, Math.max(W, H) * .7); g.addColorStop(0, '#1b1b1d'); g.addColorStop(1, '#050505'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+  if (kickPulse > .05) { ctx.fillStyle = `rgba(255,170,90,${kickPulse * .05})`; ctx.fillRect(0, 0, W, H); }
+  drawLink(); drawBeatHand(roles.beat, t); drawChordHand(roles.chord, t); drawParticles(dt); drawDigits(dt); drawTopBar();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') M.bpm = Math.min(170, M.bpm + 2); else if (e.key === 'ArrowLeft') M.bpm = Math.max(70, M.bpm - 2);
+  else if (e.key.toLowerCase() === 'h') showLabels = !showLabels; else if (e.key === '?') document.getElementById('start').style.display = 'flex';
+});
+window.__hp = { M, roles, get sim() { return sim; } };
+</script>
+</body>
+</html>

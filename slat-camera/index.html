@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slat · camera audio visualiser</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#8d9093;color:#fff;font-family:VT323,ui-monospace,Menlo,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(120,123,126,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#start .box{border:1px solid #fff;padding:22px 26px;max-width:360px;text-align:left;font-size:20px;line-height:1.15}
+#start h1{font-size:30px;font-weight:400;margin:0 0 10px;letter-spacing:.04em}
+#start p{margin:0 0 14px;opacity:.85}
+#start button{font:inherit;font-size:22px;color:#fff;background:transparent;border:1px solid #fff;padding:4px 14px;cursor:pointer}
+#start button:hover{background:#fff;color:#7d8083}
+#start .keys{margin-top:16px;font-size:17px;opacity:.75}
+#start .err{color:#ffe1e1;margin-top:10px;display:none}
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div id="start"><div class="box">
+  <h1>slat</h1>
+  <p>Your camera, sliced into slats that the music pushes and pulls. Bass drives h1, highs drive h2.</p>
+  <p>Camera and mic stay on this device.</p>
+  <button id="go">start camera + mic</button>
+  <div class="err" id="err"></div>
+  <div class="keys">drag: move h1 · shift-drag: move h2<br>H hud · M mirror · C switch camera · R record · F fullscreen</div>
+</div></div>
+<script>
+'use strict';
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
+const ema = (a, b, tau, dt) => a + (b - a) * (1 - Math.exp(-dt / Math.max(tau, 1e-4)));
+const ar = (a, b, dt, at, rl) => ema(a, b, b > a ? at : rl, dt);
+
+/* ---------------- canvases ---------------- */
+const out = document.getElementById('out'), ctx = out.getContext('2d');
+const glc = document.createElement('canvas'), gl = glc.getContext('webgl', { premultipliedAlpha: false, antialias: false });
+let W = 0, H = 0, dpr = 1;
+function resize() { dpr = Math.min(2, devicePixelRatio || 1); W = Math.round(innerWidth * dpr); H = Math.round(innerHeight * dpr); out.width = glc.width = W; out.height = glc.height = H; gl.viewport(0, 0, W, H); }
+addEventListener('resize', resize);
+
+/* ---------------- shader: slats displaced per strip ---------------- */
+const VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+const FS = `precision highp float;
+uniform sampler2D tex; uniform vec2 res; uniform vec4 R; uniform vec2 uvS, uvO; uniform float mir, sh, gap, t, jit;
+uniform vec3 H1, H2; uniform vec3 bg;
+float hash(float n){return fract(sin(n*12.9898)*43758.5453);}
+float hash2(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+void main(){
+  vec2 p = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
+  float grain = (hash2(p + fract(t*7.1)*100.) - .5) * .07;
+  vec3 col = bg;
+  float ry = p.y - R.y;
+  if (ry >= 0. && ry < R.w) {
+    float si = floor(ry / sh), cy = R.y + (si + .5) * sh;
+    float d1 = cy - H1.x, d2 = cy - H2.x;
+    float dx = H1.z * exp(-d1*d1 / (2.*H1.y*H1.y)) + H2.z * exp(-d2*d2 / (2.*H2.y*H2.y));
+    dx += jit * (hash(si + floor(t*12.)) - .5) * sh * 3.;
+    float u = (p.x - dx - R.x) / R.z;
+    if (u >= 0. && u <= 1.) {
+      vec2 uv = vec2(mir > .5 ? 1. - u : u, ry / R.w) * uvS + uvO;
+      vec3 c = texture2D(tex, uv).rgb;
+      float l = dot(c, vec3(.299,.587,.114));
+      c = mix(vec3(l), c, .6);
+      c = c * .82 + .13;
+      float fr = fract(ry / sh);
+      if (fr > 1. - gap) c *= .52;
+      else if (fr > 1. - gap - .12) c *= .9;
+      col = c;
+    }
+  }
+  gl_FragColor = vec4(col + grain, 1.);
+}`;
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+const pl = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(pl); gl.vertexAttribPointer(pl, 2, gl.FLOAT, false, 0, 0);
+const U = {}; for (const n of ['res', 'R', 'uvS', 'uvO', 'mir', 'sh', 'gap', 't', 'jit', 'H1', 'H2', 'bg']) U[n] = gl.getUniformLocation(prog, n);
+const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([140, 140, 140, 255]));
+
+/* ---------------- sources ---------------- */
+const video = document.createElement('video'); video.muted = true; video.playsInline = true;
+const card = document.createElement('canvas'); card.width = 640; card.height = 480; // test card when no camera
+let camStream = null, micStream = null, facing = 'user', haveCam = false;
+const ST = { mirror: true, hud: true, rec: null, started: false };
+function drawCard(t) {
+  const c = card.getContext('2d'), w = 640, h = 480;
+  const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#d9d6d0'); g.addColorStop(1, '#8b8f94'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#3b3633'; c.beginPath(); c.ellipse(w / 2 + Math.sin(t * .6) * 40, h * .42, 70, 86, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#b49a86'; c.beginPath(); c.ellipse(w / 2 + Math.sin(t * .6) * 40, h * 1.02, 210, 200, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.6)'; c.font = '28px VT323, monospace'; c.fillText('no camera · test card', 20, 40);
+}
+async function startAV() {
+  const err = document.getElementById('err'); err.style.display = 'none';
+  try { await startCam(); } catch (e) { haveCam = false; err.textContent = 'camera unavailable, using a test card'; err.style.display = 'block'; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    setupAudio(micStream);
+  } catch (e) { err.textContent = (haveCam ? '' : 'camera unavailable · ') + 'mic unavailable, running a demo beat'; err.style.display = 'block'; Aud.demo = true; }
+  ST.started = true;
+  setTimeout(() => document.getElementById('start').style.display = 'none', err.style.display === 'block' ? 1800 : 0);
+}
+async function startCam() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  video.srcObject = camStream; await video.play(); haveCam = true; ST.mirror = facing === 'user';
+}
+document.getElementById('go').onclick = startAV;
+
+/* ---------------- audio ---------------- */
+const Aud = { demo: false, env: 0, low: 0, high: 0, floor: .002, active: false, quietT: 0, peak: .05,
+  kick: false, hat: false, lastK: -9, lastH: -9, lPk: .3, lMean: 0, pl: 0, hPk: .3, hMean: 0, ph: 0, ivals: [], bpm: 0, dir: 1, demoBeat: 0 };
+let ac, an, td, fq, prevF;
+function setupAudio(s) {
+  ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+  const src = ac.createMediaStreamSource(s); an = ac.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0; src.connect(an);
+  td = new Float32Array(1024); fq = new Float32Array(512); prevF = new Float32Array(512);
+}
+function analyse(dt, now) {
+  Aud.kick = Aud.hat = false;
+  if (Aud.demo || !an) { // synthetic groove at 122 bpm
+    const spb = 60 / 122; Aud.demoBeat += dt / spb; const b = Aud.demoBeat, f = b % 1, step = Math.floor(b * 2);
+    if (Math.floor(b) !== Math.floor(b - dt / spb)) Aud.kick = true;
+    if (step !== Math.floor((b - dt / spb) * 2) && step % 2 === 1) Aud.hat = true;
+    const section = Math.floor(b / 32) % 2; Aud.active = true;
+    const e = section ? .75 : .45; Aud.env = ar(Aud.env, e * (1 - .5 * f), dt, .02, .25);
+    Aud.low = Math.exp(-f * 6) * e; Aud.high = (step % 2 ? Math.exp(-((b * 2) % 1) * 8) : 0) * .8;
+  } else {
+    an.getFloatTimeDomainData(td); let ss = 0; for (const v of td) ss += v * v; const rms = Math.sqrt(ss / td.length);
+    an.getFloatFrequencyData(fq); const hz = ac.sampleRate / 1024; let lf = 0, hf = 0, le = 0, he = 0;
+    for (let i = 1; i < 512; i++) { const m = fq[i] > -140 ? Math.pow(10, fq[i] / 20) : 0, lm = Math.log1p(m * 1000), d = lm - prevF[i]; prevF[i] = lm; const f = i * hz; if (f < 150) { le += m * m; if (d > 0) lf += d; } else if (f > 5000) { he += m * m; if (d > 0) hf += d; } }
+    if (rms < Aud.floor) Aud.floor = ema(Aud.floor, rms, .5, dt); else if (!Aud.active) Aud.floor = ema(Aud.floor, rms, 3, dt);
+    const on = Aud.floor * 2.4 + .002;
+    if (rms > on) { Aud.active = true; Aud.quietT = 0; } else { Aud.quietT += dt; if (Aud.quietT > .4) Aud.active = false; }
+    Aud.peak = Math.max(rms, Aud.peak * Math.exp(-dt / 20), .02);
+    Aud.env = ar(Aud.env, Aud.active ? clamp(rms / Aud.peak, 0, 1) : 0, dt, .03, .3);
+    Aud.low = ema(Aud.low, Aud.active ? Math.min(1, Math.sqrt(le) * 18) : 0, .06, dt);
+    Aud.high = ema(Aud.high, Aud.active ? Math.min(1, Math.sqrt(he) * 70) : 0, .08, dt);
+    Aud.lPk = Math.max(lf, Aud.lPk * Math.exp(-dt / 8), .3); const ln = lf / Aud.lPk; Aud.lMean = ema(Aud.lMean, ln, .3, dt);
+    if (Aud.active && ln > Aud.lMean * 1.4 + .2 && Aud.pl <= Aud.lMean * 1.4 + .2 && now - Aud.lastK > .2) Aud.kick = true; Aud.pl = ln;
+    Aud.hPk = Math.max(hf, Aud.hPk * Math.exp(-dt / 8), .3); const hn = hf / Aud.hPk; Aud.hMean = ema(Aud.hMean, hn, .3, dt);
+    if (Aud.active && !Aud.kick && hn > Aud.hMean * 1.4 + .2 && Aud.ph <= Aud.hMean * 1.4 + .2 && now - Aud.lastH > .08) Aud.hat = true; Aud.ph = hn;
+  }
+  if (Aud.kick) { const iv = now - Aud.lastK; if (iv > .25 && iv < 1.2) { Aud.ivals.push(iv); if (Aud.ivals.length > 16) Aud.ivals.shift(); const s = [...Aud.ivals].sort((a, b) => a - b); Aud.bpm = Math.round(60 / s[s.length >> 1]); } Aud.lastK = now; }
+  if (Aud.hat) Aud.lastH = now;
+}
+
+/* ---------------- handles: spring physics, push on hits, pull back ---------------- */
+// disp: −5..5 (horizontal shift), mag: 0..1 (vertical reach), y/x in image space 0..1
+const Hs = [
+  { name: 'h1', color: '#6c74ff', x: .5, y: .45, tx: .5, ty: .45, disp: 0, vel: 0, mag: .3, manualT: 0, k: 70, c: 7 },
+  { name: 'h2', color: '#a77bff', x: .5, y: .75, tx: .5, ty: .75, disp: 0, vel: 0, mag: .1, manualT: 0, k: 140, c: 9 }];
+function updateHandles(dt, now) {
+  const [h1, h2] = Hs;
+  if (Aud.kick) { Aud.dir = -Aud.dir; h1.vel += Aud.dir * (22 + 38 * Aud.low + 20 * Aud.env); }
+  if (Aud.hat) h2.vel += (Math.random() < .5 ? -1 : 1) * (14 + 30 * Aud.high);
+  h1.mag = ar(h1.mag, Aud.active ? .12 + .6 * Aud.env + .25 * Aud.low : .05, dt, .05, .5);
+  h2.mag = ar(h2.mag, Aud.active ? .05 + .55 * Aud.high : .03, dt, .03, .3);
+  for (const h of Hs) {
+    h.vel += (-h.k * h.disp - h.c * h.vel) * dt; h.disp = clamp(h.disp + h.vel * dt, -5, 5);
+    if (Math.abs(h.disp) >= 5) h.vel *= -.4;
+    if (h.manualT > 0) h.manualT -= dt;
+    h.x = ema(h.x, h.tx, .35, dt); h.y = ema(h.y, h.ty, .35, dt);
+  }
+}
+
+/* ---------------- motion tracking: frame difference centroid steers the handles ---------------- */
+const mc = document.createElement('canvas'); mc.width = 64; mc.height = 48; const mx = mc.getContext('2d', { willReadFrequently: true });
+let prevG = null;
+function track(src, crop) {
+  mx.drawImage(src, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, 64, 48);
+  const d = mx.getImageData(0, 0, 64, 48).data, g = new Float32Array(64 * 48);
+  for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11;
+  if (prevG) {
+    // weighted centroids for the upper-weighted region (h1) and the rest (h2)
+    let s1 = 0, x1 = 0, y1 = 0, tot = 0;
+    for (let y = 0; y < 48; y++) for (let x = 0; x < 64; x++) { const i = y * 64 + x, m = Math.abs(g[i] - prevG[i]); if (m > 14) { const w = m - 14; s1 += w; x1 += x * w; y1 += y * w; tot++; } }
+    if (tot > 12) {
+      let u = x1 / s1 / 64, v = y1 / s1 / 48; if (ST.mirror) u = 1 - u;
+      const [h1, h2] = Hs;
+      if (h1.manualT <= 0) { h1.tx = ema(h1.tx, u, .25, .033); h1.ty = ema(h1.ty, clamp(v, .12, .88), .25, .033); }
+      if (h2.manualT <= 0) { h2.tx = ema(h2.tx, clamp(1 - u * .6, .1, .9), .6, .033); h2.ty = ema(h2.ty, clamp(v + (v < .55 ? .3 : -.3), .1, .9), .6, .033); }
+    }
+  }
+  prevG = g;
+}
+
+/* ---------------- layout ---------------- */
+function layout() {
+  const top = Math.max(150 * dpr, H * .17), bottom = Math.max(44 * dpr, H * .06), side = Math.max(16 * dpr, W * .055);
+  return { x: side, y: top, w: W - side * 2, h: H - top - bottom };
+}
+function coverCrop(sw, sh, R) { // uv scale/offset so the source covers R
+  const ra = R.w / R.h, sa = sw / sh; let us = 1, vs = 1;
+  if (sa > ra) us = ra / sa; else vs = sa / ra;
+  return { uvS: [us, vs], uvO: [(1 - us) / 2, (1 - vs) / 2], sx: (1 - us) / 2 * sw, sy: (1 - vs) / 2 * sh, sw: us * sw, sh: vs * sh };
+}
+
+/* ---------------- pointer: drag handles ---------------- */
+let drag = null;
+out.addEventListener('pointerdown', e => { const R = layout(); const u = (e.clientX * dpr - R.x) / R.w, v = (e.clientY * dpr - R.y) / R.h; if (u < -.05 || u > 1.05 || v < -.05 || v > 1.05) return; drag = e.shiftKey || e.button === 2 ? Hs[1] : nearest(u, v); out.setPointerCapture(e.pointerId); moveDrag(e); });
+out.addEventListener('pointermove', e => { if (drag) moveDrag(e); });
+out.addEventListener('pointerup', () => drag = null);
+out.addEventListener('contextmenu', e => e.preventDefault());
+function nearest(u, v) { return Math.hypot(u - Hs[1].x, v - Hs[1].y) < Math.hypot(u - Hs[0].x, v - Hs[0].y) * .6 ? Hs[1] : Hs[0]; }
+function moveDrag(e) { const R = layout(); drag.tx = clamp((e.clientX * dpr - R.x) / R.w, 0, 1); drag.ty = clamp((e.clientY * dpr - R.y) / R.h, 0, 1); drag.manualT = 8; }
+
+/* ---------------- keys ---------------- */
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key.toLowerCase();
+  if (k === 'h') ST.hud = !ST.hud;
+  else if (k === 'm') ST.mirror = !ST.mirror;
+  else if (k === 'f') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
+  else if (k === 'c' && ST.started) { facing = facing === 'user' ? 'environment' : 'user'; startCam().catch(() => {}); }
+  else if (k === 'r' && ST.started) toggleRec();
+});
+let lastTap = 0; out.addEventListener('pointerup', () => { const n = performance.now(); if (n - lastTap < 300) ST.hud = !ST.hud; lastTap = n; });
+
+/* ---------------- recording (canvas + mic) ---------------- */
+function toggleRec() {
+  if (ST.rec) { ST.rec.stop(); return; }
+  const s = out.captureStream(30); if (micStream) micStream.getAudioTracks().forEach(t => s.addTrack(t));
+  const type = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(s, type ? { mimeType: type, videoBitsPerSecond: 8e6 } : {}), chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => { const b = new Blob(chunks, { type: rec.mimeType }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'slat-' + Date.now() + (rec.mimeType.includes('mp4') ? '.mp4' : '.webm'); a.click(); ST.rec = null; };
+  rec.start(); ST.rec = rec; ST.recT0 = performance.now();
+}
+
+/* ---------------- HUD ---------------- */
+const WHITE = 'rgba(255,255,255,.92)';
+function tag(x, y, text, color, fs) {
+  ctx.font = `${fs}px VT323, ui-monospace, monospace`; const w = ctx.measureText(text).width + fs * .5, h = fs * 1.05;
+  ctx.fillStyle = color; ctx.globalAlpha = .9; ctx.fillRect(x, y - h, w, h); ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.fillText(text, x + fs * .25, y - h * .2);
+  return w;
+}
+function ruler(y, x0, x1, min, max, label, key, fs) {
+  ctx.strokeStyle = WHITE; ctx.fillStyle = WHITE; ctx.lineWidth = Math.max(1, dpr);
+  ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); for (let i = 0; i <= 10; i++) { const x = lerp(x0, x1, i / 10); ctx.moveTo(x, y - fs * .35); ctx.lineTo(x, y + fs * .35); } ctx.stroke();
+  ctx.font = `${fs}px VT323, ui-monospace, monospace`; ctx.textAlign = 'right'; ctx.fillText(String(min), x0 - fs * .3, y + fs * .3); ctx.textAlign = 'left'; ctx.fillText(String(max), x1 + fs * .3, y + fs * .3);
+  ctx.textAlign = 'center'; ctx.fillText(label, (x0 + x1) / 2, y + fs * 1.3); ctx.textAlign = 'left';
+  for (let i = Hs.length - 1; i >= 0; i--) { const h = Hs[i], v = h[key], x = lerp(x0, x1, clamp((v - min) / (max - min), 0, 1)); tag(x, y - fs * .1, h.name, h.color, fs * 1.15); }
+}
+function drawHUD(R, fs, now) {
+  const lw = Math.max(1, dpr);
+  // rulers
+  const x0 = W * .1, x1 = W * .9;
+  ruler(R.y * .3, x0, x1, -5, 5, 'displacement', 'disp', fs);
+  ruler(R.y * .7, x0, x1, 0, 1, 'magnitude', 'mag', fs);
+  // corner brackets
+  const pad = fs * .9, bl = Math.min(R.w, R.h) * .08; ctx.strokeStyle = WHITE; ctx.lineWidth = lw * 1.2; ctx.beginPath();
+  for (const [cx, cy, sx, sy] of [[R.x - pad, R.y - pad, 1, 1], [R.x + R.w + pad, R.y - pad, -1, 1], [R.x - pad, R.y + R.h + pad, 1, -1], [R.x + R.w + pad, R.y + R.h + pad, -1, -1]]) { ctx.moveTo(cx + sx * bl, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + sy * bl); }
+  ctx.stroke();
+  // h1 reticle: crosshair, circle, guide lines, readout
+  const h1 = Hs[0], cx = R.x + h1.x * R.w, cy = R.y + h1.y * R.h, r = Math.max(fs * 2, h1.mag * R.h * .35);
+  ctx.strokeStyle = WHITE; ctx.lineWidth = lw; ctx.beginPath();
+  ctx.moveTo(cx, R.y); ctx.lineTo(cx, R.y + R.h);
+  ctx.moveTo(0, cy - r * .5); ctx.lineTo(W, cy - r * .5); ctx.moveTo(0, cy + r * .5); ctx.lineTo(W, cy + r * .5);
+  ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  tag(cx, cy - r * .5 + fs * .05 + fs * 1.15, 'h1', h1.color, fs * 1.4);
+  ctx.font = `${fs}px VT323, ui-monospace, monospace`; ctx.fillStyle = '#fff';
+  ctx.fillText('displacement: ' + h1.disp.toFixed(2), cx + fs * .2, cy - r * .5 + fs * 2.35); ctx.fillText('magnitude: ' + h1.mag.toFixed(2), cx + fs * .2, cy - r * .5 + fs * 3.35);
+  // h2: smaller dashed reticle
+  const h2 = Hs[1], c2x = R.x + h2.x * R.w, c2y = R.y + h2.y * R.h, r2 = Math.max(fs * 1.4, h2.mag * R.h * .35);
+  ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.beginPath(); ctx.arc(c2x, c2y, r2, 0, Math.PI * 2); ctx.moveTo(c2x - r2 * 1.4, c2y); ctx.lineTo(c2x + r2 * 1.4, c2y); ctx.stroke(); ctx.setLineDash([]);
+  tag(c2x + r2 * .75, c2y - r2 * .75, 'h2', h2.color, fs * 1.15);
+  ctx.font = `${fs * .85}px VT323, ui-monospace, monospace`; ctx.fillText(`d ${h2.disp.toFixed(2)}  m ${h2.mag.toFixed(2)}`, c2x + r2 * .75, c2y - r2 * .75 + fs);
+  // bottom status
+  const by = R.y + R.h + (H - R.y - R.h) * .62; ctx.font = `${fs}px VT323, ui-monospace, monospace`; ctx.fillStyle = WHITE;
+  const lvl = Math.round(Aud.env * 12), meter = '|'.repeat(lvl) + '.'.repeat(12 - lvl);
+  ctx.fillText(`${Aud.demo ? 'demo' : 'mic'} [${meter}]  ${Aud.bpm ? Aud.bpm + ' bpm' : '--- bpm'}  ${Aud.active ? 'signal' : 'quiet'}`, R.x, by);
+  if (ST.rec) { const s = Math.floor((now - ST.recT0) / 1000); ctx.fillStyle = (Math.floor(now / 500) % 2) ? '#ff5a5a' : WHITE; ctx.textAlign = 'right'; ctx.fillText(`● rec ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`, R.x + R.w, by); ctx.textAlign = 'left'; }
+}
+
+/* ---------------- loop ---------------- */
+let last = performance.now(), frame = 0;
+function loop(now) {
+  const dt = clamp((now - last) / 1000, .001, .1); last = now; frame++;
+  analyse(dt, now / 1000); updateHandles(dt, now / 1000);
+  const R = layout();
+  let src = card, sw = 640, shh = 480;
+  if (haveCam && video.readyState >= 2 && video.videoWidth) { src = video; sw = video.videoWidth; shh = video.videoHeight; } else drawCard(now / 1000);
+  const cc = coverCrop(sw, shh, R);
+  gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+  if (frame % 2 === 0) track(src, cc);
+  const strip = Math.max(4 * dpr, Math.round(R.h / 85)), [h1, h2] = Hs, unit = R.w * .03;
+  gl.uniform2f(U.res, W, H); gl.uniform4f(U.R, R.x, R.y, R.w, R.h); gl.uniform2fv(U.uvS, cc.uvS); gl.uniform2fv(U.uvO, cc.uvO);
+  gl.uniform1f(U.mir, ST.mirror ? 1 : 0); gl.uniform1f(U.sh, strip); gl.uniform1f(U.gap, .14 + .3 * Aud.env); gl.uniform1f(U.t, now / 1000);
+  gl.uniform1f(U.jit, Aud.high * .6);
+  gl.uniform3f(U.H1, R.y + h1.y * R.h, Math.max(strip, h1.mag * R.h * .35), h1.disp * unit);
+  gl.uniform3f(U.H2, R.y + h2.y * R.h, Math.max(strip, h2.mag * R.h * .35), h2.disp * unit);
+  gl.uniform3f(U.bg, .55, .565, .58);
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  ctx.drawImage(glc, 0, 0);
+  if (ST.hud) drawHUD(R, Math.round(Math.max(15 * dpr, Math.min(W, H) * .026)), now);
+  requestAnimationFrame(loop);
+}
+resize(); requestAnimationFrame(loop);
+window.__sl = { Aud, Hs, ST, startAV };
+</script>
+</body>
+</html>
