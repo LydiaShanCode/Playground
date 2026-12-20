@@ -36,9 +36,18 @@ function cover() {
 }
 // A landmark (video coordinates, unmirrored) → CSS pixels, through the same
 // mirror and object-fit: cover crop the picture uses.
+//
+// Reach: near the edges of the camera picture part of your hand leaves the
+// frame and the tracker can no longer read the pinch. So positions are
+// stretched towards the edges: d + k·d³ (d = distance from the centre). In
+// the middle the slope is 1 and the pen sits exactly on your fingers; the
+// cube only takes over near the edges, so the screen's edge is reached while
+// your hand is still a safe distance inside the camera frame.
+const REACH = 2.2; // with this, 38% out from the centre reaches the edge (50%)
+const reach = (d) => Math.max(-0.5, Math.min(0.5, d + REACH * d * d * d));
 function toScreen(p) {
   const [cx, cy] = cover();
-  return [(0.5 + (0.5 - p.x) / cx) * innerWidth, (0.5 + (p.y - 0.5) / cy) * innerHeight];
+  return [(0.5 + reach((0.5 - p.x) / cx)) * innerWidth, (0.5 + reach((p.y - 0.5) / cy)) * innerHeight];
 }
 
 // ---------------------------------------------------------------- the pen
