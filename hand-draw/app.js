@@ -71,9 +71,49 @@ function px(p) {
 }
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, w: (a.w + b.w) / 2 });
 
+// Words version: instead of a line, the stroke lays a sentence along its path.
+// We walk along the path, and each time we've travelled the width of the next
+// letter we stamp it, rotated to the direction of travel (the path's tangent).
+// The sentence carries on from one stroke to the next.
+const WORDS = document.body.dataset.mode === "words";
+let wordCursor = 0;
+function wordsText() {
+  return ($("words")?.value || "").replace(/\s+/g, " ").trim() + " · ";
+}
+function drawLetters(points, i) {
+  if (i === 0) {
+    points.walk = { idx: points.start, next: 0 };
+    return;
+  }
+  const text = points.text, walk = points.walk;
+  const [x0, y0, w] = px(points[i - 1]), [x1, y1] = px(points[i]);
+  const size = w * 2.3;
+  ictx.font = `italic 600 ${size}px Georgia, "Times New Roman", serif`;
+  ictx.textAlign = "left";
+  ictx.textBaseline = "middle";
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (!len) return;
+  const angle = Math.atan2(y1 - y0, x1 - x0);
+  let along = walk.next; // distance into this segment where the next letter goes
+  while (along <= len) {
+    const ch = text[walk.idx % text.length];
+    const x = x0 + ((x1 - x0) * along) / len, y = y0 + ((y1 - y0) * along) / len;
+    ictx.save();
+    ictx.translate(x, y);
+    ictx.rotate(angle);
+    ictx.fillText(ch, 0, 0);
+    ictx.restore();
+    walk.idx++;
+    along += ictx.measureText(ch).width + size * 0.04;
+  }
+  walk.next = along - len;
+  if (points === active?.points) wordCursor = walk.idx;
+}
+
 // Strokes are drawn as quadratic curves through the midpoints between samples,
 // which turns a jagged polyline into a smooth line without adding lag.
 function drawPiece(points, i, closing) {
+  if (WORDS) return closing ? undefined : drawLetters(points, i);
   const n = i + 1;
   if (n === 1) {
     const [x, y, w] = px(points[0]);
@@ -121,6 +161,8 @@ function redrawInk() {
 // x, y in CSS pixels relative to the card.
 function begin(x, y, t, pressure = 1) {
   active = { points: [], last: null, w: state.width * pressure };
+  active.points.start = wordCursor;
+  active.points.text = wordsText();
   add(x, y, t, pressure);
 }
 function add(x, y, t, pressure = 1) {
@@ -129,7 +171,8 @@ function add(x, y, t, pressure = 1) {
   if (last && Math.hypot(x - last.x, y - last.y) < 0.75) return;
   // Taper: fast strokes get thinner, like a nib dragged quickly.
   const speed = last ? Math.hypot(x - last.x, y - last.y) / Math.max(0.004, t - last.t) : 0;
-  const target = state.width * pressure * (1.12 - 0.5 * Math.min(1, speed / 1500));
+  // (Letters keep one size, so the words version skips the taper.)
+  const target = WORDS ? state.width * pressure : state.width * pressure * (1.12 - 0.5 * Math.min(1, speed / 1500));
   active.w += (target - active.w) * 0.35;
   active.last = { x, y, t };
   const s = box.width;
@@ -409,12 +452,14 @@ $("press").addEventListener("click", (e) => {
 $("width").addEventListener("input", (e) => (state.width = +e.target.value));
 function undo() {
   end();
-  strokes.pop();
+  const gone = strokes.pop();
+  if (gone && WORDS) wordCursor = gone.start;
   redrawInk();
 }
 function clear() {
   end();
   strokes.length = 0;
+  wordCursor = 0;
   redrawInk();
 }
 $("undo").onclick = undo;
