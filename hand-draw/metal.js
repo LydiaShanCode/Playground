@@ -250,7 +250,7 @@ export function createMetal(canvas, video) {
     gl.viewport(0, 0, w, h);
   }
   function resize() {
-    dpr = Math.min(devicePixelRatio || 1, 2);
+    dpr = Math.min(devicePixelRatio || 1, 1.5); // full Retina costs frames the hand tracker needs
     const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
     if (w === W && h === H) return;
     W = canvas.width = w;

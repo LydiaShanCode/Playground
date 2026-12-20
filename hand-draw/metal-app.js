@@ -157,6 +157,11 @@ const PALM_HOLD = 1.3; // seconds
 // Fingertip landmarks sit at the very ends of the fingers, so even touching
 // pads read as a gap of ~0.15–0.35.
 const PINCH_START = 0.38;
+// Timing that keeps lines whole when the tracker flickers (seconds).
+const START_HOLD = 0.08; // a pinch must last this long before the pen goes down
+const RELEASE = 0.2;     // an opened pinch must stay open this long before the pen lifts
+const LOST_GRACE = 0.3;  // how long a lost hand can vanish without ending the line
+const gates = [0, 1].map(() => ({ pending: [], openSince: 0 }));
 
 // ---------------------------------------------------------------- camera + tracking
 async function start() {
@@ -206,35 +211,59 @@ function track(now) {
   }
   seen = found;
 
-  if (debug) debug.textContent = found.length
+  if (debug) debug.textContent = `${fps.toFixed(0)} fps\n` + (found.length
     ? found.map((h, i) => `hand ${i + 1}  gap ${h.pinch.toFixed(2)}  ${pens[i].down ? "WRITING" : ""} ${pose(h).fist ? "fist" : ""} ${pose(h).open ? "palm" : ""}`).join("\n")
-    : "no hand";
+    : "no hand");
   cursor = null;
   let freeHand = null, anyPen = false;
   pens.forEach((pen, i) => {
-    const hand = found[i];
+    const hand = found[i], gate = gates[i];
     if (!hand) {
-      // The tracker can drop a hand for a frame or two; don't break the line for that.
-      if (pen.down && t - lostAt[i] > 0.18) pen.end();
+      // The tracker can drop a hand for a moment (fast moves, motion blur).
+      // Keep the line alive; if the hand comes back pinching, it joins up.
+      if (pen.down && t - lostAt[i] > LOST_GRACE) (pen.end(), (gate.openSince = 0));
+      if (!pen.down) gate.pending = [];
       return;
     }
     lostAt[i] = t;
-    const p = pen.smooth(...toScreen(hand.pen), t);
     // Hysteresis: harder to start than to keep going. And never in a fist.
     const pinching = hand.pinch < (pen.down ? 0.55 : PINCH_START) && !pose(hand).fist;
-    if (pinching) {
-      if (!pen.down) pen.start(p, t);
-      else pen.move(p, t);
-      anyPen = true;
+    // The pen point sits between thumb and index tip, so it jumps when the
+    // fingers flick open. While the pen waits to lift, hold it where it was
+    // instead of feeding that jump into the smoothing.
+    const p = pen.down && !pinching ? pen.pts[pen.pts.length - 1] : pen.smooth(...toScreen(hand.pen), t);
+    if (!pen.down) {
+      // Start time: a pinch must hold for a moment before the pen goes down,
+      // so a one-frame flicker doesn't leave a stray drop. The points seen
+      // while waiting are kept, and the line is drawn from the first one.
+      if (pinching) {
+        gate.pending.push([p, t]);
+        if (t - gate.pending[0][1] >= START_HOLD) {
+          const [first, ...rest] = gate.pending;
+          pen.start(first[0], first[1]);
+          rest.forEach(([q, tq]) => pen.move(q, tq));
+          gate.pending = [];
+        }
+      } else gate.pending = [];
+    } else if (pinching) {
+      gate.openSince = 0;
+      pen.move(p, t); // after a short flicker this bridges the gap from the last pinched point
     } else {
-      if (pen.down) pen.end();
-      freeHand = freeHand || hand;
+      // Release time: the pen waits before lifting. Nothing is drawn while it
+      // waits, so if you really let go, the line ends where you last pinched.
+      gate.openSince ||= t;
+      if (t - gate.openSince > RELEASE) {
+        pen.end();
+        gate.openSince = 0;
+      }
     }
+    if (pen.down || gate.pending.length) anyPen = true;
+    else freeHand = freeHand || hand;
     // The ring: wide when the fingers are apart, closing onto the line as you pinch.
-    if (!cursor || pinching) {
+    if (!cursor || pen.down) {
       const R = baseRadius();
       const open = Math.min(1, Math.max(0, (hand.pinch - PINCH_START) / 0.6));
-      cursor = { x: p[0], y: p[1], r: pinching ? R + 4 : R + 6 + open * 26, down: pinching };
+      cursor = { x: p[0], y: p[1], r: pen.down ? R + 4 : R + 6 + open * 26, down: pen.down };
     }
   });
 
@@ -300,9 +329,10 @@ addEventListener("keydown", (e) => {
 });
 
 // ---------------------------------------------------------------- loop
-let last = performance.now();
+let last = performance.now(), fps = 60;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
+  fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   last = now;
   track(now);
   if (now > state.lightUntil) {
