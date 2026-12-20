@@ -93,7 +93,10 @@ class Pen {
     // sample can't pinch the line.
     this.v += (step / dt / innerHeight - this.v) * (1 - Math.exp(-dt / 0.15));
     const R = baseRadius();
-    const target = R * Math.min(1.5, Math.max(0.55, 1.5 - this.v * 0.8)); // slow spots swell into blobs
+    // Slow spots swell into blobs. Fast strokes thin out, but never below 0.9:
+    // a thinner core blurs into a field too weak to clear the outline
+    // threshold, and the line breaks into beads.
+    const target = R * Math.min(1.45, Math.max(0.9, 1.45 - this.v * 0.5));
     // The width eases over ~50 px of line, not per sample: changing it quickly
     // would leave ridges that the chrome picks up as stripes.
     const r0 = this.r;
@@ -148,7 +151,7 @@ function pose(hand) {
   return { open, fist };
 }
 
-const pens = [0, 1].map(() => new Pen({ minCutoff: 0.9, beta: 0.45 }));
+const pens = [0, 1].map(() => new Pen({ minCutoff: 0.9, beta: 4 }));
 const mouse = new Pen({ minCutoff: 4, beta: 0.4 });
 let cursor = null;
 const gesture = { palmSince: 0, palmAt: null, clearing: 0 };
