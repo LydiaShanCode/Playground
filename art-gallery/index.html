@@ -154,8 +154,17 @@
   </div>
 </div>
 
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/jsm/" } }
+</script>
 <script type="module">
-import * as THREE from './vendor/three.module.js';
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { buildSculpture } from './sculpture.js';
 import { initSketchbook } from './sketchbook.js';
 
 /* ------------------------------------------------------------------
@@ -188,6 +197,8 @@ const ART = [
 const ROOM = { w: 24, d: 18, h: 5 };            // x: -12..12, z: -9..9
 const CENTER_WALL = { x0: -4.5, x1: 4.5, z0: 0.85, z1: 1.15, h: 3.6 };
 const BENCH = { x0: -1.25, x1: 1.25, z0: -4.3, z1: -3.8 };
+const PLINTH = { x: 0, z: 4.1, w: 0.95, d: 0.72, h: 0.78 };   // the sculpture stands here
+const PLINTH_BOX = { x0: PLINTH.x - PLINTH.w / 2, x1: PLINTH.x + PLINTH.w / 2, z0: PLINTH.z - PLINTH.d / 2, z1: PLINTH.z + PLINTH.d / 2 };
 const EYE = 1.62, RADIUS = 0.35, ART_Y = 1.65;
 
 const WALLS = {
@@ -204,11 +215,15 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.NoToneMapping;   // keep the artwork colours true
+renderer.toneMapping = THREE.NeutralToneMapping;   // gentle highlight roll-off, keeps artwork hues
+renderer.toneMappingExposure = 1.18;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
+const LOW = matchMedia('(pointer: coarse)').matches;   // phones: lighter post-processing
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#efebe4');
+scene.background = new THREE.Color('#f1f2f2');
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 100);
 // tall (portrait) screens get a taller vertical FOV so the sides are not cropped away
 function fitFov() {
@@ -218,14 +233,21 @@ function fitFov() {
 }
 fitFov();
 
-// three.js uses physical light units: diffuse = albedo * intensity / PI
-scene.add(new THREE.HemisphereLight(0xffffff, 0xd9cfc1, 2.75));
-const sun = new THREE.DirectionalLight(0xfff4e6, 1.5);
-sun.position.set(-6, 10, 7);
+// Light (physical units: diffuse = albedo * intensity / PI).
+// A soft sky fill, one broad overhead light that casts the soft shadows,
+// a spotlight per work (added in hang), and a captured room environment
+// (added once everything is built) that supplies bounce light and the
+// floor's blurred reflections.
+const hemi = new THREE.HemisphereLight(0xf6f8ff, 0xe3ddd3, 1.7);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfffaf2, 0.9);
+sun.position.set(1.5, 14, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 10, bottom: -10, near: 1, far: 30 });
+sun.shadow.radius = 5; sun.shadow.blurSamples = 12;
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0xe8eeff, 0.7);
-fill.position.set(8, 6, -8);
-scene.add(fill);
 
 /* ---------------- procedural textures ---------------- */
 function canvasTex(w, h, draw, srgb = true) {
@@ -238,77 +260,118 @@ function canvasTex(w, h, draw, srgb = true) {
 }
 function rand(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 
-const floorTex = canvasTex(1024, 1024, (g, w, h) => {
-  const r = rand(7), rows = 8, rh = h / rows;
-  for (let i = 0; i < rows; i++) {
-    let x = -r() * 600;
-    while (x < w) {
-      const len = 380 + r() * 520;
-      const l = 74 + r() * 6, hue = 31 + r() * 5, sat = 30 + r() * 10;
-      g.fillStyle = `hsl(${hue} ${sat}% ${l}%)`;
-      g.fillRect(x, i * rh, len, rh);
-      g.globalAlpha = 0.09;
-      for (let k = 0; k < 14; k++) {             // grain
-        g.strokeStyle = r() > .5 ? '#7a5a3a' : '#fff6e8';
-        g.lineWidth = 0.6 + r() * 1.4;
-        const y = i * rh + r() * rh;
-        g.beginPath(); g.moveTo(x, y);
-        g.bezierCurveTo(x + len * .3, y + (r() - .5) * 8, x + len * .7, y + (r() - .5) * 8, x + len, y + (r() - .5) * 6);
-        g.stroke();
+// Maple strip floor: narrow boards of random length, staggered, with
+// gaps, grain, a few darker boards and scuffs. Colour, roughness and
+// bump maps share one layout so the gaps catch light and the finish
+// varies board by board.
+const FLOOR_TILE = 2.4;                      // metres covered by one texture tile
+const floorMaps = (() => {
+  const N = 2048, strips = 44, sw = N / strips, r = rand(11);
+  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = N; return c; };
+  const cc = mk(), rc = mk(), bc = mk();
+  const col = cc.getContext('2d'), rou = rc.getContext('2d'), bum = bc.getContext('2d');
+  rou.fillStyle = '#6b6b6b'; rou.fillRect(0, 0, N, N);
+  bum.fillStyle = '#808080'; bum.fillRect(0, 0, N, N);
+  for (let i = 0; i < strips; i++) {
+    const x0 = i * sw;
+    let y = -r() * 600;
+    while (y < N) {
+      const L = 180 + r() * 620;
+      const dark = r() < 0.025, warm = r();
+      const h = 35 + warm * 4, sat = dark ? 34 : 30 + r() * 8, l = dark ? 73 + r() * 3 : 78 + r() * 3.5;
+      col.fillStyle = `hsl(${h} ${sat}% ${l}%)`;
+      col.fillRect(x0, y, sw, L);
+      // grain: long fine streaks along the board
+      for (let k = 0; k < 18; k++) {
+        col.globalAlpha = 0.03 + r() * 0.05;
+        col.strokeStyle = r() > 0.35 ? `hsl(${h - 6} 45% ${l - 18}%)` : `hsl(${h} 40% ${l + 8}%)`;
+        col.lineWidth = 0.4 + r() * 1.1;
+        const gx = x0 + r() * sw, wob = (r() - 0.5) * 3;
+        col.beginPath(); col.moveTo(gx, y);
+        col.bezierCurveTo(gx + wob, y + L * 0.35, gx - wob, y + L * 0.65, gx + (r() - 0.5) * 2, y + L);
+        col.stroke();
       }
-      g.globalAlpha = 0.35; g.fillStyle = '#8a6a4b';
-      g.fillRect(x, i * rh, 1.5, rh);             // plank end
-      g.globalAlpha = 1;
-      x += len;
+      // occasional pin knot
+      if (r() < 0.12) {
+        col.globalAlpha = 0.35; col.fillStyle = `hsl(${h - 8} 45% ${l - 28}%)`;
+        col.beginPath(); col.ellipse(x0 + r() * sw, y + r() * L, 1 + r() * 2, 2 + r() * 4, 0, 0, Math.PI * 2); col.fill();
+      }
+      col.globalAlpha = 1;
+      // finish: each board wears a little differently
+      const rv = Math.round(100 + r() * 30);
+      rou.fillStyle = `rgb(${rv},${rv},${rv})`; rou.fillRect(x0, y, sw, L);
+      // board end gap
+      col.fillStyle = 'rgba(110,80,52,.35)'; col.fillRect(x0, y, sw, 2);
+      bum.fillStyle = '#3a3a3a'; bum.fillRect(x0, y, sw, 2);
+      y += L;
     }
-    g.fillStyle = 'rgba(110,80,55,.35)'; g.fillRect(0, i * rh, w, 1.5);
+    // long-side gap
+    col.fillStyle = 'rgba(115,84,55,.3)'; col.fillRect(x0, 0, 1.6, N);
+    bum.fillStyle = '#3a3a3a'; bum.fillRect(x0, 0, 1.6, N);
+    // slight bevel highlight beside the gap
+    bum.fillStyle = '#9a9a9a'; bum.fillRect(x0 + 1.6, 0, 1.4, N);
   }
-});
-floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-floorTex.repeat.set(ROOM.w / 1.5, ROOM.d / 1.5);
+  // scuffs and foot traffic: duller, slightly darker arcs
+  for (let k = 0; k < 140; k++) {
+    const x = r() * N, y = r() * N, w = 20 + r() * 120;
+    col.globalAlpha = 0.04 + r() * 0.05; col.strokeStyle = r() > 0.5 ? '#6d5a46' : '#efe6da';
+    rou.globalAlpha = 0.25; rou.strokeStyle = '#c8c8c8';
+    for (const g of [col, rou]) {
+      g.lineWidth = 0.6 + r() * 1.8; g.beginPath();
+      g.arc(x, y, w, r() * 6, r() * 6 + 0.4 + r()); g.stroke();
+    }
+  }
+  col.globalAlpha = rou.globalAlpha = 1;
+  const out = {};
+  for (const [k, c, srgb] of [['map', cc, true], ['roughnessMap', rc, false], ['bumpMap', bc, false]]) {
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = maxAniso; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(ROOM.w / FLOOR_TILE, ROOM.d / FLOOR_TILE);
+    out[k] = t;
+  }
+  return out;
+})();
 
-const poolTex = canvasTex(256, 256, (g, w, h) => {
-  const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-  gr.addColorStop(0, 'rgba(255,255,255,1)');
-  gr.addColorStop(0.45, 'rgba(255,255,255,.45)');
-  gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
-});
+// Plaster: a faint trowel texture for the walls
+const plasterBump = canvasTex(512, 512, (g, w, h) => {
+  const r = rand(3);
+  g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) {
+    const v = 110 + r() * 40 | 0;
+    g.fillStyle = `rgba(${v},${v},${v},.18)`;
+    g.beginPath(); g.ellipse(r() * w, r() * h, 2 + r() * 14, 1 + r() * 6, r() * 3, 0, Math.PI * 2); g.fill();
+  }
+}, false);
+plasterBump.wrapS = plasterBump.wrapT = THREE.RepeatWrapping;
+plasterBump.repeat.set(10, 2);
 
 /* ---------------- architecture ---------------- */
-const wallMat = new THREE.MeshStandardMaterial({ color: '#f1ede6', roughness: 0.95 });
-const ceilMat = new THREE.MeshStandardMaterial({ color: '#f6f4f0', roughness: 1 });
-const baseMat = new THREE.MeshStandardMaterial({ color: '#d9d2c7', roughness: 0.8 });
-const darkMat = new THREE.MeshStandardMaterial({ color: '#2a2724', roughness: 0.5, metalness: 0.2 });
+const wallMat = new THREE.MeshStandardMaterial({ color: '#eeefef', roughness: 0.93, bumpMap: plasterBump, bumpScale: 0.15 });
+const ceilMat = new THREE.MeshStandardMaterial({ color: '#f2f2f1', roughness: 1, emissive: '#e9e9e6', emissiveIntensity: 0.32 });   // bounce from the floor
+const baseMat = new THREE.MeshStandardMaterial({ color: '#2c2a28', roughness: 0.9 });       // shadow gap at the floor
+const darkMat = new THREE.MeshStandardMaterial({ color: '#ecedeb', roughness: 0.45, metalness: 0.1 });  // white track lighting
+const blackMat = new THREE.MeshStandardMaterial({ color: '#1d1c1b', roughness: 0.5 });
 const occluders = [];
 
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d),
-  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55 }));
+  new THREE.MeshStandardMaterial({ ...floorMaps, roughness: 0.34, bumpScale: 0.6, envMapIntensity: 1.25 }));
 floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
 scene.add(floor);
 
 const ceil = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), ceilMat);
 ceil.rotation.x = Math.PI / 2; ceil.position.y = ROOM.h;
 scene.add(ceil);
 
-// skylight panels
-const skyMat = new THREE.MeshBasicMaterial({ color: '#fffdf8' });
-for (const x of [-6, 0, 6]) {
-  const s = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 11), skyMat);
-  s.rotation.x = Math.PI / 2; s.position.set(x, ROOM.h - 0.005, 0);
-  scene.add(s);
-  const rim = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 11.3), baseMat);
-  rim.rotation.x = Math.PI / 2; rim.position.set(x, ROOM.h - 0.003, 0);
-  scene.add(rim);
-}
-
 function wallPlane(len, n, center) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(len, ROOM.h), wallMat);
   m.position.copy(center).setY(ROOM.h / 2);
   m.lookAt(m.position.clone().add(n));
+  m.receiveShadow = true;
   scene.add(m); occluders.push(m);
-  const b = new THREE.Mesh(new THREE.BoxGeometry(len, 0.1, 0.02), baseMat);   // skirting
-  b.position.copy(center).setY(0.05).addScaledVector(n, 0.01);
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.014), baseMat);     // recessed shadow gap
+  b.position.copy(center).setY(0.007).addScaledVector(n, 0.001);
   b.lookAt(b.position.clone().add(n));
   scene.add(b);
 }
@@ -322,27 +385,21 @@ wallPlane(ROOM.d, new THREE.Vector3(-1, 0, 0), new THREE.Vector3(ROOM.w / 2, 0, 
   const W = CENTER_WALL.x1 - CENTER_WALL.x0, D = CENTER_WALL.z1 - CENTER_WALL.z0;
   const cw = new THREE.Mesh(new THREE.BoxGeometry(W, CENTER_WALL.h, D), wallMat);
   cw.position.set(0, CENTER_WALL.h / 2, (CENTER_WALL.z0 + CENTER_WALL.z1) / 2);
+  cw.castShadow = cw.receiveShadow = true;
   scene.add(cw); occluders.push(cw);
-  const sk = new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 0.1, D + 0.02), baseMat);
-  sk.position.set(0, 0.05, cw.position.z); scene.add(sk);
-  // soft contact shadow
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.8, D + 1.0),
-    new THREE.MeshBasicMaterial({ map: poolTex, color: '#6b5540', transparent: true, opacity: 0.22, depthWrite: false }));
-  sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.003, cw.position.z); scene.add(sh);
+  const sk = new THREE.Mesh(new THREE.BoxGeometry(W - 0.02, 0.014, D - 0.02), baseMat);
+  sk.position.set(0, 0.007, cw.position.z); scene.add(sk);
 }
 
 // bench
 {
   const top = new THREE.Mesh(new THREE.BoxGeometry(BENCH.x1 - BENCH.x0, 0.07, BENCH.z1 - BENCH.z0),
     new THREE.MeshStandardMaterial({ color: '#8a6446', roughness: 0.55 }));
-  top.position.set(0, 0.44, (BENCH.z0 + BENCH.z1) / 2); scene.add(top);
+  top.position.set(0, 0.44, (BENCH.z0 + BENCH.z1) / 2); top.castShadow = top.receiveShadow = true; scene.add(top);
   for (const x of [BENCH.x0 + 0.12, BENCH.x1 - 0.12]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.41, BENCH.z1 - BENCH.z0 - 0.04), darkMat);
-    leg.position.set(x, 0.205, top.position.z); scene.add(leg);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.41, BENCH.z1 - BENCH.z0 - 0.04), blackMat);
+    leg.position.set(x, 0.205, top.position.z); leg.castShadow = true; scene.add(leg);
   }
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.2),
-    new THREE.MeshBasicMaterial({ map: poolTex, color: '#5a4532', transparent: true, opacity: 0.3, depthWrite: false }));
-  sh.rotation.x = -Math.PI / 2; sh.position.set(0, 0.003, top.position.z); scene.add(sh);
 }
 
 // entrance wall lettering
@@ -368,7 +425,8 @@ const FRAMES = {
   white: new THREE.MeshStandardMaterial({ color: '#f7f6f2', roughness: 0.6 }),
   oak:   new THREE.MeshStandardMaterial({ color: '#b48a5e', roughness: 0.6 }),
 };
-const matMat = new THREE.MeshBasicMaterial({ color: '#f6f4ef' });
+const matMat = new THREE.MeshStandardMaterial({ color: '#f5f4f0', roughness: 0.95 });
+const SPOT_CD = 17;        // candela per art spotlight
 const pickables = [];       // meshes that open an artwork
 const pieces = [];          // { center, n, outerW, outerH, ... }
 
@@ -402,21 +460,17 @@ function hang(a, tex, i) {
 
   const frame = new THREE.Mesh(new THREE.BoxGeometry(outerW, outerH, depth), FRAMES[a.frame]);
   frame.position.z = depth / 2;
+  frame.castShadow = true;
   g.add(frame);
   const matte = new THREE.Mesh(new THREE.PlaneGeometry(iw + 2 * mat, ih + 2 * mat), matMat);
   matte.position.z = depth + 0.001;
   g.add(matte);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = maxAniso;
-  const pic = new THREE.Mesh(new THREE.PlaneGeometry(iw, ih), new THREE.MeshBasicMaterial({ map: tex }));
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(iw, ih), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.88 }));
   pic.position.z = depth + 0.002;
   g.add(pic);
 
-  // light pool washing the wall, and a ceiling spot aimed at the work
-  const pool = new THREE.Mesh(new THREE.PlaneGeometry(outerW + 2.2, outerH + 2.6),
-    new THREE.MeshBasicMaterial({ map: poolTex, color: '#fff3df', transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
-  pool.position.set(0, 0.35, 0.004);
-  g.add(pool);
-
+  // a ceiling spot aimed at the work, and the light it throws
   const lamp = new THREE.Group();
   lamp.position.copy(center).addScaledVector(n, 1.5).setY(ROOM.h - 0.32);
   const can = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.2, 20), darkMat);
@@ -426,12 +480,16 @@ function hang(a, tex, i) {
   lamp.add(can, lens);
   lamp.lookAt(center);
   scene.add(lamp);
+  const spot = new THREE.SpotLight(0xfff3e4, SPOT_CD, 0, 0.5, 1.0, 2);
+  spot.position.copy(lamp.position);
+  spot.target.position.copy(center).add(new THREE.Vector3(0, 0.1, 0));
+  scene.add(spot, spot.target);
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 8), darkMat);
   stem.position.copy(lamp.position).setY(ROOM.h - 0.15);
   scene.add(stem);
 
   // wall label
-  const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.15), new THREE.MeshBasicMaterial({ map: labelTexture(a) }));
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.15), new THREE.MeshStandardMaterial({ map: labelTexture(a), roughness: 0.9 }));
   lab.position.copy(center).addScaledVector(right, outerW / 2 + 0.32).addScaledVector(n, 0.004).setY(1.28);
   lab.lookAt(lab.position.clone().add(n));
   scene.add(lab);
@@ -452,12 +510,84 @@ track(ROOM.d - 1, new THREE.Vector3(ROOM.w / 2 - 1.5, 0, 0), false);
 track(9, new THREE.Vector3(0, 0, CENTER_WALL.z1 + 1.5), true);
 track(9, new THREE.Vector3(0, 0, CENTER_WALL.z0 - 1.5), true);
 
+/* ---------------- sculpture: "Blue Hour", in the round ---------------- */
+{
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(PLINTH.w, PLINTH.h, PLINTH.d),
+    new THREE.MeshStandardMaterial({ color: '#f3f3f1', roughness: 0.85 }));
+  plinth.position.set(PLINTH.x, PLINTH.h / 2, PLINTH.z);
+  plinth.castShadow = plinth.receiveShadow = true;
+  scene.add(plinth); occluders.push(plinth);
+  const gap = new THREE.Mesh(new THREE.BoxGeometry(PLINTH.w - 0.03, 0.012, PLINTH.d - 0.03), baseMat);
+  gap.position.set(PLINTH.x, 0.006, PLINTH.z); scene.add(gap);
+
+  const figure = buildSculpture();
+  figure.position.set(PLINTH.x, PLINTH.h, PLINTH.z);
+  figure.rotation.y = -0.62;                 // three-quarter view from the entrance, gazing right
+  figure.scale.setScalar(1.2);
+  scene.add(figure);
+  // a cheap stand-in for picking and occlusion tests
+  const proxy = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.88, 0.5));
+  proxy.position.set(-0.05, 0.44, 0); proxy.visible = false;
+  figure.add(proxy); occluders.push(proxy);
+  // its own light from the ceiling track
+  const sp = new THREE.SpotLight(0xfff1de, 30, 0, 0.3, 0.8, 2);
+  sp.position.set(PLINTH.x + 1.3, ROOM.h - 0.32, PLINTH.z + 1.4);
+  sp.target.position.set(PLINTH.x, PLINTH.h + 0.7, PLINTH.z);
+  scene.add(sp, sp.target);
+}
+
 /* ---------------- loading ---------------- */
 const enterBtn = document.getElementById('enter');
 const manager = new THREE.LoadingManager();
 manager.onProgress = (_u, done, total) => { enterBtn.textContent = `Loading ${Math.round(done / total * 100)}%`; };
 const loader = new THREE.TextureLoader(manager);
 await Promise.all(ART.map((a, i) => loader.loadAsync(`art/${a.file}.jpg`).then(t => hang(a, t, i))));
+
+// Capture the finished room into an environment map: it lights every
+// surface with the room's own bounce light and gives the floor and the
+// glazes their blurred reflections.
+{
+  const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+  const cubeCam = new THREE.CubeCamera(0.1, 60, cubeRT);
+  cubeCam.position.set(0, 1.4, 5.6);
+  scene.add(cubeCam);
+  cubeCam.update(renderer, scene);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromCubemap(cubeRT.texture).texture;
+  scene.environmentIntensity = 0.55;
+  pmrem.dispose(); cubeRT.dispose(); scene.remove(cubeCam);
+}
+
+/* ---------------- post-processing ---------------- */
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+composer.setPixelRatio(Math.min(devicePixelRatio, 2));
+composer.setSize(innerWidth, innerHeight);
+composer.addPass(new RenderPass(scene, camera));
+let gtao = null;
+if (!LOW) {
+  gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+  gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+  gtao.blendIntensity = 0.9;
+  composer.addPass(gtao);
+}
+composer.addPass(new OutputPass());
+// a photograph's finish: faint vignette and film grain
+const lens = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 q = vUv - 0.5;
+      c.rgb *= mix(1.0, 0.86, smoothstep(0.25, 0.85, dot(q, q) * 2.2));
+      c.rgb += (h(gl_FragCoord.xy + fract(uTime) * 91.0) - 0.5) * 0.022;
+      gl_FragColor = c;
+    }`,
+});
+composer.addPass(lens);
+
 enterBtn.disabled = false;
 enterBtn.textContent = 'Enter the gallery';
 
@@ -473,6 +603,9 @@ let glide = null;
 const keys = new Set();
 const joy = { x: 0, y: 0 };
 
+// for scripted screenshots: __gallery.view(x, y, z, yawDeg, pitchDeg)
+window.__gallery = { view(x, y, z, yaw = 0, pitch = 0) { player.pos.set(x, y, z); player.yaw = yaw * Math.PI / 180; player.pitch = pitch * Math.PI / 180; player.vel.set(0, 0, 0); } };
+
 function applyCamera() {
   camera.position.copy(player.pos);
   camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
@@ -483,7 +616,7 @@ function collide(p) {
   const r = RADIUS;
   p.x = THREE.MathUtils.clamp(p.x, -ROOM.w / 2 + r, ROOM.w / 2 - r);
   p.z = THREE.MathUtils.clamp(p.z, -ROOM.d / 2 + r, ROOM.d / 2 - r);
-  for (const b of [CENTER_WALL, BENCH]) {
+  for (const b of [CENTER_WALL, BENCH, PLINTH_BOX]) {
     const x0 = b.x0 - r, x1 = b.x1 + r, z0 = b.z0 - r, z1 = b.z1 + r;
     if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1) {
       const push = [[p.x - x0, 'x', x0], [x1 - p.x, 'x', x1], [p.z - z0, 'z', z0], [z1 - p.z, 'z', z1]].sort((a, b) => a[0] - b[0])[0];
@@ -682,6 +815,7 @@ canvas.addEventListener('pointerleave', () => { mouse = null; });
 addEventListener('resize', () => {
   fitFov();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
   if (mode === 'inspect' && current >= 0) {          // re-frame for the new size
     const v = viewPoint(current);
     player.pos.copy(v.pos); Object.assign(shift, v.shift);
@@ -736,7 +870,8 @@ renderer.setAnimationLoop((t) => {
   }
 
   applyCamera();
-  renderer.render(scene, camera);
+  lens.uniforms.uTime.value = t * 0.001;
+  composer.render(dt);
 });
 </script>
 </body>
