@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Selected Works — a walk-through gallery</title>
+<script>
+  // Served as /art-gallery (no trailing slash), relative paths like vendor/… and art/…
+  // would resolve from the site root. Point them back into this folder.
+  if (!location.pathname.endsWith('/') && !location.pathname.endsWith('.html')) {
+    const b = document.createElement('base');
+    b.href = location.pathname + '/';
+    document.head.prepend(b);
+  }
+</script>
 <style>
   :root {
     --ink: #24211e;
