@@ -147,6 +147,7 @@
 
 <script type="module">
 import * as THREE from './vendor/three.module.js';
+import { initSketchbook } from './sketchbook.js';
 
 /* ------------------------------------------------------------------
    The collection. Titles and notes are placeholders: rename freely.
@@ -554,6 +555,7 @@ document.getElementById('tour').onclick = () => inspect(0);
 /* ---------------- intro ---------------- */
 enterBtn.onclick = () => {
   document.getElementById('intro').classList.add('hidden');
+  document.body.classList.add('entered');
   if (!isTouch) canvas.requestPointerLock?.();
   setTimeout(() => document.getElementById('hint').style.opacity = 0, 9000);
 };
@@ -563,7 +565,16 @@ document.addEventListener('pointerlockchange', () => {
   document.body.classList.toggle('locked', document.pointerLockElement === canvas);
 });
 
+// the sketchbook opens from the little book in the bottom-right corner
+initSketchbook({
+  onOpen() {
+    if (document.pointerLockElement) document.exitPointerLock();
+    keys.clear(); joy.x = joy.y = 0; player.vel.set(0, 0, 0); setTip(-1);
+  },
+});
+
 addEventListener('keydown', e => {
+  if (document.body.classList.contains('book-open')) return;
   if (document.getElementById('intro').classList.contains('hidden') === false) return;
   const k = e.key.toLowerCase();
   if (mode === 'inspect' || mode === 'glide' && current >= 0) {
@@ -674,6 +685,7 @@ const timer = new THREE.Timer();
 const fwd = new THREE.Vector3(), rgt = new THREE.Vector3(), wish = new THREE.Vector3();
 renderer.setAnimationLoop((t) => {
   timer.update(t);
+  if (document.body.classList.contains('book-open')) return;   // the sketchbook covers the room
   const dt = Math.min(timer.getDelta(), 0.05);
 
   if (mode === 'glide') {
