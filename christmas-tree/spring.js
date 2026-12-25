@@ -19,14 +19,16 @@ export function builtInSpring(x, v, target, stiffness, damping, dt) {
   return [x, v];
 }
 
-// TODO(Lydia): write your own spring here, then open motion.html and switch on
-// "Use my spring". Try it without copying the one above: the three steps are
-// in the note at the top. Until it returns numbers, the built-in one is used.
+// The same spring in everyday words, for comparing in motion.html ("Use my spring").
+// Change a line here, switch it on there, and watch what happens to the branch.
 export function mySpring(x, v, target, stiffness, damping, dt) {
-  // 1. acceleration = ...
-  // 2. v = ...
-  // 3. x = ...
-  // return [x, v];
+  const distance = target - x;              // how far from where it wants to rest
+  const pull = distance * stiffness;        // further away = pulled harder
+  const drag = v * damping;                 // moving faster = slowed down more
+  const acceleration = pull - drag;         // 1. how the speed is about to change
+  v = v + acceleration * dt;                // 2. the new speed
+  x = x + v * dt;                           // 3. the new position
+  return [x, v];
 }
 
 const KEY = "tinsel-spring";

@@ -11,6 +11,7 @@ import { buildRecipe, recipeFromPixels } from "./recipe.js";
 import { Branches, Pendulum, Clock } from "./physics.js";
 import { spring } from "./spring.js";
 import { startCamera, loadHands, HandTracker } from "./hands.js";
+import { drawTracking } from "./tracking.js";
 import { GLOW } from "./brand.js";
 import * as sound from "./sound.js";
 
@@ -118,7 +119,7 @@ function stepPuffs(dt) {
 // ---------------------------------------------------------------- grabbers
 // One for each hand, finger or mouse. {id, x, y, down, lead, holds: item | "tree" | null}
 const grabbers = new Map(); let stretch = null;
-const REACH = 0.075;                                                  // how close a pinch has to be, in screen heights
+const REACH = 0.095;                                                  // how close a hand has to be, in screen heights
 function under(g) {
   let best = null, bd = 1e9; const p = {}; const reach = g.kind === "hand" ? REACH : .02;
   for (const it of items) {
@@ -131,16 +132,21 @@ function under(g) {
 }
 function grab(g) {
   sound.wake(); if (screen !== "tree") return;
-  const hit = under(g);
+  // While the tree is still tiny, the lead's hands always take the tree. After that,
+  // a second closed hand joins the first one on the tree.
+  const growing = g.kind === "hand" && g.lead && ((!hinted.grow && size.goal < .45) || [...grabbers.values()].some((o) => o !== g && o.holds === "tree"));
+  const hit = growing ? null : under(g);
   if (hit) {
     if (hit.entry && hit.pop !== undefined) { const it = newItem(hit.entry); it.scale = hit.obj.scale.x; it.obj.position.copy(hit.obj.position); it.hook.copy(hit.obj.position); it.hook.y += it.top * it.scale; it.z = hit.obj.position.z; hit.pop = -.25; hit.obj.scale.setScalar(.001); g.holds = it; it.fresh = true; }
     else { it_grab(hit); g.holds = hit; }
     g.dx = 0; sound.chime(Math.random() * .4 + .5, .35); say(""); return;
   }
-  if (!g.lead) return;                                                  // only the lead turns and grows the tree
+  if (g.lead) takeTree(g);                                              // only the lead turns and grows the tree
+}
+function takeTree(g) {
   g.holds = "tree"; g.px = g.x; spin.v *= .3;
   const both = [...grabbers.values()].filter((o) => o.holds === "tree");
-  if (both.length === 2) stretch = { a: both[0], b: both[1], d: Math.max(.05, gap(both[0].x, both[0].y, both[1].x, both[1].y)), s: size.goal };
+  if (both.length === 2) stretch = { a: both[0], b: both[1], d: Math.max(.16, gap(both[0].x, both[0].y, both[1].x, both[1].y)), s: size.goal };
 }
 function it_grab(it) { it.z = it.obj.position.z; release(it); it.state = "held"; it.swing.ready = it.swing.ready && !it.nestle; }
 function drop(g) {
@@ -162,14 +168,18 @@ function nearest(it) {
 // The two biggest hands are the closest to the laptop: that person leads.
 let leadIds = new Set();
 function chooseLead(hands) {
-  const busy = [...grabbers.values()].some((g) => g.holds === "tree" && g.kind === "hand"); if (busy) return;
-  const big = Math.max(0, ...hands.map((h) => h.size * (leadIds.has(h.id) ? 1.25 : 1)));
-  leadIds = new Set(hands.filter((h) => h.size * (leadIds.has(h.id) ? 1.25 : 1) > big * .74).sort((a, b) => b.size - a.size).slice(0, 2).map((h) => h.id));
+  if ([...grabbers.values()].some((g) => g.holds === "tree" && g.kind === "hand") && hands.some((h) => leadIds.has(h.id)) && leadIds.size > 1) return;
+  const near = [...hands].sort((a, b) => b.size * (leadIds.has(b.id) ? 1.25 : 1) - a.size * (leadIds.has(a.id) ? 1.25 : 1))[0]; if (!near) return leadIds = new Set();
+  // Their other hand: a similar size, close by, and usually the opposite side. A tilted hand looks
+  // much smaller, so this is a loose match, never "nearly as big as the first".
+  const like = (h) => h.size / near.size + (leadIds.has(h.id) ? .3 : 0) + (h.side && h.side !== near.side ? .3 : 0) - gap(h.x, h.y, near.x, near.y) * .2;
+  const other = hands.filter((h) => h !== near && h.size > near.size * .5).sort((p, q) => like(q) - like(p))[0];
+  leadIds = new Set([near.id, other?.id].filter(Boolean));
 }
 function setGrabber(id, kind, x, y, down, lead) {
   let g = grabbers.get(id); if (!g) grabbers.set(id, g = { id, kind, holds: null, down: false, x, y, dx: 0 });
   g.dx = x - g.x; g.x = x; g.y = y; g.lead = lead;
-  if (down && !g.down) { g.down = true; const b = kind === "hand" && document.elementFromPoint(x * innerWidth, y * innerHeight)?.closest?.("button"); if (b) { sound.wake(); b.click(); } else grab(g); }
+  if (down && !g.down) { g.down = true; const b = kind === "hand" && document.elementFromPoint(x * innerWidth, y * innerHeight)?.closest?.("button"); g.pressed = !!b; if (b) { sound.wake(); b.click(); } else grab(g); }
   else if (!down && g.down) { g.down = false; drop(g); }
   return g;
 }
@@ -185,7 +195,7 @@ const clock = new Clock();
 function carry(g, dt) {
   const it = g.holds; if (!it) return;
   if (it === "tree") {
-    if (stretch) { if (stretch.a === g) { size.goal = clamp(stretch.s * gap(stretch.a.x, stretch.a.y, stretch.b.x, stretch.b.y) / stretch.d, SMALL, BIG); hinted.grow ||= size.goal > .5; } return; }
+    if (stretch) { if (stretch.a === g) { size.goal = clamp(stretch.s * (gap(stretch.a.x, stretch.a.y, stretch.b.x, stretch.b.y) / stretch.d) ** 1.7, SMALL, BIG); hinted.grow ||= size.goal > .5; } return; }
     const d = (g.x - g.px) * camera.aspect; g.px = g.x; spin.a += d * 2.6; if (dt > 0) spin.v = lerp(spin.v, d * 2.6 / dt, .35); hinted.spin ||= Math.abs(d) > .003; return;
   }
   const s = nearest(it), front = root.position.z + .55 * size.now + .2, z = s ? spotWorld(s, tmp).z + .05 : Math.max(front, .35);
@@ -243,9 +253,9 @@ function coach(now) {
   if (sayUntil) { if (now < sayUntil) return; say(""); }
   if (screen !== "tree") return; const cam = hasCamera && tracker; let t = "";
   if (hasCamera && !tracker) t = "Getting ready to see your hands…";
-  else if (!hinted.grow) t = cam ? "Pinch with both hands and pull them apart to grow the tree" : "Scroll to grow the tree";
-  else if (!hinted.hang) t = cam ? "Pinch an ornament, carry it to a branch, and let go" : "Drag an ornament onto a branch";
-  else if (!hinted.spin) t = cam ? "Pinch beside the tree and sweep to turn it" : "Drag the tree to turn it";
+  else if (!hinted.grow) t = cam ? "Close both hands, then pull them apart to grow the tree" : "Scroll to grow the tree";
+  else if (!hinted.hang) t = cam ? "Close your hand on an ornament, carry it to a branch, then open" : "Drag an ornament onto a branch";
+  else if (!hinted.spin) t = cam ? "Close one hand on the tree and sweep to turn it" : "Drag the tree to turn it";
   if (t !== said) say(t);
 }
 
@@ -280,6 +290,10 @@ $("#add").onclick = () => $("#file").click(); $("#file").onchange = (e) => { add
 $("#more").onclick = () => { page = (page + 1) % pages(); fillTray(); };
 $("#lights").onclick = () => setLights(light.goal < .5);
 function setLights(on) { light.goal = on ? 1 : 0; if (on && light.now < .1) light.top = -.2; $("#lights").setAttribute("aria-pressed", on); room.goal = on ? .62 : 1; if (on) sound.tada(); }
+const resize1 = (k) => () => { size.goal = clamp(size.goal * k, SMALL, BIG); hinted.grow ||= size.goal > .5; save(); };
+$("#bigger").onclick = resize1(1.4); $("#smaller").onclick = resize1(1 / 1.4);
+let showHands = localStorage.getItem("tinsel-hands") !== "off";
+$("#seehands").onclick = () => { showHands = !showHands; localStorage.setItem("tinsel-hands", showHands ? "on" : "off"); $("#seehands").setAttribute("aria-pressed", showHands); }; $("#seehands").setAttribute("aria-pressed", showHands);
 $("#undo").onclick = () => { const it = history.pop(); if (it && items.includes(it)) { remove(it); sound.rustle(); save(); } };
 $("#clear").onclick = () => { // press twice, so nobody clears the tree by accident
   const b = $("#clear"); if (b.dataset.sure) { [...items].forEach(remove); history.length = 0; delete b.dataset.sure; b.textContent = "Start over"; save(); }
@@ -317,7 +331,7 @@ function dressUp(n) { // the start screen (and ?demo) shows a finished tree
 }
 
 // ---------------------------------------------------------------- camera
-let tracker = null, texture = null; const crop = { x0: 0, y0: 0, w: 1, h: 1, aspect: 1 };
+let tracker = null, texture = null, handState = "off", brightness = 1; const crop = { x0: 0, y0: 0, w: 1, h: 1, aspect: 1 };
 function fitVideo() { // cover the screen like background-size: cover, and mirror it
   if (!texture) return; const va = video.videoWidth / video.videoHeight, sa = camera.aspect; crop.w = Math.min(1, sa / va); crop.h = Math.min(1, va / sa); crop.x0 = (1 - crop.w) / 2; crop.y0 = (1 - crop.h) / 2; crop.aspect = sa;
   texture.wrapS = THREE.RepeatWrapping; texture.repeat.set(-crop.w, crop.h); texture.offset.set(1 - crop.x0, crop.y0);
@@ -325,7 +339,7 @@ function fitVideo() { // cover the screen like background-size: cover, and mirro
 const eye = document.createElement("canvas"); eye.width = 16; eye.height = 9; const eyeX = eye.getContext("2d", { willReadFrequently: true }); let nextLook = 0; const roomLight = new THREE.Color(1, 1, 1);
 function matchRoom(now) { // tint and brighten the tree's light to match your room, so it looks like it's really there
   if (now < nextLook || video.readyState < 2) return; nextLook = now + 500; eyeX.drawImage(video, 0, 0, 16, 9); const d = eyeX.getImageData(0, 0, 16, 9).data; let r = 0, g = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-  const n = d.length / 4 * 255, m = Math.max(.05, (r + g + b) / 3 / n); roomLight.lerp(tmpC.setRGB(r / n / m, g / n / m, b / n / m), .3); dim = lerp(dim, clamp(.55 + m * .95, .6, 1.15), .3);
+  const n = d.length / 4 * 255, m = Math.max(.05, (r + g + b) / 3 / n); brightness = m; roomLight.lerp(tmpC.setRGB(r / n / m, g / n / m, b / n / m), .3); dim = lerp(dim, clamp(.55 + m * .95, .6, 1.15), .3);
 }
 const tmpC = new THREE.Color(), hemiBase = new THREE.Color(GLOW.hemi[0]);
 async function begin(withCamera) {
@@ -335,7 +349,7 @@ async function begin(withCamera) {
     b.disabled = true; b.textContent = "Waiting for your camera…";
     try { await startCamera(video); hasCamera = true; } catch (e) { b.disabled = false; b.textContent = "Turn on the camera"; const p = $("#start .small"); p.textContent = e.name === "NotAllowedError" ? "The browser blocked the camera. Allow it from the icon in the address bar, then try again." : e.name === "NotReadableError" ? "Another app is using the camera. Close it, then try again." : "I couldn't find a camera. You can still use a mouse."; return; }
     texture = new THREE.VideoTexture(video); texture.colorSpace = THREE.SRGBColorSpace; scene.background = texture; fitVideo(); video.addEventListener("resize", fitVideo); film.uniforms.uMist.value = .62; film.uniforms.uGrain.value = .028; film.uniforms.uFade.value = .03;
-    loadHands().then((m) => { tracker = new HandTracker(m, video); }).catch((e) => { console.warn(e); hasCamera = false; say("Hand tracking couldn't load, so use the mouse for now. Check your internet and reload to try again.", 9000); });
+    handState = "loading"; loadHands().then((m) => { tracker = new HandTracker(m, video); handState = "ready"; }).catch((e) => { console.warn(e); handState = "failed"; say("Hand tracking couldn't load, so use the mouse for now. Check your internet and reload to try again.", 9000); });
   }
   screen = "tree"; document.body.dataset.screen = "tree"; [...items].forEach(remove); history.length = 0; at.goal = 0; spin.v = 0;
   const s = restore(); size.goal = s || SMALL; if (s) hinted.grow = hinted.hang = true; else { size.now = .14; size.v = 1.2; } puff(V(0, -.3, .2), 40); light.goal = .8; light.top = 9; $("#lights").setAttribute("aria-pressed", "true"); fillTray();
@@ -343,11 +357,11 @@ async function begin(withCamera) {
 $("#go").onclick = () => begin(true); $("#mouse").onclick = () => begin(false);
 
 // ---------------------------------------------------------------- every frame
-let last = performance.now(), slow = 0, ratio = Math.min(devicePixelRatio, 1.6), tick = 0;
+let screenFps = 60, last = performance.now(), slow = 0, ratio = Math.min(devicePixelRatio, 1.6), tick = 0;
 function resize() { stage.resize(ratio); fitVideo(); }
 function readHands(now) {
   if (!tracker) return; const hands = tracker.update(now, crop); chooseLead(hands); const seen = new Set();
-  for (const h of hands) { seen.add(h.id); const g = setGrabber(h.id, "hand", h.x, h.y, h.pinching, leadIds.has(h.id)); if (!g.el) { g.el = document.createElement("div"); g.el.className = "hand"; g.el.innerHTML = "<i></i>"; $("#cursors").append(g.el); } g.el.style.transform = `translate(${h.x * innerWidth}px,${h.y * innerHeight}px)`; g.el.className = `hand${g.lead ? " lead" : ""}${h.pinching ? " shut" : ""}`; }
+  for (const h of hands) { seen.add(h.id); const g = setGrabber(h.id, "hand", h.x, h.y, h.closed, leadIds.has(h.id)); if (g.down && !g.holds && g.lead && !g.pressed) takeTree(g); if (!g.el) { g.el = document.createElement("div"); g.el.className = "hand"; g.el.innerHTML = "<i></i>"; $("#cursors").append(g.el); } g.el.style.transform = `translate(${h.x * innerWidth}px,${h.y * innerHeight}px)`; g.el.className = `hand${g.lead ? " lead" : ""}${h.closed ? " shut" : ""}`; g.el.firstChild.style.transform = `scale(${.15 + .5 * h.grip})`; }
   for (const id of [...grabbers.keys()]) if (id.startsWith("hand") && !seen.has(id)) loseGrabber(id);
 }
 function frame(now) {
@@ -361,6 +375,8 @@ function frame(now) {
   scene.backgroundIntensity = hasCamera ? lerp(1, .5, (1 - room.now) / .38) : 1; key.intensity = GLOW.key.power * k; hemi.intensity = GLOW.hemi[2] * k; hemi.color.copy(hemiBase).multiply(roomLight); scene.environmentIntensity = .4 + .6 * k; glow.intensity = light.now * .7 * size.now; glow.position.set(root.position.x, root.position.y + size.now, -.3);
   if (tick % 2 === 0) renderer.shadowMap.needsUpdate = true;
   film.uniforms.uTime.value = calm.matches ? 0 : now % 97; coach(now); stage.composer.render();
+  screenFps = lerp(screenFps, 1 / Math.max(real, .004), .05);
+  drawTracking({ on: showHands && hasCamera && screen === "tree" && !hideTray, now, tracker, state: handState, brightness, screenFps, holds: (id) => { const h = grabbers.get(id)?.holds; return h === "tree" ? (stretch ? "Growing the tree" : "Turning the tree") : h ? "Holding an ornament" : ""; } });
   // If the laptop struggles, draw fewer pixels rather than fewer frames.
   slow = lerp(slow, real, .04); if (tick > 90 && slow > .027 && ratio > .8) { ratio = Math.max(.8, ratio * .82); slow = .016; tick = 0; resize(); }
 }
