@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tinsel studio</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;600&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#efbcb8;color:#5a2a3a;font:500 15px/1.35 Figtree,system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+.bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 18px;max-width:calc(100vw - 24px);padding:8px 10px;border-radius:30px;background:#fff4ef;box-shadow:0 8px 28px rgba(120,50,60,.28)}
+.set{display:flex;gap:2px}
+button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+button:hover{background:rgba(90,42,58,.08)}button[aria-pressed=true]{background:#5a2a3a;color:#fff4ef}
+button:focus-visible,input:focus-visible{outline:3px solid #a3204a;outline-offset:2px}
+label{display:flex;align-items:center;gap:10px;padding-right:12px;font-weight:600;white-space:nowrap}input{accent-color:#a3204a;width:110px}
+#name{position:fixed;left:50%;top:26px;transform:translateX(-50%);padding:10px 20px;border-radius:22px;background:#fff4ef;font-weight:600;font-size:17px;transition:opacity .2s}#name:empty{opacity:0}
+.shot .bar,.shot #name{display:none}
+</style>
+<script type="importmap">{"imports":{"three":"../art-gallery/vendor/three.module.js","three/addons/":"./vendor/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="3D Christmas tree. Drag to spin, scroll to zoom."></canvas>
+<div id="name" role="status"></div>
+<div class="bar">
+  <div class="set" role="group" aria-label="Look" id="looks">
+    <button data-look="glow">Glow</button><button data-look="jewel">Jewelled</button><button data-look="pink">Pink tinsel</button><button data-look="snow">Snowy</button><button data-look="blush">Blush</button>
+  </div>
+  <div class="set"><button id="shelf" aria-pressed="false">Ornaments</button><button id="lights" aria-pressed="false">Lights</button></div>
+  <label>Fullness <input id="full" type="range" min="0" max="1" step="0.05" value="1"></label>
+</div>
+<script type="module" src="./studio.js"></script>
+</body>
+</html>
