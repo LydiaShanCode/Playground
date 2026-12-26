@@ -12,6 +12,7 @@ import { Branches, Pendulum, Clock } from "./physics.js";
 import { spring } from "./spring.js";
 import { startCamera, loadHands, HandTracker } from "./hands.js";
 import { drawTracking } from "./tracking.js";
+import { drawGesture, playGuide } from "./gestures.js";
 import { GLOW } from "./brand.js";
 import * as sound from "./sound.js";
 
@@ -28,7 +29,7 @@ root.add(tree.group, makeSkirt()); scene.add(root);
 const HALF = () => Math.tan(camera.fov * Math.PI / 360) * camera.position.z;   // half the visible height at the tree
 
 const SMALL = 0.20, BIG = 0.98;
-const size = { now: 0.72, v: 0, goal: 0.72 }, spin = { a: 0.3, v: 0, last: 0 }, at = { x: 0, goal: 0 };
+const size = { now: 0.72, v: 0, goal: 0.72 }, spin = { a: 0.3, v: 0, last: 0 }, at = { x: 0, goal: 0, lift: 0 };
 let screen = "start", hasCamera = false, light = { now: 0.8, goal: 0.8, top: 9 }, dim = 1, room = { now: 1, goal: 1 };
 
 // Every place an ornament can hang, plus the very top for the star.
@@ -72,10 +73,11 @@ function fillTray() {
   tray = all.slice(from, from + TRAY).map((e, i) => ({ entry: e, i, obj: e.waiting ? waitingBall(e) : model(e), pop: -(i + 1) * 0.05, k: 0, v: 0 }));
   for (const t of tray) { t.obj.scale.setScalar(.0001); scene.add(t.obj); }
 }
-// Two columns, one each side, so people on both sides can reach.
+// Two columns, one each side, so people on both sides can reach. They sit in from
+// the edges, because a hand that's half out of the picture can't be tracked.
 function trayPlace(t, now, out) {
   const left = t.i % 2 === 0, row = Math.floor(t.i / 2), wide = camera.aspect > 1.05;
-  const x = wide ? (left ? 0.07 : 0.93) + (row % 2 ? (left ? 0.035 : -0.035) : 0) : (left ? 0.1 : 0.9), y = 0.17 + row * (wide ? 0.158 : 0.13);
+  const x = wide ? (left ? 0.13 : 0.87) + (row % 2 ? (left ? 0.04 : -0.04) : 0) : (left ? 0.12 : 0.88), y = 0.17 + row * (wide ? 0.138 : 0.125);
   return fromScreen(x, y + (calm.matches ? 0 : Math.sin(now / 1400 + t.i * 1.7) * 0.008), 0.9, out);
 }
 const mist = mistTexture(.5, .5, 1.0);
@@ -123,34 +125,53 @@ const REACH = 0.095;                                                  // how clo
 function under(g) {
   let best = null, bd = 1e9; const p = {}; const reach = g.kind === "hand" ? REACH : .02;
   for (const it of items) {
-    if (it.state === "held") continue; toScreen(it.obj.position, p); const r = it.s * size.now / HALF() / 2, d = gap(g.x, g.y, p.x, p.y) - r;
+    if (it.state !== "hung") continue; toScreen(it.obj.position, p); const r = it.s * size.now / HALF() / 2, d = gap(g.x, g.y, p.x, p.y) - r;
     const behind = it.obj.position.z < root.position.z - .02 ? .2 : 0; if (behind) continue;
     if (d < reach && d - it.obj.position.z * .05 < bd) { bd = d - it.obj.position.z * .05; best = it; }
   }
   for (const t of tray) { if (t.entry.waiting) continue; toScreen(t.obj.position, p); const d = gap(g.x, g.y, p.x, p.y) - .045; if (d < reach && d < bd) { bd = d; best = t; } }
   return best;
 }
-function grab(g) {
-  sound.wake(); if (screen !== "tree") return;
-  // While the tree is still tiny, the lead's hands always take the tree. After that,
-  // a second closed hand joins the first one on the tree.
-  const growing = g.kind === "hand" && g.lead && ((!hinted.grow && size.goal < .45) || [...grabbers.values()].some((o) => o !== g && o.holds === "tree"));
-  const hit = growing ? null : under(g);
-  if (hit) {
-    if (hit.entry && hit.pop !== undefined) { const it = newItem(hit.entry); it.scale = hit.obj.scale.x; it.obj.position.copy(hit.obj.position); it.hook.copy(hit.obj.position); it.hook.y += it.top * it.scale; it.z = hit.obj.position.z; hit.pop = -.25; hit.obj.scale.setScalar(.001); g.holds = it; it.fresh = true; }
-    else { it_grab(hit); g.holds = hit; }
-    g.dx = 0; sound.chime(Math.random() * .4 + .5, .35); say(""); return;
-  }
-  if (g.lead) takeTree(g);                                              // only the lead turns and grows the tree
+function near(g, t) { if (t.state && t.state !== "hung") return 1e9; toScreen(t.obj.position, q2d); return gap(g.x, g.y, q2d.x, q2d.y) - .045; }
+const q2d = {};
+function take(g, hit) {
+  if (hit.entry && hit.pop !== undefined) { const it = newItem(hit.entry); it.scale = hit.obj.scale.x; it.obj.position.copy(hit.obj.position); it.hook.copy(hit.obj.position); it.hook.y += it.top * it.scale; it.z = hit.obj.position.z; hit.pop = -.25; hit.obj.scale.setScalar(.001); g.holds = it; it.fresh = true; }
+  else { it_grab(hit); g.holds = hit; }
+  sound.chime(Math.random() * .4 + .5, .35); say("");
 }
-function takeTree(g) {
-  g.holds = "tree"; g.px = g.x; spin.v *= .3;
-  const both = [...grabbers.values()].filter((o) => o.holds === "tree");
-  if (both.length === 2) stretch = { a: both[0], b: both[1], d: Math.max(.16, gap(both[0].x, both[0].y, both[1].x, both[1].y)), s: size.goal };
+// Mouse and touch: a press is always on purpose, so anywhere empty turns the tree.
+function grab(g) { sound.wake(); if (screen !== "tree") return; const hit = under(g); if (hit) take(g, hit); else takeTree(g); }
+function takeTree(g) { g.holds = "tree"; g.px = g.x; spin.v *= .3; }
+
+// Hands: a closed hand might mean "grab", or it might just be relaxed. So a hand
+// only acts if it closes ON something, and gets a short moment to do it.
+//   on a button      -> presses it (if it was already hovering there)
+//   both lead hands  -> grow the tree
+//   on an ornament   -> takes it
+//   on the tree      -> turns it (lead only)
+//   on empty air     -> nothing, until it opens again
+const MOMENT = 300, FALLING = 1.1;                                       // milliseconds; screen heights a second
+function onTree(g) {
+  const base = toScreen(root.position, {}), tip = toScreen(tmp2.copy(root.position).setY(root.position.y + HEIGHT * size.now), {}), k = (g.y - tip.y) / (base.y - tip.y);
+  return k > -.08 && k < 1.12 && Math.abs(g.x - base.x) * camera.aspect < clamp(k, .1, 1) * radiusAt(tree.style, .1) * size.now / HALF() / 2 + .06;
 }
+function tryGrab(g, now) {
+  if (g.hand.vy > FALLING || g.y > 1 || g.x < 0 || g.x > 1) { if (now - g.since > MOMENT) g.spent = true; return; }    // an arm dropping out of the way
+  if (g.over && g.since - g.overAt > 250) { sound.wake(); g.over.click(); g.spent = true; return; }
+  const other = g.lead && [...grabbers.values()].find((o) => o !== g && o.kind === "hand" && o.lead && o.down && !o.hand.stale && (o.holds === "tree" || !o.holds)), starting = !hinted.grow && size.goal < .45;
+  const hit = g.hover && near(g, g.hover) < REACH * 1.5 ? g.hover : under(g);
+  if (other && (starting || other.holds === "tree" || !hit)) return growTree(g, other);
+  if (starting && g.lead) return;                                        // still tiny: wait for the second hand
+  if (hit) { take(g, hit); g.spent = true; }
+  else if (g.lead && onTree(g)) { takeTree(g); g.spent = true; }
+  else if (now - g.since > MOMENT) g.spent = true;
+}
+function growTree(a, b) { for (const g of [a, b]) { g.holds = "tree"; g.spent = true; } stretch = { a, b }; holdStretch(); }
+const spread = () => Math.max(.16, gap(stretch.a.x, stretch.a.y, stretch.b.x, stretch.b.y));
+function holdStretch() { stretch.d = spread(); stretch.s = size.goal; }                                                   // measure from here
 function it_grab(it) { it.z = it.obj.position.z; release(it); it.state = "held"; it.swing.ready = it.swing.ready && !it.nestle; }
 function drop(g) {
-  const it = g.holds; g.holds = null; if (stretch && (stretch.a === g || stretch.b === g)) { stretch = null; save(); }
+  const it = g.holds; g.holds = null; if (stretch && (stretch.a === g || stretch.b === g)) { stretch.a.holds = stretch.b.holds = null; stretch = null; save(); }  // letting go with one hand ends it for both, so the tree doesn't spin
   if (!it || it === "tree") return;
   const s = nearest(it);
   if (s) { hang(it, s); history.push(it); if (it.fresh) { it.fresh = false; hinted.hang = true; } } else { it.state = "falling"; it.drop = 0; }
@@ -168,7 +189,7 @@ function nearest(it) {
 // The two biggest hands are the closest to the laptop: that person leads.
 let leadIds = new Set();
 function chooseLead(hands) {
-  if ([...grabbers.values()].some((g) => g.holds === "tree" && g.kind === "hand") && hands.some((h) => leadIds.has(h.id)) && leadIds.size > 1) return;
+  if (stretch && hands.some((h) => leadIds.has(h.id))) return;
   const near = [...hands].sort((a, b) => b.size * (leadIds.has(b.id) ? 1.25 : 1) - a.size * (leadIds.has(a.id) ? 1.25 : 1))[0]; if (!near) return leadIds = new Set();
   // Their other hand: a similar size, close by, and usually the opposite side. A tilted hand looks
   // much smaller, so this is a loose match, never "nearly as big as the first".
@@ -179,11 +200,12 @@ function chooseLead(hands) {
 function setGrabber(id, kind, x, y, down, lead) {
   let g = grabbers.get(id); if (!g) grabbers.set(id, g = { id, kind, holds: null, down: false, x, y, dx: 0 });
   g.dx = x - g.x; g.x = x; g.y = y; g.lead = lead;
-  if (down && !g.down) { g.down = true; const b = kind === "hand" && document.elementFromPoint(x * innerWidth, y * innerHeight)?.closest?.("button"); g.pressed = !!b; if (b) { sound.wake(); b.click(); } else grab(g); }
+  if (kind === "hand") return g;                                         // hands go through tryGrab
+  if (down && !g.down) { g.down = true; grab(g); }
   else if (!down && g.down) { g.down = false; drop(g); }
   return g;
 }
-function loseGrabber(id) { const g = grabbers.get(id); if (!g) return; drop(g); g.el?.remove(); grabbers.delete(id); }
+function loseGrabber(id) { const g = grabbers.get(id); if (!g) return; g.over?.classList.remove("near"); drop(g); g.el?.remove(); grabbers.delete(id); }
 
 canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); canvas.classList.add("hold"); setGrabber("p" + e.pointerId, "pointer", e.clientX / innerWidth, e.clientY / innerHeight, true, true); });
 canvas.addEventListener("pointermove", (e) => { if (grabbers.has("p" + e.pointerId)) setGrabber("p" + e.pointerId, "pointer", e.clientX / innerWidth, e.clientY / innerHeight, true, true); });
@@ -195,7 +217,13 @@ const clock = new Clock();
 function carry(g, dt) {
   const it = g.holds; if (!it) return;
   if (it === "tree") {
-    if (stretch) { if (stretch.a === g) { size.goal = clamp(stretch.s * (gap(stretch.a.x, stretch.a.y, stretch.b.x, stretch.b.y) / stretch.d) ** 1.7, SMALL, BIG); hinted.grow ||= size.goal > .5; } return; }
+    if (stretch) {
+      if (stretch.a !== g) return;
+      // Lost sight of a hand? Freeze, then carry on from the same size when it's back.
+      if (stretch.a.hand.stale || stretch.b.hand.stale) { stretch.lost = true; return; } if (stretch.lost) { stretch.lost = false; holdStretch(); }
+      const want = clamp(stretch.s * (spread() / stretch.d) ** 1.7, SMALL, BIG), most = 1.5 * dt; size.goal += clamp(want - size.goal, -most, most); hinted.grow ||= size.goal > .5; return;
+    }
+    if (g.hand?.stale) { g.lost = true; return; } if (g.lost) { g.lost = false; g.px = g.x; }
     const d = (g.x - g.px) * camera.aspect; g.px = g.x; spin.a += d * 2.6; if (dt > 0) spin.v = lerp(spin.v, d * 2.6 / dt, .35); hinted.spin ||= Math.abs(d) > .003; return;
   }
   const s = nearest(it), front = root.position.z + .55 * size.now + .2, z = s ? spotWorld(s, tmp).z + .05 : Math.max(front, .35);
@@ -208,8 +236,8 @@ function stepAll(dt) {
   [size.now, size.v] = spring(size.now, size.v, size.goal, 70, 9.5, dt); if (size.now < .12) { size.now = .12; size.v = 0; }
   const held = [...grabbers.values()].some((g) => g.holds === "tree"); if (!held) { spin.v *= Math.exp(-1.15 * dt); spin.a += spin.v * dt; } else spin.v *= Math.exp(-6 * dt);
   const vNow = (spin.a - spin.prev) / dt || 0; spin.prev = spin.a; spin.smooth = lerp(spin.smooth ?? 0, vNow, .12); const acc = clamp((spin.smooth - (spin.last ?? 0)) / dt, -60, 60); spin.last = spin.smooth;
-  at.x += (at.goal - at.x) * (1 - Math.exp(-4 * dt));
-  root.rotation.y = -spin.a * -1; root.scale.setScalar(size.now); root.position.set(at.x, lerp(-.42, -1.24, clamp((size.now - SMALL) / (BIG - SMALL), 0, 1.1)), 0);
+  at.x += (at.goal - at.x) * (1 - Math.exp(-4 * dt)); if (screen === "tree") at.lift *= Math.exp(-4 * dt);
+  root.rotation.y = -spin.a * -1; root.scale.setScalar(size.now); root.position.set(at.x, lerp(-.42, -1.24, clamp((size.now - SMALL) / (BIG - SMALL), 0, 1.1)) + at.lift, 0);
   branches.step(dt, -acc);
   for (const it of items) {
     const want = it.state === "held" ? it.s * Math.max(size.now, .5) : it.s * size.now; it.scale += (want - it.scale) * (1 - Math.exp(-10 * dt));
@@ -248,15 +276,17 @@ function moveTray(now, dt) {
 
 // ---------------------------------------------------------------- hints, one at a time
 const hinted = { grow: false, spin: false, hang: false }; let said = "", sayUntil = 0;
-function say(text, ms = 0) { said = text; sayUntil = ms ? performance.now() + ms : 0; $("#hint").textContent = text; }
+let hintGesture = null;
+function say(text, ms = 0, gesture = null) { said = text; sayUntil = ms ? performance.now() + ms : 0; $("#hint span").textContent = text; $("#hint canvas").hidden = !gesture; hintGesture = gesture; }
 function coach(now) {
   if (sayUntil) { if (now < sayUntil) return; say(""); }
-  if (screen !== "tree") return; const cam = hasCamera && tracker; let t = "";
-  if (hasCamera && !tracker) t = "Getting ready to see your hands…";
-  else if (!hinted.grow) t = cam ? "Close both hands, then pull them apart to grow the tree" : "Scroll to grow the tree";
-  else if (!hinted.hang) t = cam ? "Close your hand on an ornament, carry it to a branch, then open" : "Drag an ornament onto a branch";
-  else if (!hinted.spin) t = cam ? "Close one hand on the tree and sweep to turn it" : "Drag the tree to turn it";
-  if (t !== said) say(t);
+  if (screen !== "tree") return; const cam = hasCamera && tracker; let t = "", show = null;
+  if (hasCamera && !tracker && handState !== "failed") t = "Getting ready to see your hands…";
+  else if (!hinted.grow) { show = "grow"; t = cam ? "Close both hands, then pull them apart to grow the tree" : "Scroll to grow the tree"; }
+  else if (!hinted.hang) { const holding = [...grabbers.values()].some((g) => g.holds && g.holds !== "tree"); show = holding ? "hang" : "grab"; t = !cam ? "Drag an ornament onto a branch" : holding ? "Open your hand over a branch to hang it" : "Close your hand on an ornament to pick it up"; }
+  else if (!hinted.spin) { show = "turn"; t = cam ? "Close one hand on the tree and sweep to turn it" : "Drag the tree to turn it"; }
+  if (t !== said) say(t, 0, cam ? show : null);
+  if (hintGesture) drawGesture($("#hint canvas"), hintGesture, now, calm.matches);
 }
 
 // ---------------------------------------------------------------- photos become ornaments
@@ -294,6 +324,10 @@ const resize1 = (k) => () => { size.goal = clamp(size.goal * k, SMALL, BIG); hin
 $("#bigger").onclick = resize1(1.4); $("#smaller").onclick = resize1(1 / 1.4);
 let showHands = localStorage.getItem("tinsel-hands") !== "off";
 $("#seehands").onclick = () => { showHands = !showHands; localStorage.setItem("tinsel-hands", showHands ? "on" : "off"); $("#seehands").setAttribute("aria-pressed", showHands); }; $("#seehands").setAttribute("aria-pressed", showHands);
+const guide = playGuide(calm);
+$("#gestures").onclick = () => $("#guide").classList.contains("open") ? closeGuide() : openGuide();
+function openGuide() { $("#guide").classList.add("open"); $("#gestures").setAttribute("aria-pressed", true); guide.play(); }
+function closeGuide() { $("#guide").classList.remove("open"); $("#gestures").setAttribute("aria-pressed", false); if (screen === "tree") guide.stop(); }
 $("#undo").onclick = () => { const it = history.pop(); if (it && items.includes(it)) { remove(it); sound.rustle(); save(); } };
 $("#clear").onclick = () => { // press twice, so nobody clears the tree by accident
   const b = $("#clear"); if (b.dataset.sure) { [...items].forEach(remove); history.length = 0; delete b.dataset.sure; b.textContent = "Start over"; save(); }
@@ -331,7 +365,12 @@ function dressUp(n) { // the start screen (and ?demo) shows a finished tree
 }
 
 // ---------------------------------------------------------------- camera
+const mirror = document.createElement("canvas"), mirrorX = mirror.getContext("2d", { alpha: false }); let mirrorAt = -1;
 let tracker = null, texture = null, handState = "off", brightness = 1; const crop = { x0: 0, y0: 0, w: 1, h: 1, aspect: 1 };
+// The camera picture you see is the exact one the hands were found in, so the two
+// always line up. Until tracking is ready (or if it's very slow), show the live camera.
+function showPicture(p) { if (mirror.width !== video.videoWidth) { mirror.width = video.videoWidth; mirror.height = video.videoHeight; texture.dispose(); } mirrorX.drawImage(p, 0, 0, mirror.width, mirror.height); texture.needsUpdate = true; }
+function livePicture() { if (!texture || (tracker && tracker.stats.ms > 0 && tracker.stats.ms < 90) || video.readyState < 2 || video.currentTime === mirrorAt) return; mirrorAt = video.currentTime; showPicture(video); }
 function fitVideo() { // cover the screen like background-size: cover, and mirror it
   if (!texture) return; const va = video.videoWidth / video.videoHeight, sa = camera.aspect; crop.w = Math.min(1, sa / va); crop.h = Math.min(1, va / sa); crop.x0 = (1 - crop.w) / 2; crop.y0 = (1 - crop.h) / 2; crop.aspect = sa;
   texture.wrapS = THREE.RepeatWrapping; texture.repeat.set(-crop.w, crop.h); texture.offset.set(1 - crop.x0, crop.y0);
@@ -348,10 +387,10 @@ async function begin(withCamera) {
   if (withCamera) {
     b.disabled = true; b.textContent = "Waiting for your camera…";
     try { await startCamera(video); hasCamera = true; } catch (e) { b.disabled = false; b.textContent = "Turn on the camera"; const p = $("#start .small"); p.textContent = e.name === "NotAllowedError" ? "The browser blocked the camera. Allow it from the icon in the address bar, then try again." : e.name === "NotReadableError" ? "Another app is using the camera. Close it, then try again." : "I couldn't find a camera. You can still use a mouse."; return; }
-    texture = new THREE.VideoTexture(video); texture.colorSpace = THREE.SRGBColorSpace; scene.background = texture; fitVideo(); video.addEventListener("resize", fitVideo); film.uniforms.uMist.value = .62; film.uniforms.uGrain.value = .028; film.uniforms.uFade.value = .03;
-    handState = "loading"; loadHands().then((m) => { tracker = new HandTracker(m, video); handState = "ready"; }).catch((e) => { console.warn(e); handState = "failed"; say("Hand tracking couldn't load, so use the mouse for now. Check your internet and reload to try again.", 9000); });
+    texture = new THREE.CanvasTexture(mirror); texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter; texture.colorSpace = THREE.SRGBColorSpace; scene.background = texture; fitVideo(); video.addEventListener("resize", fitVideo); film.uniforms.uMist.value = .62; film.uniforms.uGrain.value = .028; film.uniforms.uFade.value = .03;
+    handState = "loading"; loadHands().then((m) => { tracker = new HandTracker(m, video, (frame, ms) => { if (ms < 90) showPicture(frame); }); handState = "ready"; }).catch((e) => { console.warn(e); handState = "failed"; say("Hand tracking couldn't load, so use the mouse for now. Check your internet and reload to try again.", 9000); });
   }
-  screen = "tree"; document.body.dataset.screen = "tree"; [...items].forEach(remove); history.length = 0; at.goal = 0; spin.v = 0;
+  screen = "tree"; document.body.dataset.screen = "tree"; closeGuide(); [...items].forEach(remove); history.length = 0; at.goal = 0; spin.v = 0;
   const s = restore(); size.goal = s || SMALL; if (s) hinted.grow = hinted.hang = true; else { size.now = .14; size.v = 1.2; } puff(V(0, -.3, .2), 40); light.goal = .8; light.top = 9; $("#lights").setAttribute("aria-pressed", "true"); fillTray();
 }
 $("#go").onclick = () => begin(true); $("#mouse").onclick = () => begin(false);
@@ -361,14 +400,38 @@ let screenFps = 60, last = performance.now(), slow = 0, ratio = Math.min(deviceP
 function resize() { stage.resize(ratio); fitVideo(); }
 function readHands(now) {
   if (!tracker) return; const hands = tracker.update(now, crop); chooseLead(hands); const seen = new Set();
-  for (const h of hands) { seen.add(h.id); const g = setGrabber(h.id, "hand", h.x, h.y, h.closed, leadIds.has(h.id)); if (g.down && !g.holds && g.lead && !g.pressed) takeTree(g); if (!g.el) { g.el = document.createElement("div"); g.el.className = "hand"; g.el.innerHTML = "<i></i>"; $("#cursors").append(g.el); } g.el.style.transform = `translate(${h.x * innerWidth}px,${h.y * innerHeight}px)`; g.el.className = `hand${g.lead ? " lead" : ""}${h.closed ? " shut" : ""}`; g.el.firstChild.style.transform = `scale(${.15 + .5 * h.grip})`; }
+  for (const h of hands) {
+    seen.add(h.id); const g = setGrabber(h.id, "hand", h.x, h.y, h.closed, leadIds.has(h.id)); g.hand = h;
+    if (!g.el) { g.el = document.createElement("div"); g.el.className = "hand"; g.el.innerHTML = "<i></i>"; $("#cursors").append(g.el); }
+    g.el.style.transform = `translate(${h.x * innerWidth}px,${h.y * innerHeight}px)`; g.el.className = `hand${g.lead ? " lead" : ""}${h.closed ? " shut" : ""}`; g.el.firstChild.style.transform = `scale(${.15 + .5 * h.grip})`;
+    if (h.stale || screen !== "tree") continue;
+    if (!h.closed) {
+      if (g.down) { g.down = false; g.spent = false; drop(g); }
+      if (h.grip < .5 || !g.hover) g.hover = h.vy > FALLING ? null : under(g);        // remember what it was reaching for, so closing the hand can't slip off it
+      else if (near(g, g.hover) > REACH * 1.5) g.hover = null;
+      const b = document.elementFromPoint(h.x * innerWidth, h.y * innerHeight)?.closest?.("button") ?? null; if (b !== g.over && (h.grip < .5 || !g.over)) { g.over?.classList.remove("near"); g.over = b; g.overAt = now; b?.classList.add("near"); }
+    } else if (!g.down) { g.down = true; g.spent = false; g.since = now; }
+    if (g.down && !g.holds && !g.spent) tryGrab(g, now);
+  }
   for (const id of [...grabbers.keys()]) if (id.startsWith("hand") && !seen.has(id)) loseGrabber(id);
+}
+// What a hand is up to, in words, for the tracking view.
+function doing(id) {
+  const g = grabbers.get(id), h = g?.holds; if (h) return h !== "tree" ? "Holding an ornament" : stretch ? "Growing the tree" : "Turning the tree";
+  if (g?.down) return !hinted.grow && size.goal < .45 ? "Now close the other hand" : "Closed on empty air"; if (g?.hand && !g.hand.armed) return "Open your hand first"; return g?.hover ? "Close to grab" : "";
+}
+// The ornament you'd take glows and swells a little before you close your hand.
+const halos = Array.from({ length: 8 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffObj.material.map, color: "#ffb48a", transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending })); s.visible = false; scene.add(s); return s; });
+function showTargets(dt) {
+  const hot = new Set(); if (!hideTray) for (const g of grabbers.values()) if (g.hover && !g.holds && !g.down && g.kind === "hand") hot.add(g.hover);
+  let i = 0; for (const t of [...tray, ...items]) { t.hot = (t.hot ?? 0) + ((hot.has(t) ? 1 : 0) - (t.hot ?? 0)) * (1 - Math.exp(-14 * dt)); if (t.hot < .02 || i >= halos.length) continue; const s = halos[i++]; s.visible = true; s.position.copy(t.obj.position); s.scale.setScalar(.62 * (.7 + .3 * t.hot)); s.material.opacity = t.hot * .95; t.obj.scale.multiplyScalar(1 + .22 * t.hot); }
+  for (; i < halos.length; i++) halos[i].visible = false;
 }
 function frame(now) {
   const real = Math.min(.1, (now - last) / 1000); last = now; tick++;
-  readHands(now); for (const g of grabbers.values()) carry(g, real);
+  livePicture(); readHands(now); for (const g of grabbers.values()) carry(g, real);
   if (screen === "start" && !calm.matches) spin.a += real * .12;
-  clock.run(real, stepAll); pose(); moveTray(now, real); stepPuffs(real); branches.write(); for (const t of tray) if (hideTray) t.obj.visible = false;
+  clock.run(real, stepAll); pose(); moveTray(now, real); showTargets(real); stepPuffs(real); branches.write(); for (const t of tray) if (hideTray) t.obj.visible = false;
   light.now += (light.goal - light.now) * (1 - Math.exp(-3 * real)); if (light.top < 2.8) light.top += real * 1.5;
   tree.setLights(light.now * (calm.matches ? 1 : .96 + .04 * Math.sin(now / 700)), light.top);
   room.now += (room.goal - room.now) * (1 - Math.exp(-2 * real)); if (hasCamera) matchRoom(now); const k = room.now * dim;
@@ -376,12 +439,12 @@ function frame(now) {
   if (tick % 2 === 0) renderer.shadowMap.needsUpdate = true;
   film.uniforms.uTime.value = calm.matches ? 0 : now % 97; coach(now); stage.composer.render();
   screenFps = lerp(screenFps, 1 / Math.max(real, .004), .05);
-  drawTracking({ on: showHands && hasCamera && screen === "tree" && !hideTray, now, tracker, state: handState, brightness, screenFps, holds: (id) => { const h = grabbers.get(id)?.holds; return h === "tree" ? (stretch ? "Growing the tree" : "Turning the tree") : h ? "Holding an ornament" : ""; } });
+  drawTracking({ on: showHands && hasCamera && screen === "tree" && !hideTray, now, tracker, state: handState, brightness, screenFps, doing });
   // If the laptop struggles, draw fewer pixels rather than fewer frames.
   slow = lerp(slow, real, .04); if (tick > 90 && slow > .027 && ratio > .8) { ratio = Math.max(.8, ratio * .82); slow = .016; tick = 0; resize(); }
 }
 scene.background = mist; resize(); addEventListener("resize", () => { resize(); placeStart(); });
-const placeStart = () => { if (screen === "start") { const wide = camera.aspect > 1; at.goal = at.x = wide ? camera.aspect * HALF() * .42 : 0; size.goal = size.now = wide ? .9 : .62; } };
+const placeStart = () => { if (screen === "start") { const wide = camera.aspect > 1; at.goal = at.x = wide ? camera.aspect * HALF() * .42 : 0; size.goal = size.now = wide ? .72 : .4; at.lift = wide ? .5 : .75; } };
 placeStart(); dressUp(54);
 if (params.has("demo")) { begin(false); [...items].forEach(remove); size.goal = size.now = BIG; dressUp(+params.get("demo") || 60); hinted.grow = hinted.hang = hinted.spin = true; }
 renderer.setAnimationLoop(frame);

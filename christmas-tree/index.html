@@ -23,8 +23,14 @@
   <div class="row"><button class="big" id="go">Turn on the camera</button><button class="quiet" id="mouse">Use a mouse instead</button></div>
   <p class="small">Your camera picture stays on this laptop.</p>
 </main>
+<section id="guide" aria-label="Hand gestures">
+  <figure><canvas data-gesture="grow"></canvas><figcaption><b>Grow the tree</b>Close both hands, then pull them apart.</figcaption></figure>
+  <figure><canvas data-gesture="grab"></canvas><figcaption><b>Pick up an ornament</b>Reach until it glows, then close your hand.</figcaption></figure>
+  <figure><canvas data-gesture="hang"></canvas><figcaption><b>Hang it</b>Carry it to a branch, then open your hand.</figcaption></figure>
+  <figure><canvas data-gesture="turn"></canvas><figcaption><b>Turn the tree</b>Close one hand on the tree, then sweep.</figcaption></figure>
+</section>
 
-<div id="hint" role="status"></div>
+<div id="hint" role="status"><canvas hidden aria-hidden="true"></canvas><span></span></div>
 <div id="count" aria-live="assertive"></div>
 <div id="flash"></div>
 
@@ -35,6 +41,7 @@
   <button id="photo" class="glow">Family photo</button>
 </nav>
 <div id="side">
+  <button id="gestures" aria-pressed="false">Gestures</button>
   <button id="smaller">Smaller</button>
   <button id="bigger">Bigger</button>
   <button id="seehands" aria-pressed="true">Show my hands</button>
