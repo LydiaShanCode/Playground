@@ -328,6 +328,13 @@ const guide = playGuide(calm);
 $("#gestures").onclick = () => $("#guide").classList.contains("open") ? closeGuide() : openGuide();
 function openGuide() { $("#guide").classList.add("open"); $("#gestures").setAttribute("aria-pressed", true); guide.play(); }
 function closeGuide() { $("#guide").classList.remove("open"); $("#gestures").setAttribute("aria-pressed", false); if (screen === "tree") guide.stop(); }
+// Control+V hides everything but the tree and ornaments, and brings it back.
+let clearing = 0;
+addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.key.toLowerCase() !== "v" || screen !== "tree" || e.target.closest?.("input:not([type=file]),textarea,select,[contenteditable]")) return;
+  e.preventDefault(); const b = document.body, hide = b.classList.toggle("bare"); clearTimeout(clearing); b.classList.toggle("telling", hide);
+  if (hide) { closeGuide(); say("Press Control+V to bring the buttons back", 2000); clearing = setTimeout(() => b.classList.remove("telling"), 2000); } else say("");
+});
 $("#undo").onclick = () => { const it = history.pop(); if (it && items.includes(it)) { remove(it); sound.rustle(); save(); } };
 $("#clear").onclick = () => { // press twice, so nobody clears the tree by accident
   const b = $("#clear"); if (b.dataset.sure) { [...items].forEach(remove); history.length = 0; delete b.dataset.sure; b.textContent = "Start over"; save(); }

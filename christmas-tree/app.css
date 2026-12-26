@@ -34,6 +34,8 @@ h1{font:400 clamp(84px,min(13vw,24vh),200px)/1 Borel,cursive;height:.98em;paddin
 #hint{display:flex;align-items:center;gap:14px}#hint canvas{width:92px;height:72px;flex:none;margin:-4px 0 -4px -8px}#hint canvas[hidden]{display:none}#hint:has(span:empty){opacity:0}
 [data-screen=start] :is(#bar,#side,#hint,#status,#tracking),[data-screen=tree] #start,.posing :is(#bar,#side,#hint,#cursors,#status,#tracking){opacity:0;pointer-events:none;visibility:hidden}
 
+.bare :is(#bar,#side,#status,#tracking,#cursors,#guide),.bare:not(.telling) #hint{opacity:0!important;pointer-events:none;visibility:hidden}
+
 .hand{position:fixed;left:0;top:0;width:46px;height:46px;margin:-23px;border-radius:50%;pointer-events:none;background:radial-gradient(circle at 34% 30%,#fff 0,rgba(255,255,255,.25) 22%,rgba(247,179,200,.30) 55%,rgba(211,189,240,.75) 100%);box-shadow:0 0 22px 5px rgba(255,170,170,.55);opacity:.92}
 .hand.lead{width:58px;height:58px;margin:-29px;box-shadow:0 0 26px 8px rgba(255,190,140,.75)}
 .hand i{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,var(--peach),var(--coral));transform:scale(.15);opacity:.9;transition:transform .12s}
