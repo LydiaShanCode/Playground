@@ -11,6 +11,7 @@ import { buildRecipe, recipeFromPixels } from "./recipe.js";
 import { Branches, Pendulum, Clock } from "./physics.js";
 import { spring } from "./spring.js";
 import { startCamera, loadHands, HandTracker } from "./hands.js";
+import { Turning } from "./turning.js";
 import { drawTracking } from "./tracking.js";
 import { drawGesture, playGuide } from "./gestures.js";
 import { GLOW } from "./brand.js";
@@ -148,13 +149,9 @@ function takeTree(g) { g.holds = "tree"; g.px = g.x; spin.v *= .3; }
 //   on a button      -> presses it (if it was already hovering there)
 //   both lead hands  -> grow the tree
 //   on an ornament   -> takes it
-//   on the tree      -> turns it (lead only)
 //   on empty air     -> nothing, until it opens again
+// Closed hands never turn the tree. That takes two open hands: see turning.js.
 const MOMENT = 300, FALLING = 1.1;                                       // milliseconds; screen heights a second
-function onTree(g) {
-  const base = toScreen(root.position, {}), tip = toScreen(tmp2.copy(root.position).setY(root.position.y + HEIGHT * size.now), {}), k = (g.y - tip.y) / (base.y - tip.y);
-  return k > -.08 && k < 1.12 && Math.abs(g.x - base.x) * camera.aspect < clamp(k, .1, 1) * radiusAt(tree.style, .1) * size.now / HALF() / 2 + .06;
-}
 function tryGrab(g, now) {
   if (g.hand.vy <= FALLING && g.over && g.since - g.overAt > 250) { sound.wake(); g.over.click(); g.spent = true; return; }
   if (g.hand.vy > FALLING || g.y > 1 || g.x < 0 || g.x > 1) { if (now - g.since > MOMENT) g.spent = true; return; }    // an arm dropping out of the way
@@ -163,7 +160,6 @@ function tryGrab(g, now) {
   if (other && (starting || other.holds === "tree" || !hit)) return growTree(g, other);
   if (starting && g.lead) return;                                        // still tiny: wait for the second hand
   if (hit) { take(g, hit); g.spent = true; }
-  else if (g.lead && onTree(g)) { takeTree(g); g.spent = true; }
   else if (now - g.since > MOMENT) g.spent = true;
 }
 function growTree(a, b) { for (const g of [a, b]) { g.holds = "tree"; g.spent = true; } stretch = { a, b }; holdStretch(); }
@@ -189,7 +185,7 @@ function nearest(it) {
 // The two biggest hands are the closest to the laptop: that person leads.
 let leadIds = new Set();
 function chooseLead(hands) {
-  if (stretch && hands.some((h) => leadIds.has(h.id))) return;
+  if ((stretch || turning.on) && hands.some((h) => leadIds.has(h.id)) && (stretch || leadIds.size === 2)) return;
   const near = [...hands].sort((a, b) => b.size * (leadIds.has(b.id) ? 1.25 : 1) - a.size * (leadIds.has(a.id) ? 1.25 : 1))[0]; if (!near) return leadIds = new Set();
   // Their other hand: a similar size, close by, and usually the opposite side. A tilted hand looks
   // much smaller, so this is a loose match, never "nearly as big as the first".
@@ -234,7 +230,7 @@ function carry(g, dt) {
 function stepAll(dt) {
   // tree size: a slightly bouncy spring, so growing it feels alive
   [size.now, size.v] = spring(size.now, size.v, size.goal, 70, 9.5, dt); if (size.now < .12) { size.now = .12; size.v = 0; }
-  const held = [...grabbers.values()].some((g) => g.holds === "tree"); if (!held) { spin.v *= Math.exp(-1.15 * dt); spin.a += spin.v * dt; } else spin.v *= Math.exp(-6 * dt);
+  const held = [...grabbers.values()].some((g) => g.holds === "tree") || turning.on; if (!held) { spin.v *= Math.exp(-1.15 * dt); spin.a += spin.v * dt; } else spin.v *= Math.exp(-6 * dt);
   const vNow = (spin.a - spin.prev) / dt || 0; spin.prev = spin.a; spin.smooth = lerp(spin.smooth ?? 0, vNow, .12); const acc = clamp((spin.smooth - (spin.last ?? 0)) / dt, -60, 60); spin.last = spin.smooth;
   at.x += (at.goal - at.x) * (1 - Math.exp(-4 * dt)); if (screen === "tree") at.lift *= Math.exp(-4 * dt);
   root.rotation.y = -spin.a * -1; root.scale.setScalar(size.now); root.position.set(at.x, lerp(-.42, -1.24, clamp((size.now - SMALL) / (FULL - SMALL), 0, 1)) - Math.max(0, size.now - FULL) * (HEIGHT + .26) + at.lift, 0);
@@ -284,7 +280,7 @@ function coach(now) {
   if (hasCamera && !tracker && handState !== "failed") t = "Getting ready to see your hands…";
   else if (!hinted.grow) { show = "grow"; t = cam ? "Close both hands, then pull them apart to grow the tree" : "Scroll to grow the tree"; }
   else if (!hinted.hang) { const holding = [...grabbers.values()].some((g) => g.holds && g.holds !== "tree"); show = holding ? "hang" : "grab"; t = !cam ? "Drag an ornament onto a branch" : holding ? "Open your hand over a branch to hang it" : "Close your hand on an ornament to pick it up"; }
-  else if (!hinted.spin) { show = "turn"; t = cam ? "Close one hand on the tree and sweep to turn it" : "Drag the tree to turn it"; }
+  else if (!hinted.spin) { show = "turn"; t = cam ? "Hold open hands either side of the tree, then slide both the same way to turn it" : "Drag the tree to turn it"; }
   if (t !== said) say(t, 0, cam ? show : null);
   if (hintGesture) drawGesture($("#hint canvas"), hintGesture, now, calm.matches);
 }
@@ -405,13 +401,25 @@ $("#go").onclick = () => begin(true); $("#mouse").onclick = () => begin(false);
 // ---------------------------------------------------------------- every frame
 let screenFps = 60, last = performance.now(), slow = 0, ratio = Math.min(devicePixelRatio, 1.6), tick = 0;
 function resize() { stage.resize(ratio); fitVideo(); }
+// Two open hands around the tree turn it. While they do, they can't grab or press anything.
+const turning = new Turning(), TURN = 5;                                 // radians for each screen height the hands slide
+let turnedAt = 0;
+function turnTree(hands, now) {
+  const dt = Math.min(.1, (now - turnedAt) / 1000); turnedAt = now; if (screen !== "tree" || stretch) return turning.stop();
+  const base = toScreen(root.position, {}), tip = toScreen(tmp2.copy(root.position).setY(root.position.y + HEIGHT * size.now), {});
+  const pair = hands.filter((h) => leadIds.has(h.id)).map((h) => ({ id: h.id, x: h.x, y: h.y, size: h.size, vy: h.vy, closed: h.closed, stale: h.stale, busy: !!grabbers.get(h.id)?.holds }));
+  const was = turning.on, d = turning.update(pair, { x: base.x, top: tip.y, bottom: base.y }, camera.aspect, now, dt) * TURN;
+  if (!turning.on) return; if (!was) { spin.v *= .3; hinted.spin = true; say(""); }
+  spin.a += d; if (dt > 0) spin.v = lerp(spin.v, d / dt, .25);
+}
 function readHands(now) {
-  if (!tracker) return; const hands = tracker.update(now, crop); chooseLead(hands); const seen = new Set();
+  if (!tracker) return; const hands = tracker.update(now, crop); chooseLead(hands); turnTree(hands, now); const seen = new Set();
   for (const h of hands) {
     seen.add(h.id); const g = setGrabber(h.id, "hand", h.x, h.y, h.closed, leadIds.has(h.id)); g.hand = h;
     if (!g.el) { g.el = document.createElement("div"); g.el.className = "hand"; g.el.innerHTML = "<i></i>"; $("#cursors").append(g.el); }
     g.el.style.transform = `translate(${h.x * innerWidth}px,${h.y * innerHeight}px)`; g.el.className = `hand${g.lead ? " lead" : ""}${h.closed ? " shut" : ""}`; g.el.firstChild.style.transform = `scale(${.15 + .5 * h.grip})`;
     if (h.stale || screen !== "tree") continue;
+    if (turning.on && g.lead) { g.hover = null; g.over?.classList.remove("near"); g.over = null; g.down = false; continue; }
     if (!h.closed) {
       if (g.down) { g.down = false; g.spent = false; drop(g); }
       if (h.grip < .5 || !g.hover) g.hover = h.vy > FALLING ? null : under(g);        // remember what it was reaching for, so closing the hand can't slip off it
@@ -424,8 +432,8 @@ function readHands(now) {
 }
 // What a hand is up to, in words, for the tracking view.
 function doing(id) {
-  const g = grabbers.get(id), h = g?.holds; if (h) return h !== "tree" ? "Holding an ornament" : stretch ? "Growing the tree" : "Turning the tree";
-  if (g?.down) return !hinted.grow && size.goal < .45 ? "Now close the other hand" : "Closed on empty air"; if (g?.hand && !g.hand.armed) return "Open your hand first"; return g?.hover ? "Close to grab" : "";
+  const g = grabbers.get(id), h = g?.holds; if (turning.on && g?.lead) return "Turning the tree"; if (h) return h !== "tree" ? "Holding an ornament" : "Growing the tree";
+  if (g?.down) return !hinted.grow && size.goal < .45 ? "Now close the other hand" : "Closed on empty air"; if (g?.hand && !g.hand.armed) return "Open your hand first"; return g?.hover ? "Close to grab" : turning.ready && g?.lead ? "Slide both to turn" : "";
 }
 // The ornament you'd take glows and swells a little before you close your hand.
 const halos = Array.from({ length: 8 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffObj.material.map, color: "#ffb48a", transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending })); s.visible = false; scene.add(s); return s; });
@@ -457,4 +465,4 @@ const placeStart = () => { if (screen === "start") { const wide = camera.aspect 
 placeStart(); dressUp(54);
 if (params.has("demo")) { begin(false); [...items].forEach(remove); size.goal = size.now = FULL; dressUp(+params.get("demo") || 60); hinted.grow = hinted.hang = hinted.spin = true; }
 renderer.setAnimationLoop(frame);
-window.tinsel = { stage, addPhoto, setGrabber, get all() { return items; }, size, spin, branches, tray: () => tray, toScreen, spots, spotWorld, grabbers, light, tracker: () => tracker, BOX };
+window.tinsel = { stage, addPhoto, setGrabber, get all() { return items; }, size, spin, turning, branches, tray: () => tray, toScreen, spots, spotWorld, grabbers, light, tracker: () => tracker, BOX };

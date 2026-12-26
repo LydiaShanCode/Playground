@@ -48,12 +48,13 @@ const SCENES = {
     if (!on) ball(x, hx, hy - H * .04, r); else ball(x, ex + sway * H * .05, H * .66 + dip, r); hand(x, hx, hy, H * .24, closed, -1, -.08);
   },
   turn(x, W, H, t) {
-    const closed = during(t, .08, .22) - during(t, .84, .94), go = during(t, .28, .72) - during(t, .94, 1), a = during(t, .28, .82) * 3.4;
-    tree(x, W / 2, H * .9, H * .84, a); hand(x, W / 2 + mix(-H * .3, H * .32, go), H * .58, H * .24, closed, 1, mix(-.12, .16, go));
-    x.strokeStyle = INK; x.lineWidth = 3; x.lineCap = "round"; x.globalAlpha = closed * .8; x.beginPath(); x.ellipse(W / 2, H * .9, H * .56, H * .07, 0, .25, 2.9); x.stroke(); x.beginPath(); const ax = W / 2 + H * .56 * Math.cos(.25), ay = H * .9 + H * .07 * Math.sin(.25); x.moveTo(ax - 10, ay - 3); x.lineTo(ax + 1, ay - 1); x.lineTo(ax + 1, ay + 11); x.stroke(); x.globalAlpha = 1;
+    const go = Math.sin(t * Math.PI * 2), d = go * H * .17, right = Math.cos(t * Math.PI * 2) > 0;
+    tree(x, W / 2, H * .88, H * .82, go * 1.5); hand(x, W / 2 - H * .5 + d, H * .54, H * .2, 0, 1, .12 + go * .1); hand(x, W / 2 + H * .5 + d, H * .54, H * .2, 0, -1, -.12 + go * .1);
+    const s = right ? 1 : -1, rx = H * .42, ax = W / 2 + s * rx * Math.cos(.3), ay = H * .9 + H * .06 * Math.sin(.3); x.strokeStyle = INK; x.lineWidth = 3; x.lineCap = "round"; x.globalAlpha = Math.min(.8, Math.abs(Math.cos(t * Math.PI * 2)) * 2);
+    x.beginPath(); x.ellipse(W / 2, H * .9, rx, H * .06, 0, .3, Math.PI - .3); x.stroke(); x.beginPath(); x.moveTo(ax - s * 10, ay - 3); x.lineTo(ax + s, ay - 1); x.lineTo(ax + s, ay + 11); x.stroke(); x.globalAlpha = 1;
   },
 };
-const STILL = { grow: .6, grab: .4, hang: .3, turn: .5 };                       // one clear pose each, for people who prefer no motion
+const STILL = { grow: .6, grab: .4, hang: .3, turn: .08 };                       // one clear pose each, for people who prefer no motion
 export function drawGesture(canvas, name, now, still) {
   const r = Math.min(2, devicePixelRatio), W = canvas.clientWidth, H = canvas.clientHeight; if (!W) return; if (canvas.width !== Math.round(W * r) || canvas.height !== Math.round(H * r)) { canvas.width = Math.round(W * r); canvas.height = Math.round(H * r); }
   const x = canvas.getContext("2d"); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, W, H); SCENES[name](x, W, H, still ? STILL[name] : (now / 4200) % 1);
