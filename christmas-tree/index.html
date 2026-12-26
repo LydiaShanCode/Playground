@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tinsel</title>
+<meta name="description" content="Decorate a Christmas tree together, with your hands, in front of the camera.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><radialGradient id='g'><stop stop-color='%23ffd9a8'/><stop offset='.5' stop-color='%23ff9f9a'/><stop offset='1' stop-color='%23d3bdf0'/></radialGradient></defs><circle cx='16' cy='16' r='14' fill='url(%23g)'/></svg>">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Borel&family=Figtree:wght@500;600&display=swap">
+<link rel="stylesheet" href="./app.css">
+<script type="importmap">{"imports":{"three":"../art-gallery/vendor/three.module.js","three/addons/":"./vendor/jsm/"}}</script>
+</head>
+<body data-screen="start">
+<canvas id="c" aria-label="Your Christmas tree"></canvas>
+<video id="cam" hidden></video>
+<div id="cursors" aria-hidden="true"></div>
+<canvas id="tracking" aria-hidden="true" hidden></canvas>
+<div id="status" hidden></div>
+
+<main id="start">
+  <h1>tinsel</h1>
+  <p>Stand together in front of your laptop, and decorate one tree with all your hands.</p>
+  <div class="row"><button class="big" id="go">Turn on the camera</button><button class="quiet" id="mouse">Use a mouse instead</button></div>
+  <p class="small">Your camera picture stays on this laptop.</p>
+</main>
+<section id="guide" aria-label="Hand gestures">
+  <figure><canvas data-gesture="grow"></canvas><figcaption><b>Grow the tree</b>Close both hands, then pull them apart.</figcaption></figure>
+  <figure><canvas data-gesture="grab"></canvas><figcaption><b>Pick up an ornament</b>Reach until it glows, then close your hand.</figcaption></figure>
+  <figure><canvas data-gesture="hang"></canvas><figcaption><b>Hang it</b>Carry it to a branch, then open your hand.</figcaption></figure>
+  <figure><canvas data-gesture="turn"></canvas><figcaption><b>Turn the tree</b>Hold open hands around it, then slide both the same way.</figcaption></figure>
+</section>
+
+<div id="hint" role="status"><canvas hidden aria-hidden="true"></canvas><span></span></div>
+<div id="count" aria-live="assertive"></div>
+<div id="flash"></div>
+
+<nav id="bar" aria-label="Tree">
+  <button id="more">More ornaments</button>
+  <button id="add">Add photos</button>
+  <button id="lights" aria-pressed="false">Lights</button>
+  <button id="photo" class="glow">Family photo</button>
+</nav>
+<div id="side">
+  <button id="gestures" aria-pressed="false">Gestures</button>
+  <button id="smaller">Smaller</button>
+  <button id="bigger">Bigger</button>
+  <button id="seehands" aria-pressed="true">Show my hands</button>
+  <button id="undo">Undo</button>
+  <button id="clear">Start over</button>
+  <button id="sound" aria-pressed="true">Sound</button>
+</div>
+<input id="file" type="file" accept="image/*" multiple hidden>
+<div id="drop"><span>Drop your ornament photos</span></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
