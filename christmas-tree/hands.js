@@ -6,7 +6,8 @@
 //   identity   "it's the same hand as a moment ago"        (HandTracker, below)
 // What a hand is trying to do is decided in app.js.
 
-const FEW = 4, MANY = 8;                   // looking for fewer hands is faster; it looks for more when the screen fills up
+const FEW = 2, MANY = 8;                   // Searching for a hand that isn't there is slow, so look for only as many as there are.
+const SCOUT_EVERY = 350;                   // A second helper checks this often (milliseconds) whether more hands have joined.
 export const CLOSE = 0.66, OPEN = 0.44;    // grip needed to grab, and to let go. Two numbers, so a grab doesn't flicker
 const KEEP = 400;                          // how long to remember a hand that vanished, in milliseconds
 
@@ -19,11 +20,15 @@ export async function startCamera(video) {
 // Start the model in a background worker, or on the page if that fails.
 // Either way you get { runsOn, lookFor(n), read(picture, time) -> {found, frame} }.
 export async function loadHands() {
-  try { return await inBackground(); } catch (e) { console.warn("Hand tracking runs on the page instead of in the background:", e); }
-  const { createModel } = await import("./hands-model.js"), model = await createModel(FEW, false);
-  return { runsOn: model.runsOn, lookFor: model.lookFor, read: async (frame, time) => ({ found: model.read(frame, time), frame }) };
+  try {
+    const main = await inBackground(FEW);
+    inBackground(MANY).then((s) => { main.scout = s; }).catch((e) => { console.warn("No second helper, so always look for four hands:", e); main.lookFor(main.least = 4); });
+    return main;
+  } catch (e) { console.warn("Hand tracking runs on the page instead of in the background:", e); }
+  const { createModel } = await import("./hands-model.js"), model = await createModel(4, false);
+  return { least: 4, runsOn: model.runsOn, lookFor: model.lookFor, read: async (frame, time) => ({ found: model.read(frame, time), frame }) };
 }
-function inBackground() {
+function inBackground(howMany) {
   return new Promise((ok, no) => {
     const worker = new Worker(new URL("./hands-worker.js", import.meta.url), { type: "module" }); let waiting = null, ready = false;
     const fail = (e) => { if (ready) { waiting?.no(e); waiting = null; } else { clearTimeout(late); worker.terminate(); no(e); } };
@@ -31,52 +36,72 @@ function inBackground() {
     worker.onerror = (e) => fail(new Error(e.message || "the worker didn't start"));
     worker.onmessage = ({ data }) => {
       if (data.error) return fail(new Error(data.error));
-      if (data.ready) { ready = true; clearTimeout(late); return ok({ runsOn: data.runsOn, lookFor: (n) => worker.postMessage({ lookFor: n }), read: (frame, time) => new Promise((ok, no) => { waiting = { ok, no }; worker.postMessage({ frame, time }, [frame]); }) }); }
+      if (data.ready) { ready = true; clearTimeout(late); return ok({ least: FEW, runsOn: data.runsOn, lookFor: (n) => worker.postMessage({ lookFor: n }), read: (frame, time) => new Promise((ok, no) => { waiting = { ok, no }; worker.postMessage({ frame, time }, [frame]); }) }); }
       waiting?.ok(data); waiting = null;
     };
-    worker.postMessage({ start: FEW });
+    worker.postMessage({ start: howMany });
   });
 }
 
-// One Euro filter: heavy smoothing when still, light smoothing when fast.
+// One Euro filter: heavy smoothing when still, so the cursor doesn't shake; almost
+// none when moving, because smoothing is also delay.
 class OneEuro {
   x = null; dx = 0;
   filter(value, dt) {
     if (this.x === null) return this.x = value;
     const a = (hz) => 1 / (1 + 1 / (2 * Math.PI * hz * dt));
-    this.dx += a(1) * ((value - this.x) / dt - this.dx);
-    return this.x += a(1.6 + 5 * Math.abs(this.dx)) * (value - this.x);
+    this.dx += a(5) * ((value - this.x) / dt - this.dx);
+    return this.x += a(1.3 + 32 * Math.max(0, Math.abs(this.dx) - 0.06)) * (value - this.x);
   }
 }
 
 let nextId = 1;
 export class HandTracker {
   hands = [];          // {id, x, y (0-1 on screen, mirrored), size, grip 0-1, closed, armed, steady, stale, vx, vy, curls, points, side}
-  stats = { found: 0, fps: 30, ms: 0, runsOn: "" };
-  busy = false; lastVideo = -1; lastTime = 0; every = 33; looking = FEW; full = 0;
+  stats = { found: 0, fps: 30, ms: 0, delay: 0, camera: 30, runsOn: "" };       // delay: from the camera handing over a picture to its hands being known
+  busy = false; next = null; lastTime = 0; every = 33; looking = FEW; fewer = 0; scouted = 0; view = null;
   // onPicture(frame) gets the exact picture the hands were found in.
-  constructor(engine, video, onPicture) { this.engine = engine; this.video = video; this.onPicture = onPicture; this.stats.runsOn = engine?.runsOn ?? ""; }
+  constructor(engine, video, onPicture) {
+    this.engine = engine; this.video = video; this.onPicture = onPicture; this.stats.runsOn = engine?.runsOn ?? ""; this.looking = engine?.least ?? FEW;
+    if (video?.requestVideoFrameCallback) this.#listen(); else if (video?.play) this.#poll();
+  }
 
-  // Call every frame. Sends the newest picture off when the model is free. view: how the video is cropped to fill the screen.
-  update(now, view) {
-    const { video } = this;
-    if (!this.busy && video.readyState >= 2 && video.currentTime !== this.lastVideo) { this.busy = true; this.lastVideo = video.currentTime; this.#look(now, view).catch((e) => console.warn("Missed a picture:", e)).finally(() => { this.busy = false; }); }
-    this.#age(now); return this.hands;
+  // Call every frame. view: how the video is cropped to fill the screen.
+  update(now, view) { this.view = view; this.#age(now); return this.hands; }
+
+  // The browser says when the camera has really sent a new picture. (video.currentTime keeps
+  // ticking in between, so trusting it means studying the same picture twice.)
+  #listen() { let last = 0; const got = (now) => { if (last) this.stats.camera += (1000 / Math.max(5, now - last) - this.stats.camera) * 0.06; last = now; this.#arrived(performance.now()); this.video.requestVideoFrameCallback(got); }; this.video.requestVideoFrameCallback(got); }
+  #poll() { setInterval(() => this.video.readyState >= 2 && this.#arrived(performance.now()), 33); }
+  #arrived(at) { this.next = at; if (!this.busy) this.#work(); }
+  async #work() {
+    this.busy = true;
+    while (this.next !== null) { const at = this.next; this.next = null; try { await this.#look(at); } catch (e) { console.warn("Missed a picture:", e); } }      // straight on to the newest picture, never a backlog
+    this.busy = false;
   }
-  async #look(now, view) {
-    const { found, frame } = await this.engine.read(await createImageBitmap(this.video), now); now = performance.now();
-    this.onPicture?.(frame, found.ms); frame.close?.(); this.feed(found, now, view);
-    if (this.looking === FEW && this.full > 0.6) { this.looking = MANY; this.engine.lookFor(MANY); }     // every slot in use? Someone may be missing
+  async #look(at) {
+    if (!this.view) return; const { engine, stats } = this, { found, frame } = await engine.read(await createImageBitmap(this.video), at), now = performance.now();
+    stats.delay += (now - at - stats.delay) * 0.1; this.onPicture?.(frame, found.ms);
+    if (engine.scout && !this.scouting && now - this.scouted > SCOUT_EVERY && this.looking < MANY) this.#scout(frame, now); else frame.close?.();
+    this.feed(found, now, this.view); this.#howMany(now);
   }
+  // Has anyone else put a hand up?
+  async #scout(frame, now) {
+    this.scouting = true; this.scouted = now;
+    try { const { found, frame: done } = await this.engine.scout.read(frame, now); done.close?.(); const palms = []; for (const p of found.points) if (!palms.some((q) => Math.hypot(p[9].x - q.x, p[9].y - q.y) < 0.05)) palms.push(p[9]); if (palms.length > this.looking) this.#lookFor(palms.length); }
+    catch (e) { console.warn(e); } finally { this.scouting = false; }
+  }
+  #howMany(now) { if (this.stats.found >= this.looking || this.looking <= this.engine.least) this.fewer = now; else if (now - this.fewer > 2500) this.#lookFor(Math.max(this.engine.least, this.stats.found)); }
+  #lookFor(n) { this.looking = Math.min(MANY, n); this.fewer = performance.now(); this.engine.lookFor(this.looking); }
 
   // Work out which hand is which.
   feed(found, now, view) {
-    const { stats } = this, dt = Math.min(0.2, Math.max(0.008, (now - this.lastTime) / 1000)); if (this.lastTime) this.every += (Math.min(1000, now - this.lastTime) - this.every) * 0.5; this.lastTime = now;
-    stats.ms += (found.ms - stats.ms) * 0.1; stats.fps += (1 / dt - stats.fps) * 0.1;
+    const { stats } = this, dt = Math.min(0.2, Math.max(0.008, (now - this.lastTime) / 1000)); if (this.lastTime) this.every += (Math.min(1000, now - this.lastTime) - this.every) * 0.3; this.lastTime = now;
+    stats.ms += (found.ms - stats.ms) * 0.1; stats.fps = 1000 / this.every;
     const apart = (a, b) => Math.hypot((a.x - b.x) * view.aspect, a.y - b.y);
     // The model sometimes reports one hand twice. Two skeletons lying on top of each other are one hand.
     const seen = []; found.points.forEach((lm, i) => { const f = describe(lm, found.world[i], found.aspect, view, found.sides[i]); if (!seen.some((o) => overlap(o, f, apart) < Math.max(o.size, f.size) * 0.35)) seen.push(f); });
-    stats.found = seen.length; this.full = seen.length >= this.looking ? this.full + dt : 0;
+    stats.found = seen.length;
 
     // Match each one to the hand it most likely continues: nearest to where that hand was heading.
     const pairs = [], usedF = new Set(), usedH = new Set();
@@ -97,7 +122,7 @@ export class HandTracker {
     const since = Math.max(dt, (now - h.seen) / 1000), k = 1 - Math.exp(-dt * 18);
     if (h.frames) { h.vx += ((f.palm.x - h.palm.x) * view.aspect / since - h.vx) * k; h.vy += ((f.palm.y - h.palm.y) / since - h.vy) * k; }
     h.x = h.fx.filter(f.x, dt); h.y = h.fy.filter(f.y, dt); h.size += (f.size - h.size) * 0.15; h.seen = now; h.frames++;
-    h.grip += (f.grip - h.grip) * (1 - Math.exp(-dt * 28));                       // steady the reading a little
+    h.grip += (f.grip - h.grip) * (1 - Math.exp(-dt * 45));                       // steady the reading a little
     h.steady = h.frames >= 3;                                                     // one odd frame is not a hand
     if (h.grip < 0.55) h.armed = true;                                            // seen open, so closing it now means something
     h.closed = h.armed && h.steady && h.grip > (h.closed ? OPEN : CLOSE);

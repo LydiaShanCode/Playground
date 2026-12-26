@@ -156,8 +156,8 @@ function onTree(g) {
   return k > -.08 && k < 1.12 && Math.abs(g.x - base.x) * camera.aspect < clamp(k, .1, 1) * radiusAt(tree.style, .1) * size.now / HALF() / 2 + .06;
 }
 function tryGrab(g, now) {
+  if (g.hand.vy <= FALLING && g.over && g.since - g.overAt > 250) { sound.wake(); g.over.click(); g.spent = true; return; }
   if (g.hand.vy > FALLING || g.y > 1 || g.x < 0 || g.x > 1) { if (now - g.since > MOMENT) g.spent = true; return; }    // an arm dropping out of the way
-  if (g.over && g.since - g.overAt > 250) { sound.wake(); g.over.click(); g.spent = true; return; }
   const other = g.lead && [...grabbers.values()].find((o) => o !== g && o.kind === "hand" && o.lead && o.down && !o.hand.stale && (o.holds === "tree" || !o.holds)), starting = !hinted.grow && size.goal < .45;
   const hit = g.hover && near(g, g.hover) < REACH * 1.5 ? g.hover : under(g);
   if (other && (starting || other.holds === "tree" || !hit)) return growTree(g, other);
@@ -243,7 +243,7 @@ function stepAll(dt) {
     const want = it.state === "held" ? it.s * Math.max(size.now, .5) : it.s * size.now; it.scale += (want - it.scale) * (1 - Math.exp(-10 * dt));
     const g = 7.5 * Math.max(size.now, .35), len = Math.max(.02, it.top * it.scale + (it.nestle ? 0 : .016 * size.now));
     if (it.state === "falling") { it.swing.vel.y -= 5 * dt; it.obj.position.addScaledVector(it.swing.vel, dt); it.drop += dt; it.scale *= Math.exp(-3 * dt); continue; }
-    if (it.state === "held") { if (it.goal) it.hook.lerp(it.goal, 1 - Math.exp(-26 * dt)); }
+    if (it.state === "held") { if (it.goal) it.hook.lerp(it.goal, 1 - Math.exp(-70 * dt)); }
     else { spotWorld(it.spot, tmp); if (it.blend < 1) { it.blend = Math.min(1, it.blend + dt / .14); it.hook.lerpVectors(it.from, tmp, 1 - (1 - it.blend) ** 2); if (it.blend === 1 && !it.landed) landed(it); } else it.hook.copy(tmp); }
     it.swing.step(it.hook, len, g, it.state === "held" ? 3.2 : 1.15 + (1 - it.w) * .8, dt);
   }
@@ -387,7 +387,7 @@ async function begin(withCamera) {
   if (withCamera) {
     b.disabled = true; b.textContent = "Waiting for your camera…";
     try { await startCamera(video); hasCamera = true; } catch (e) { b.disabled = false; b.textContent = "Turn on the camera"; const p = $("#start .small"); p.textContent = e.name === "NotAllowedError" ? "The browser blocked the camera. Allow it from the icon in the address bar, then try again." : e.name === "NotReadableError" ? "Another app is using the camera. Close it, then try again." : "I couldn't find a camera. You can still use a mouse."; return; }
-    texture = new THREE.CanvasTexture(mirror); texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter; texture.colorSpace = THREE.SRGBColorSpace; scene.background = texture; fitVideo(); video.addEventListener("resize", fitVideo); film.uniforms.uMist.value = .62; film.uniforms.uGrain.value = .028; film.uniforms.uFade.value = .03;
+    texture = new THREE.CanvasTexture(mirror); texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter; texture.colorSpace = THREE.SRGBColorSpace; scene.background = texture; ratio = Math.min(ratio, 1.3); resize(); video.addEventListener("resize", fitVideo); film.uniforms.uMist.value = .62; film.uniforms.uGrain.value = .028; film.uniforms.uFade.value = .03;
     handState = "loading"; loadHands().then((m) => { tracker = new HandTracker(m, video, (frame, ms) => { if (ms < 90) showPicture(frame); }); handState = "ready"; }).catch((e) => { console.warn(e); handState = "failed"; say("Hand tracking couldn't load, so use the mouse for now. Check your internet and reload to try again.", 9000); });
   }
   screen = "tree"; document.body.dataset.screen = "tree"; closeGuide(); [...items].forEach(remove); history.length = 0; at.goal = 0; spin.v = 0;
@@ -436,12 +436,14 @@ function frame(now) {
   tree.setLights(light.now * (calm.matches ? 1 : .96 + .04 * Math.sin(now / 700)), light.top);
   room.now += (room.goal - room.now) * (1 - Math.exp(-2 * real)); if (hasCamera) matchRoom(now); const k = room.now * dim;
   scene.backgroundIntensity = hasCamera ? lerp(1, .5, (1 - room.now) / .38) : 1; key.intensity = GLOW.key.power * k; hemi.intensity = GLOW.hemi[2] * k; hemi.color.copy(hemiBase).multiply(roomLight); scene.environmentIntensity = .4 + .6 * k; glow.intensity = light.now * .7 * size.now; glow.position.set(root.position.x, root.position.y + size.now, -.3);
-  if (tick % 2 === 0) renderer.shadowMap.needsUpdate = true;
+  if (tick % (hasCamera ? 3 : 2) === 0) renderer.shadowMap.needsUpdate = true;
   film.uniforms.uTime.value = calm.matches ? 0 : now % 97; coach(now); stage.composer.render();
   screenFps = lerp(screenFps, 1 / Math.max(real, .004), .05);
   drawTracking({ on: showHands && hasCamera && screen === "tree" && !hideTray, now, tracker, state: handState, brightness, screenFps, doing });
   // If the laptop struggles, draw fewer pixels rather than fewer frames.
   slow = lerp(slow, real, .04); if (tick > 90 && slow > .027 && ratio > .8) { ratio = Math.max(.8, ratio * .82); slow = .016; tick = 0; resize(); }
+  // Drawing and hand tracking share one graphics chip. If the hands fall behind, draw a little less finely so they can keep up.
+  if (tracker && tick > 150 && tracker.stats.delay > 45 && ratio > .9) { ratio = Math.max(.9, ratio * .85); tick = 0; resize(); }
 }
 scene.background = mist; resize(); addEventListener("resize", () => { resize(); placeStart(); });
 const placeStart = () => { if (screen === "start") { const wide = camera.aspect > 1; at.goal = at.x = wide ? camera.aspect * HALF() * .42 : 0; size.goal = size.now = wide ? .72 : .4; at.lift = wide ? .5 : .75; } };

@@ -25,9 +25,10 @@ export function drawTracking({ on, now, tracker, state, brightness, screenFps, d
   if (state !== "ready") word = { off: "The camera is off", loading: "Loading the hand tracker…", failed: "The hand tracker didn't load. Check the internet and reload." }[state];
   else if (!hands.length) word = brightness < .16 ? "No hands found. The room looks dark, so add some light." : "No hands found. Hold an open palm up to the camera, fingers visible.";
   else if (s.fps < 9) word = "Tracking is running slowly, so quick moves may get lost.";
+  else if (s.camera < 20) word = "The camera is sending pictures slowly. More light usually speeds it up.";
   else if (hands.some((h) => h.size < .055)) word = "A hand is very small. Come closer if it keeps getting lost.";
   else { word = `${hands.length} hand${hands.length > 1 ? "s" : ""} found. ${hands.filter((h) => h.closed).length ? "Holding on." : "Close a hand to grab."}`; bad = false; }
-  panel.classList.toggle("bad", bad); panel.replaceChildren(Object.assign(document.createElement("strong"), { textContent: word }), Object.assign(document.createElement("span"), { textContent: s ? `Tracking ${Math.round(s.fps)} times a second (${Math.round(s.ms)} ms, ${s.runsOn}), drawing ${Math.round(screenFps)}` : "" }));
+  panel.classList.toggle("bad", bad); panel.replaceChildren(Object.assign(document.createElement("strong"), { textContent: word }), Object.assign(document.createElement("span"), { textContent: s ? `Hands are ${Math.round(s.delay)} ms behind the camera. Camera ${Math.round(s.camera)}, tracking ${Math.round(s.fps)}, drawing ${Math.round(screenFps)} a second.` : "" }));
 }
 
 function hand(h, stale, words, W, H) {
