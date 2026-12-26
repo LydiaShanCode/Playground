@@ -28,7 +28,7 @@ const tree = createTree(GLOW.tree), branches = new Branches(tree), root = new TH
 root.add(tree.group, makeSkirt()); scene.add(root);
 const HALF = () => Math.tan(camera.fov * Math.PI / 360) * camera.position.z;   // half the visible height at the tree
 
-const SMALL = 0.20, BIG = 0.98;
+const SMALL = 0.20, FULL = 0.98, BIG = 1.7;      // tree sizes: smallest, just fills the screen, and towering
 const size = { now: 0.72, v: 0, goal: 0.72 }, spin = { a: 0.3, v: 0, last: 0 }, at = { x: 0, goal: 0, lift: 0 };
 let screen = "start", hasCamera = false, light = { now: 0.8, goal: 0.8, top: 9 }, dim = 1, room = { now: 1, goal: 1 };
 
@@ -237,7 +237,7 @@ function stepAll(dt) {
   const held = [...grabbers.values()].some((g) => g.holds === "tree"); if (!held) { spin.v *= Math.exp(-1.15 * dt); spin.a += spin.v * dt; } else spin.v *= Math.exp(-6 * dt);
   const vNow = (spin.a - spin.prev) / dt || 0; spin.prev = spin.a; spin.smooth = lerp(spin.smooth ?? 0, vNow, .12); const acc = clamp((spin.smooth - (spin.last ?? 0)) / dt, -60, 60); spin.last = spin.smooth;
   at.x += (at.goal - at.x) * (1 - Math.exp(-4 * dt)); if (screen === "tree") at.lift *= Math.exp(-4 * dt);
-  root.rotation.y = -spin.a * -1; root.scale.setScalar(size.now); root.position.set(at.x, lerp(-.42, -1.24, clamp((size.now - SMALL) / (BIG - SMALL), 0, 1.1)) + at.lift, 0);
+  root.rotation.y = -spin.a * -1; root.scale.setScalar(size.now); root.position.set(at.x, lerp(-.42, -1.24, clamp((size.now - SMALL) / (FULL - SMALL), 0, 1)) - Math.max(0, size.now - FULL) * (HEIGHT + .26) + at.lift, 0);
   branches.step(dt, -acc);
   for (const it of items) {
     const want = it.state === "held" ? it.s * Math.max(size.now, .5) : it.s * size.now; it.scale += (want - it.scale) * (1 - Math.exp(-10 * dt));
@@ -455,6 +455,6 @@ function frame(now) {
 scene.background = mist; resize(); addEventListener("resize", () => { resize(); placeStart(); });
 const placeStart = () => { if (screen === "start") { const wide = camera.aspect > 1; at.goal = at.x = wide ? camera.aspect * HALF() * .42 : 0; size.goal = size.now = wide ? .72 : .4; at.lift = wide ? .5 : .75; } };
 placeStart(); dressUp(54);
-if (params.has("demo")) { begin(false); [...items].forEach(remove); size.goal = size.now = BIG; dressUp(+params.get("demo") || 60); hinted.grow = hinted.hang = hinted.spin = true; }
+if (params.has("demo")) { begin(false); [...items].forEach(remove); size.goal = size.now = FULL; dressUp(+params.get("demo") || 60); hinted.grow = hinted.hang = hinted.spin = true; }
 renderer.setAnimationLoop(frame);
 window.tinsel = { stage, addPhoto, setGrabber, get all() { return items; }, size, spin, branches, tray: () => tray, toScreen, spots, spotWorld, grabbers, light, tracker: () => tracker, BOX };
