@@ -1,98 +1,67 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#181311">
-<meta name="description" content="Turn a portrait and your New Year's intentions into a little thermal-paper keepsake.">
-<title>A receipt for 2027</title>
-<link rel="stylesheet" href="style.css">
-<style id="printSize"></style>
+<html lang="en" data-brand="glass"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lucky 27</title>
+<script>if(location.pathname.endsWith('/receipt-for-2027'))document.write('<base href="/receipt-for-2027/">')</script>
+<link rel="stylesheet" href="./style.css"><style id="printSize"></style>
 </head>
-<body>
-<header class="masthead">
-  <div class="brand"><span class="brand-spark">✳</span><span>YEAR / ZERO</span></div>
-  <div class="occasion">NEW YEAR'S EVE <span></span> 2026 — 2027</div>
-  <button id="setupOpen" class="plain setup">Printer setup</button>
-</header>
-<main class="studio">
-  <section class="editor">
-    <div class="intro">
-      <div class="eyebrow"><span class="little-star">✦</span> THE MIDNIGHT PHOTO BOOTH</div>
-      <h1>A receipt for<br>the year <i>ahead.</i></h1>
-      <p>Leave a little proof of who you were, and who you’re becoming.</p>
-    </div>
-    <form id="editorForm" onsubmit="return false">
-      <div class="form-section">
-        <div class="section-head"><h2>Your portrait</h2></div>
-        <div class="photo-layout">
-          <div class="photo-tile" id="photoTile">
-            <div class="camera-frame" id="photoEmpty"><span class="corners"></span><div class="portraitIcon" aria-hidden="true">✳</div><span>YOUR PHOTO</span></div>
-            <img id="photoThumb" alt="Your selected portrait" hidden>
-            <video id="cameraView" autoplay playsinline muted hidden></video>
-            <button type="button" class="remove-photo" id="removePhoto" hidden aria-label="Remove photo">×</button>
-          </div>
-          <div class="photo-actions">
-            <button class="button primary" id="cameraBtn" type="button"><span aria-hidden="true">◎</span> Take a photo</button>
-            <button class="button secondary" id="uploadBtn" type="button">Upload a photo</button>
-            <input type="file" id="photoFile" accept="image/*" hidden>
-            <input type="file" id="captureFile" accept="image/*" capture="user" hidden>
-            <small id="photoHint">Your photo stays on this device.</small>
-          </div>
-        </div>
-        <div class="photo-settings" id="photoSettings" hidden>
-          <label for="brightness">Lighten photo <output id="brightnessValue">+10%</output></label>
-          <input type="range" id="brightness" min="-25" max="35" value="10" step="1">
-          <div class="tone-buttons"><button type="button" class="tone active" data-tone="dither">Soft dots</button><button type="button" class="tone" data-tone="threshold">High contrast</button></div>
-        </div>
-        <p class="error" id="photoError" role="status"></p>
-      </div>
-      <div class="form-section">
-        <div class="section-head"><h2>Make it yours</h2></div>
-        <label class="field-label" for="name">Your name</label>
-        <input class="field" type="text" id="name" maxlength="35" placeholder="e.g. Lydia" autocomplete="off">
-        <label class="field-label" for="word">One word for 2027 <span class="optional">optional</span></label>
-        <input class="field" type="text" id="word" maxlength="26" placeholder="e.g. Becoming" autocomplete="off">
-      </div>
-      <div class="form-section">
-        <div class="section-head"><h2>My 2027 intentions</h2></div>
-        <div id="intentions"></div>
-        <button type="button" class="text-button" id="addIntention">+ Add an intention</button>
-      </div>
-    </form>
-  </section>
-  <section class="output" aria-label="Receipt preview">
-    <div class="output-head">
-      <div><div class="live-label"><span></span> LIVE PREVIEW</div><h2>Your keepsake</h2></div>
-      <button type="button" class="plain start-over" id="resetBtn">Start over</button>
-    </div>
-    <div class="format-row">
-      <button class="format active" id="formatWide" aria-pressed="true" type="button"><span class="format-icon wide"></span><span>80mm receipt<small>Rongta RP326</small></span></button>
-      <button class="format" id="formatMini" aria-pressed="false" type="button"><span class="format-icon narrow"></span><span>Mini receipt<small>Cabaro</small></span></button>
-    </div>
-    <div class="printer-stage">
-      <div class="stage-glow"></div>
-      <div class="printer-slot"><div></div></div>
-      <div class="paper-shadow"><div class="paper" id="paper"><canvas id="receiptCanvas" aria-label="Live monochrome receipt with your portrait and intentions"></canvas><div class="paper-edge"></div></div></div>
-      <div class="stage-caption"><span>✳</span> A small promise to future you.</div>
-    </div>
-    <div class="print-actions">
-      <button class="button print-btn" id="printBtn" type="button"><span class="printIcon" aria-hidden="true">▣</span> Print receipt</button>
-      <button class="button download-btn" type="button" id="downloadBtn">Save PNG</button>
-    </div>
-    <div class="print-note" id="printNote">Connect the Rongta to your computer and select it in the print dialog.</div>
-    <div class="print-note" role="status" id="printStatus"></div>
-  </section>
+<body data-page="start">
+<video id="wash" autoplay playsinline muted aria-hidden="true"></video>
+<header><h1><canvas id="brand" width="610" height="112" aria-label="Lucky 27"></canvas></h1>
+<button id="setup" class="glass"><i data-icon="printer"></i><span>Printer</span></button></header>
+<main>
+<section id="start">
+<button id="model" aria-label="Preview sample receipt">
+<div class="stub"><canvas id="example"></canvas></div>
+<div class="slot"></div><div class="metal"></div><div class="shell">
+<div class="flash"></div><div class="sensor"></div><div class="light"></div>
+<div class="lens"><div class="optics"></div></div><div class="stamp">★</div>
+</div></button>
+<div class="row glass launch"><button id="cam" class="primary"><i data-icon="camera"></i>Turn on camera</button><button id="upload"><i data-icon="image"></i>Upload photo</button></div>
+</section>
+<section id="edit" hidden>
+<button id="back" class="glass circle" aria-label="Back"><i data-icon="x"></i></button>
+<div id="view">
+<div class="slot"></div><div class="metal"></div>
+<div class="shell rear">
+<div class="lcd"><video id="live" autoplay playsinline muted></video><canvas id="still"></canvas></div>
+<div class="speaker" aria-hidden="true"></div><div class="light"></div>
+<button id="expand" type="button" aria-label="Expand camera" aria-pressed="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+<div class="stamp" aria-hidden="true">★</div>
+</div></div>
+<form id="entry" class="glass pane">
+<div class="row fields"><label>Name<input id="name" maxlength="35" autocomplete="off"></label></div>
+<div class="row heading"><label for="first">Resolutions</label><button type="button" id="addIntention" class="circle" aria-label="Add resolution"><i data-icon="plus"></i></button></div>
+<div id="intentions"></div>
+<button id="done" class="primary full">Done</button>
+</form>
+<div id="dock" class="row glass">
+<button id="write"><i data-icon="roll"></i>Resolutions</button>
+<button id="flip" aria-label="Switch camera" class="circle"><i data-icon="refresh"></i></button>
+<button id="shutter" aria-label="Take photo"></button>
+<button id="create" class="primary">Make receipt</button>
+<button id="replace" aria-label="Choose another photo" class="circle"><i data-icon="image"></i></button>
+<button id="retry" class="circle" aria-label="Turn on camera"><i data-icon="camera"></i></button>
+</div></section>
+<section id="result" hidden>
+<div id="paperArea"><button id="paper" aria-label="Enlarge receipt"><canvas id="receiptCanvas"></canvas></button></div>
+<div class="row glass results"><button id="revise" aria-label="Edit"><i data-icon="edit"></i></button><button id="again" aria-label="Retake photo"><i data-icon="camera"></i></button><button id="adjust" aria-label="Adjust photo"><i data-icon="settings"></i></button><button id="shuffle" aria-label="Shuffle fortune"><i data-icon="shuffle"></i></button><button id="save" aria-label="Save PNG"><i data-icon="download"></i></button><button id="print" class="primary">Print</button></div>
+<button id="reset" class="glass">Start over</button>
+</section>
+<output id="error" role="alert" hidden></output>
 </main>
-<footer><span>✳</span> Made for the space between one year and the next.</footer>
-<dialog id="setupDialog">
-  <div class="dialog-head"><h2>Printer setup</h2><button type="button" class="close" id="setupClose" aria-label="Close setup">×</button></div>
-  <div class="setup-block"><h3>Rongta RP326 <span>80mm</span></h3><ol><li>Connect your printer via USB and switch it on.</li><li>Install the <a href="https://www.rongtatech.com/download/" target="_blank" rel="noopener noreferrer">Rongta 80mm driver</a> for your computer, then add the printer in system settings.</li><li>Select <b>80mm receipt</b> in this app. Press Print receipt and select the Rongta printer.</li><li>Set roll paper width to 80mm, scale to 100%, and turn headers and footers off. Select a paper length that fits the preview if your driver requires it.</li></ol>
-  <details><summary>Advanced: print-ready ESC/POS file</summary><p>Download the current design as raw monochrome ESC/POS raster commands, including a feed and cut command. With a configured compatible queue on Mac/Linux, use <code>lp -d YOUR_QUEUE -o raw receipt-2027.bin</code>. For Ethernet, you can use the printer's documented raw printing port. Only use raw files with the Rongta, not the Cabaro.</p><button type="button" id="rawBtn" class="button secondary">Download ESC/POS file</button><p class="muted">Requires a correctly configured queue or compatible printer interface. Hardware not yet tested.</p></details></div>
-  <div class="setup-block"><h3>Cabaro mini <span>narrow</span></h3><ol><li>Switch on the mini printer and enable Bluetooth on your phone.</li><li>Pair the printer in its companion app (commonly Fun Print; check the included manual).</li><li>Select <b>Mini receipt</b> here and tap Save PNG. Save the image to your phone, then import it as a picture in the printer app.</li><li>Fit to the printable width and print. If it looks too dark, lighten the photo here before saving.</li></ol><p class="muted">Mini mode starts at 384 pixels (48mm printable). Direct Bluetooth from this browser is not enabled.</p></div>
-  <button type="button" id="testBtn" class="button primary test-btn">Print a test receipt (Rongta)</button>
+<dialog id="printer" class="glass pane">
+<div class="row heading"><label>Printer</label><button class="circle close" aria-label="Close"><i data-icon="x"></i></button></div>
+<div class="row"><button id="wide" class="choice">Rongta RP326 · 80 mm</button><button id="mini" class="choice">Cabaro Mini</button></div>
+<button id="test" class="full">Print sample</button><button id="raw" class="full">Save ESC/POS</button>
 </dialog>
-<div id="printOnly"><img id="printImage" alt="Receipt for printing"></div>
-<script src="app.js"></script>
-</body>
-</html>
+<dialog id="controls" class="glass pane">
+<div class="row heading"><label for="brightness">Brightness</label><button class="circle close" aria-label="Close"><i data-icon="x"></i></button></div>
+<input id="brightness" type="range" min="-25" max="35" value="5">
+<label>Position<input type="range" min="0" max="100" id="crop" value="50"></label>
+<div class="row"><button id="dither" class="choice" aria-pressed="true">Soft dots</button><button id="threshold" class="choice">High contrast</button></div>
+</dialog>
+<dialog id="zoom"><button class="circle close glass" aria-label="Close"><i data-icon="x"></i></button><img id="large" alt="Lucky 27 receipt"></dialog>
+<input id="file" type="file" accept="image/*" hidden>
+<div id="printOnly"><img id="printImage" alt=""></div>
+<script src="./fortunes.js"></script><script src="./receipt.js"></script><script src="./app.js"></script></body></html>
