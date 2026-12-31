@@ -1,265 +1,92 @@
 "use strict";
-const $ = (id) => document.getElementById(id);
-const state = { format: "wide", photo: null, tone: "dither", brightness: 10, stream: null };
+const $ = id=>document.getElementById(id);
 const canvas = $("receiptCanvas");
-let frame = 0, intentCounter = 0;
-const presets = {
-  wide: { dots: 576, layoutWidth: 576, paperMM: 80, printableMM: 72 },
-  mini: { dots: 384, layoutWidth: 480, paperMM: 57, printableMM: 48 },
+const sample = new Image();
+const examples = ["Shoot a roll of film a month","Host more dinners","Learn to play jazz"];
+const state = {format:"wide", photo:null, tone:"dither", brightness:5, crop:50, stream:null, variation:0, seq:1, time:null};
+let generation=0;
+const icons={
+  edit:"M4 16L16 4L20 8L8 20H4ZM14 6L18 10",camera:"M3 6.5h4l2-3h6l2 3h4q1 0 1 1v11q0 1.5-1.5 1.5h-17Q2 20 2 18.5v-11q0-1 1-1 M16.2 13a4.2 4.2 0 1 1-8.4 0a4.2 4.2 0 1 1 8.4 0",
+  image:"M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2 M3.5 17l5-5 4 4 3.5-3.5 5 5 M17 8a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0",
+  x:"M5 5l14 14M19 5L5 19",plus:"M12 4v16M4 12h16",
+  down:"M6 9l6 6 6-6",
+  refresh:"M3 5v5h5 M3.4 10A8.7 8.7 0 1 1 5 17",
+  download:"M12 3v12 M7 10l5 5 5-5 M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4",
+  roll:"M5 21V6a3 3 0 0 1 3-3h11 M18 21V6a3 3 0 0 1 6 0v3h-5 M5 21l3-2 3 2 3-2 4 2 M8 9h7 M8 13h5",
+  printer:"M6 8V3h12v5 M6 17H3a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-3 M6 14h12v7H6z M18 11h1",
+  settings:"M3 6h8m5 0h5M3 18h5m5 0h8 M16 6a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0 M13 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0",
+  shuffle:"M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2q2.5 0 5-3.5M14 9q2.5-3 5-3h2m-3-3 3 3-3 3",
+  stars:"M10 4Q10 13 2 13Q10 13 10 22Q10 13 18 13Q10 13 10 4Z M18 2V8 M15 5H21",
+  expand:"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"
 };
-function addIntention(value = "", index = 0) {
-  const list = $("intentions");
-  if (list.children.length >= 8) return;
-  const row = document.createElement("div");
-  row.className = "intent-row";
-  const label = document.createElement("span"); label.className = "intent-index";
-  const input = document.createElement("input"); input.className = "field"; input.type = "text"; input.maxLength = 110;
-  input.id = "intention-" + (++intentCounter); input.setAttribute("aria-label", "Resolution");
-  input.placeholder = ["Something I want to do…","Something I want to feel…","Something I want to change…"][index] || "Another intention…";
-  input.value = value;
-  const remove = document.createElement("button"); remove.type = "button"; remove.className = "remove-intent"; remove.textContent = "×"; remove.setAttribute("aria-label", "Remove intention");
-  remove.addEventListener("click", () => { row.remove(); renumber(); schedule(); });
-  input.addEventListener("input", schedule);
-  row.append(label, input, remove); list.append(row); renumber();
+function paintIcon(el){
+  const c=el.querySelector("canvas")||el.appendChild(newCanvas(72,72)),ctx=c.getContext("2d");
+  el.setAttribute("aria-hidden","true");ctx.setTransform(3,0,0,3,0,0);ctx.clearRect(0,0,24,24);
+  ctx.strokeStyle=getComputedStyle(el).color;ctx.lineWidth=1.75;ctx.lineCap=ctx.lineJoin="round";
+  ctx.stroke(new Path2D(icons[el.dataset.icon]));
+}
+function addIntention(index) {
+  const list=$("intentions");
+  if(list.children.length>=8)return;
+  const row=document.createElement("div");row.className="intent-row";
+  const label=document.createElement("span");label.className="intent-index";
+  const input=document.createElement("input");input.className="field";input.type="text";input.maxLength=110;
+  const remove=document.createElement("button");remove.type="button";remove.className="remove-intent";
+  remove.innerHTML='<i data-icon="x"></i>';
+  remove.onclick=()=>{row.remove();renumber();changeReading();};
+  input.addEventListener("input",changeReading);
+  row.append(label,input,remove);list.append(row);paintIcon(remove.firstChild);renumber();
   return input;
 }
-function renumber() {
-  const rows = [...$("intentions").children];
-  rows.forEach((row, i) => { row.children[0].textContent = String(i + 1).padStart(2, "0"); row.children[1].setAttribute("aria-label","Intention " + (i + 1)); row.children[2].disabled = rows.length === 1; });
-  $("addIntention").disabled = rows.length >= 8;
+function renumber(){
+  const rows=[...$("intentions").children];
+  rows.forEach((row,i)=>{
+    row.children[1].id=i?"goal"+i:"first";row.children[0].textContent=two(i+1);
+    row.children[1].setAttribute("aria-label","Resolution "+(i+1));
+    row.children[2].setAttribute("aria-label","Remove resolution "+(i+1));
+    row.children[2].disabled=rows.length===1;
+  });
+  $("addIntention").disabled=rows.length>=8;
 }
-function getData() {
-  return {
-    name: $("name").value.trim(),
-    word: $("word").value.trim(),
-    intentions: [...$("intentions").querySelectorAll("input")].map(el => el.value.trim()).filter(Boolean),
-    photo: state.photo,
-    tone: state.tone,
-    brightness: state.brightness
-  };
+function userData(){
+  const name=$("name").value.trim(),word=$("word").value.trim();
+  const intentions=[...$("intentions").querySelectorAll("input")].map(el=>el.value.trim()).filter(Boolean);
+  const empty=!state.photo&&!name&&!word&&!intentions.length;
+  if(!empty&&!state.time)state.time=new Date();
+  return {...state,name,word,intentions,empty,fortune:makeFortune(intentions,word,state.variation)};
 }
-function schedule() {
-  if (frame) cancelAnimationFrame(frame);
-  frame = requestAnimationFrame(() => { frame = 0; renderReceipt(canvas, getData(), state.format); $("printStatus").textContent = ""; });
+function demo(variation=0){
+  return {name:"Alex",word:"Curiosity",intentions:examples,photo:sample.naturalWidth?sample:null,
+    tone:"dither",brightness:5,crop:50,time:new Date(2026,11,31,23,59,42),seq:27,fortune:makeFortune(examples,"Curiosity",variation)};
 }
-function wrap(ctx, text, maxWidth) {
-  let lines = [], line = "";
-  for (const word of text.split(/\s+/)) {
-    if (ctx.measureText(word).width > maxWidth) {
-      if (line) { lines.push(line); line = ""; }
-      for (const letter of Array.from(word)) {
-        if (ctx.measureText(line + letter).width > maxWidth && line) { lines.push(line); line = letter; }
-        else line += letter;
-      }
-    } else {
-      const next = line ? line + " " + word : word;
-      if (line && ctx.measureText(next).width > maxWidth) { lines.push(line); line = word; }
-      else line = next;
-    }
-  }
-  if (line) lines.push(line);
-  return lines.length ? lines : [""];
+function rendered(data,format){
+  const out=document.createElement("canvas");renderReceipt(out,data,format);return out;
 }
-function photoBitmap(photo, width, height, brightness, tone) {
-  const out = document.createElement("canvas");
-  out.width = width; out.height = height;
-  const c = out.getContext("2d", {willReadFrequently:true});
-  const sourceW = photo.naturalWidth || photo.videoWidth || photo.width;
-  const sourceH = photo.naturalHeight || photo.videoHeight || photo.height;
-  const ratio = Math.max(width / sourceW, height / sourceH);
-  const cropW = width / ratio, cropH = height / ratio;
-  c.fillStyle="#fff"; c.fillRect(0,0,width,height);
-  c.drawImage(photo, (sourceW - cropW)/2, (sourceH - cropH)/2, cropW, cropH, 0, 0, width, height);
-  const image = c.getImageData(0, 0, width, height);
-  const values = new Float32Array(width * height);
-  const d = image.data;
-  for (let i=0; i<values.length; i++) {
-    const j=i*4;
-    const luminance = .299*d[j] + .587*d[j+1] + .114*d[j+2];
-    values[i] = Math.min(255, Math.max(0, (luminance - 128) * 1.06 + 128 + brightness*2.25));
-  }
-  // Dithering spreads rounding error to the next pixels so a dot-only printer can approximate shades of gray.
-  for (let y=0;y<height;y++) for(let x=0;x<width;x++) {
-    const i=y*width+x;
-    const old = values[i], val = old >= (tone === "threshold" ? 138 : 128) ? 255 : 0;
-    if (tone === "dither") {
-      const error = old-val;
-      if (x+1<width) values[i+1] += error*7/16;
-      if (y+1<height) {
-        if(x>0) values[i+width-1] += error*3/16;
-        values[i+width] += error*5/16;
-        if(x+1<width) values[i+width+1] += error/16;
-      }
-    }
-    d[i*4]=d[i*4+1]=d[i*4+2]=val; d[i*4+3]=255;
-  }
-  c.putImageData(image,0,0); return out;
-}
-function renderReceipt(target, data, format, test=false) {
-  const profile=presets[format], W=profile.layoutWidth, s=profile.dots/W;
-  const M=31, inner=W-M*2, photoW=inner, photoH=Math.round(photoW*.59);
-  const mono="Courier New, monospace", sans="Arial, Helvetica, sans-serif", serif="Georgia, serif";
-  const intentions = data.intentions.length ? data.intentions : ["Your first intention…", "Your second intention…", "Your third intention…"];
-  const measures=document.createElement("canvas").getContext("2d");
-  measures.font="24px "+sans;
-  const items=intentions.map(t=>wrap(measures,t,inner-48));
-  measures.font="bold 28px "+serif;
-  const nameLines=wrap(measures, data.name ? data.name : data.photo ? "Future me" : "Your name here", inner);
-  measures.font="bold 27px "+sans;
-  const wordLines=data.word ? wrap(measures,data.word.toUpperCase(),inner-14) : [];
-  const blockH=items.reduce((sum, lines)=>sum + lines.length*31 + 14,0);
-  const imageExtra=photoH + 19;
-  const H=32+31+22+102+34+16+imageExtra+30+nameLines.length*35+18+31+12+blockH+12+(wordLines.length?44+wordLines.length*31:0)+93+25;
-  target.width=profile.dots; target.height=Math.ceil(H*s);
-  const c=target.getContext("2d",{willReadFrequently:true}); c.setTransform(s,0,0,s,0,0); c.fillStyle="#fff"; c.fillRect(0,0,W,target.height/s);
-  c.fillStyle="#000"; c.strokeStyle="#000"; c.textBaseline="top"; c.imageSmoothingEnabled=false;
-  const center=(text,y,font)=>{c.textAlign="center";c.font=font;c.fillText(text,W/2,y);};
-  const rule=(y,dashed=false)=>{c.save();c.lineWidth=1.5;c.setLineDash(dashed?[7,5]:[]);c.beginPath();c.moveTo(M,y);c.lineTo(W-M,y);c.stroke();c.restore();};
-  const star=(x,y,r)=>{c.save();c.beginPath();for(let i=0;i<16;i++){const a=i*Math.PI/8-Math.PI/2, len=i%2 ? r*.26 : r;c.lineTo(x+Math.cos(a)*len,y+Math.sin(a)*len);}c.closePath();c.fill();c.restore();};
-  let y=25;
-  star(W/2,y+12,15); y+=33;
-  center("DEC 31 2026 / JAN 01 2027",y,"bold 17px "+mono); y+=25;
-  center("2027",y,"bold 112px "+serif); y+=101;
-  center("A RECEIPT FOR THE YEAR AHEAD",y,"bold 17px "+mono);y+=31;
-  rule(y); y+=15;
-  if (data.photo) {
-    const bw=photoBitmap(data.photo,Math.round(photoW*s),Math.round(photoH*s),data.brightness,data.tone);
-    c.drawImage(bw,M,y,photoW,photoH);
-  } else {
-    c.lineWidth=1.5;c.strokeRect(M,y,photoW,photoH);
-    if(test) {
-      const cells=8,cell=(photoW-30)/cells;
-      for(let j=0;j<cells;j++)for(let i=0;i<cells;i++)if((i+j)%2===0)c.fillRect(M+15+i*cell,y+10+j*(photoH-20)/cells,cell,(photoH-20)/cells);
-    } else {
-      c.save();c.beginPath();c.rect(M+1,y+1,photoW-2,photoH-2);c.clip();c.lineWidth=.8;
-      for(let i=-photoH;i<photoW;i+=9){ c.beginPath(); c.moveTo(M+i,y);c.lineTo(M+i+photoH,y+photoH);c.stroke(); }
-      c.fillStyle="#fff"; c.fillRect(W/2-111,y+photoH/2-25,222,50); c.fillStyle="#000";
-      center("YOUR PHOTO HERE",y+photoH/2-7,"bold 17px "+mono);c.restore();
-    }
-  }
-  y+=photoH+18;
-  center("ISSUED TO",y,"bold 16px "+mono);y+=23;
-  nameLines.forEach(line=>{center(line,y,"bold 28px "+serif);y+=35;});
-  y+=10;rule(y,true);y+=17;
-  center("MY INTENTIONS",y,"bold 18px "+mono);y+=30;
-  for(let i=0;i<items.length;i++){
-    c.font="bold 20px "+mono;c.textAlign="left";c.fillText(String(i+1).padStart(2,"0")+".",M,y+2);
-    c.font="24px "+sans;
-    for(const line of items[i]){c.fillText(line,M+46,y);y+=31;}
-    y+=14;
-  }
-  y+=5;rule(y,true);y+=17;
-  if(wordLines.length){
-    center("MY WORD FOR THE YEAR",y,"bold 16px "+mono);y+=27;
-    wordLines.forEach(line=>{center(line,y,"bold 27px "+sans);y+=31;});
-    y+=8;
-  }
-  // TODO for Lydia: replace this footer with your own short message to future you.
-  center("NOT FOR A PERFECT YEAR.",y,"bold 17px "+mono);y+=25;
-  center("FOR A LIFE THAT FEELS LIKE MINE.",y,"17px "+mono);y+=29;
-  star(W/2,y+13,13);
-  // Hard threshold every pixel to match the printer's binary thermal head.
-  const image=c.getImageData(0,0,target.width,target.height), d=image.data;
-  for(let i=0;i<d.length;i+=4){const v=d[i]<150?0:255; d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}
-  c.putImageData(image,0,0);
-}
-function setFormat(type){
-  state.format=type;
-  $("formatWide").classList.toggle("active",type==="wide");$("formatMini").classList.toggle("active",type==="mini");
-  $("formatWide").setAttribute("aria-pressed",type==="wide");$("formatMini").setAttribute("aria-pressed",type==="mini");
-  $("paper").classList.toggle("mini",type==="mini");
-  $("printBtn").innerHTML=type==="wide"?'<span class="printIcon" aria-hidden="true">▣</span> Print receipt':'Save for Cabaro';
-  $("downloadBtn").hidden=type==="mini";
-  $("printNote").textContent=type==="wide"?"Connect the Rongta to your computer and select it in the print dialog.":"Save the narrow PNG, then import it into your Cabaro printer's companion app.";
-  schedule();
-}
-function stopCamera(){
-  if(state.stream){state.stream.getTracks().forEach(t=>t.stop());state.stream=null;}
-  $("cameraView").srcObject=null;$("cameraView").hidden=true;$("cameraBtn").innerHTML='<span aria-hidden="true">◎</span> Take a photo';
-}
-function displayPhoto(photo) {
-  stopCamera(); state.photo=photo;
-  $("photoThumb").src=photo.src || photo.toDataURL("image/png");$("photoThumb").hidden=false; $("photoEmpty").hidden=true;
-  $("removePhoto").hidden=false; $("photoSettings").hidden=false; $("photoError").textContent="";schedule();
-}
-async function loadPhoto(file){
-  if(!file)return;
-  if(!file.type.startsWith("image/")){ $("photoError").textContent="Please select an image file.";return; }
-  const uri=URL.createObjectURL(file);
-  try {
-    const image=new Image(); image.src=uri; await image.decode();
-    // Retain a downsized, local copy. No photo is uploaded.
-    const size=Math.min(1,1800/Math.max(image.naturalWidth,image.naturalHeight));
-    const buffer=document.createElement("canvas");buffer.width=Math.max(1,Math.round(image.naturalWidth*size));buffer.height=Math.max(1,Math.round(image.naturalHeight*size));
-    buffer.getContext("2d").drawImage(image,0,0,buffer.width,buffer.height); displayPhoto(buffer);
-  } catch { $("photoError").textContent="Couldn't open that image. Try a JPG or PNG."; }
-  finally{URL.revokeObjectURL(uri);}
-}
-async function takePhoto(){
-  if(state.stream){
-    const video=$("cameraView");
-    if(!video.videoWidth){$("photoError").textContent="Camera is warming up; try again in a moment.";return;}
-    const snap=document.createElement("canvas");snap.width=video.videoWidth;snap.height=video.videoHeight;
-    const ctx=snap.getContext("2d");ctx.translate(snap.width,0);ctx.scale(-1,1);ctx.drawImage(video,0,0);displayPhoto(snap);return;
-  }
-  if(/iPhone|iPad|Android/i.test(navigator.userAgent)||!navigator.mediaDevices?.getUserMedia){
-    $("captureFile").click(); return;
-  }
-  $("photoError").textContent="";
-  $("cameraBtn").disabled=true;
-  try {
-    state.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});
-    $("photoEmpty").hidden=true;$("photoThumb").hidden=true;$("cameraView").hidden=false;$("cameraView").srcObject=state.stream;
-    $("cameraBtn").textContent="Capture portrait";$("removePhoto").hidden=false;
-  } catch {
-    $("photoError").textContent="Camera unavailable. Try uploading a photo instead.";
-  } finally { $("cameraBtn").disabled=false; }
-}
-function removePhoto(){
-  stopCamera();state.photo=null;$("photoThumb").removeAttribute("src");$("photoThumb").hidden=true;$("photoEmpty").hidden=false;$("removePhoto").hidden=true;$("photoSettings").hidden=true;$("photoFile").value="";$("captureFile").value="";schedule();
-}
-function reset(){
-  stopCamera();removePhoto();$("name").value="";$("word").value="";$("intentions").replaceChildren();for(let i=0;i<3;i++)addIntention("",i);
-  state.brightness=10;$("brightness").value=10;$("brightnessValue").textContent="+10%";state.tone="dither";
-  document.querySelectorAll(".tone").forEach(b=>b.classList.toggle("active",b.dataset.tone==="dither"));schedule();
-}
-function validate(){
-  const data=getData();
-  if(!data.photo || !data.intentions.length){
-    $("printStatus").textContent=!data.photo?"Take or upload your portrait first. To test the printer without a photo, use Printer setup.":"Add at least one intention before printing.";
-    return null;
-  }
-  return {...data,name:data.name||"Future me"};
-}
-function rendered(data,format,test=false){const out=document.createElement("canvas");renderReceipt(out,data,format,test);return out;}
 function downloadBlob(blob,name){
-  const a=document.createElement("a");const url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const a=document.createElement("a");const url=URL.createObjectURL(blob);
+  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-async function savePNG(){
-  const data=validate();if(!data)return;
-  renderReceipt(canvas,data,state.format);
-  const out=rendered(data,state.format);
+async function savePNG(data,format,isSample=false){
+  if(!data)return;
+  const out=rendered(data,format);
   const blob=await new Promise(resolve=>out.toBlob(resolve,"image/png"));
-  if(!blob){$("printStatus").textContent="Couldn't create the PNG. Please try again.";return;}
-  const filename="receipt-2027-"+state.format+".png";
-  if(state.format==="mini" && navigator.canShare && navigator.share){
+  if(!blob){warn("PNG unavailable");return;}
+  const filename=(isSample?"sample-":"")+"receipt-2027-"+format+".png";
+  if(format==="mini"&&navigator.canShare&&navigator.share){
     const file=new File([blob],filename,{type:"image/png"});
     if(navigator.canShare({files:[file]})){
-      try{await navigator.share({files:[file],title:"My 2027 receipt"});$("printStatus").textContent="Receipt shared. Open it in the Cabaro app to print.";return;}
+      try{await navigator.share({files:[file],title:"My 2027 receipt"});return;}
       catch(error){if(error.name==="AbortError")return;}
     }
   }
   downloadBlob(blob,filename);
-  $("printStatus").textContent=state.format==="mini"?"PNG ready. Open it in your printer's companion app.":"PNG ready to save or print.";
 }
-async function systemPrint(data,format,test=false){
-  const out=rendered(data,format,test), profile=presets[format];
-  const img=$("printImage");
-  img.src=out.toDataURL("image/png"); await img.decode();
+async function systemPrint(data,format){
+  const out=rendered(data,format),profile=presets[format], img=$("printImage");
+  img.src=out.toDataURL("image/png");await img.decode();
   const mm=Math.ceil(out.height*profile.printableMM/profile.dots);
   $("printSize").textContent="@page{size:"+profile.paperMM+"mm "+(mm+5)+"mm;margin:0} @media print{#printOnly{width:"+profile.paperMM+"mm}#printOnly img{width:"+profile.printableMM+"mm}}";
   window.print();
-  $("printStatus").textContent="Print dialog opened. Choose your thermal printer to send the receipt.";
 }
 function makeEscPos(out) {
   const w=out.width,h=out.height,rowBytes=Math.ceil(w/8),pixels=out.getContext("2d").getImageData(0,0,w,h).data;
@@ -275,23 +102,131 @@ function makeEscPos(out) {
   chunks.push(new Uint8Array([0x1b,0x64,0x05,0x1d,0x56,0x00]));
   return new Blob(chunks,{type:"application/octet-stream"});
 }
-$("cameraBtn").addEventListener("click",takePhoto);
-$("uploadBtn").addEventListener("click",()=>$("photoFile").click());
-$("photoFile").addEventListener("change",e=>loadPhoto(e.target.files[0]));
-$("captureFile").addEventListener("change",e=>loadPhoto(e.target.files[0]));
-$("removePhoto").addEventListener("click",removePhoto);
-$("brightness").addEventListener("input",e=>{state.brightness=Number(e.target.value);$("brightnessValue").textContent=(state.brightness>=0?"+":"")+state.brightness+"%";schedule();});
-document.querySelectorAll(".tone").forEach(button=>button.addEventListener("click",()=>{state.tone=button.dataset.tone;document.querySelectorAll(".tone").forEach(el=>el.classList.toggle("active",el===button));schedule();}));
-$("name").addEventListener("input",schedule);$("word").addEventListener("input",schedule);
-$("addIntention").addEventListener("click",()=>{const el=addIntention();if(el)el.focus();schedule();});
-$("formatWide").addEventListener("click",()=>setFormat("wide"));$("formatMini").addEventListener("click",()=>setFormat("mini"));
-$("resetBtn").addEventListener("click",()=>{if(getData().photo||getData().name||getData().word||getData().intentions.length){if(!confirm("Start a new receipt? Your current portrait and intentions will be cleared."))return;}reset();window.scrollTo({top:0,behavior:"smooth"});});
-$("downloadBtn").addEventListener("click",savePNG);
-$("printBtn").addEventListener("click",()=>{if(state.format==="mini"){savePNG();return;}const d=validate();if(d){renderReceipt(canvas,d,state.format);systemPrint(d,state.format).catch(()=>{$("printStatus").textContent="Could not open the print dialog. Save a PNG and print the image instead."});}});
-$("setupOpen").addEventListener("click",()=>$("setupDialog").showModal());
-$("setupClose").addEventListener("click",()=>$("setupDialog").close());
-$("setupDialog").addEventListener("click",e=>{if(e.target===$("setupDialog"))$("setupDialog").close();});
-$("rawBtn").addEventListener("click",()=>{const d=validate();if(!d){$("setupDialog").close();return;}downloadBlob(makeEscPos(rendered(d,"wide")),"receipt-2027.bin");});
-$("testBtn").addEventListener("click",()=>{$("setupDialog").close();systemPrint({name:"Printer test",word:"2027",intentions:["Check width and contrast.","If this prints clearly, you're ready!"],photo:null,brightness:0,tone:"dither"},"wide",true).catch(()=>{$("printStatus").textContent="Print dialog unavailable."});});
-window.addEventListener("pagehide",stopCamera);
-reset();setFormat("wide");
+const body=document.body,video=$("live"),form=$("entry");
+let facing="user",warning;
+function warn(text){
+ clearTimeout(warning);$("error").textContent=text;$("error").hidden=false;
+ warning=setTimeout(()=>$("error").hidden=true,3800);
+}
+function page(key){
+ body.dataset.page=key;
+ for(const id of ["start","edit","result"])$(id).hidden=id!==key;
+ $("error").hidden=true;
+}
+function changeReading(){state.variation=0;$("first")?.removeAttribute("aria-invalid")}
+function editor(open=true){
+ page("edit");form.hidden=!open;
+ const live=!!state.stream, photo=!!state.photo&&!live;
+ body.classList.toggle("stream",live);body.classList.toggle("photo",photo);
+ $("flip").hidden=$("shutter").hidden=!live;
+ $("retry").hidden=live;
+
+ $("write").hidden=open;
+ $("replace").hidden=false;
+ $("done").textContent=photo?"Make receipt":"Done";
+ $("create").hidden=!!(open||!photo);
+}
+function stop(){
+ generation++;state.stream?.getTracks().forEach(t=>t.stop());state.stream=null;video.srcObject=null;
+}
+async function camera(open=true){
+ stop();const key=generation;
+ editor(open);$("retry").disabled=true;
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:1600},height:{ideal:1200}}});
+  if(key!==generation){stream.getTracks().forEach(t=>t.stop());return}
+  state.stream=stream;video.srcObject=stream;
+  const track=stream.getVideoTracks()[0];facing=track.getSettings().facingMode||facing;
+  video.style.transform=facing==="user"?"scaleX(-1)":"none";
+  track.onended=()=>{if(stream===state.stream){stop();editor(!form.hidden)}};
+  await video.play();if(key===generation)editor(!form.hidden);
+ }catch{if(key===generation){stop();editor(true);warn("Camera unavailable. Choose a photo.")}}
+ finally{$("retry").disabled=false}
+}
+function accept(source,mirror=false){
+ const w=source.videoWidth||source.naturalWidth,h=source.videoHeight||source.naturalHeight;
+ if(!w||!h)return;
+ const out=$("still"),s=Math.min(1,1800/Math.max(w,h));
+ out.width=Math.round(w*s);out.height=Math.round(h*s);
+ const c=out.getContext("2d");
+ if(mirror){c.translate(out.width,0);c.scale(-1,1)}
+ c.drawImage(source,0,0,out.width,out.height);
+ stop();state.photo=out;imageCache=null;state.time=new Date();state.crop=50;$("crop").value=50;
+ if(userData().intentions.length)finish();else editor(true);
+}
+$("file").onchange=async e=>{
+ const file=e.target.files[0];e.target.value="";if(!file)return;
+ const url=URL.createObjectURL(file),image=new Image(),key=generation;
+ try{image.src=url;await image.decode();if(key===generation)accept(image)}
+ catch{warn("Try a JPG or PNG.")}finally{URL.revokeObjectURL(url)}
+};
+function draw(){
+ const data=userData();renderReceipt(canvas,data,state.format);
+ $("paper").style.setProperty("--size",Math.max(220,($("paperArea").clientHeight-32)*canvas.width/canvas.height/.92)+"px");
+ canvas.setAttribute("aria-label",data.fortune.lead+" "+data.fortune.body+" "+data.intentions.join(". "));
+}
+function valid(){
+ if(userData().intentions.length)return true;
+ editor(true);$("first").setAttribute("aria-invalid","true");$("first").focus();return false;
+}
+function finish(){
+ if(!valid())return;
+ stop();page("result");draw();$("paperArea").scrollTop=0;
+}
+function format(mode){
+ state.format=mode;const mini=mode==="mini";
+ for(const f of ["wide","mini"])$(f).setAttribute("aria-pressed",mode===f);
+ $("print").textContent=mini?"Save for Cabaro":"Print";
+ $("save").hidden=mini;$("raw").hidden=mini||body.dataset.page!=="result";
+ $("test").textContent=mini?"Save sample PNG":"Print sample";
+ if(body.dataset.page==="result")draw();
+}
+function printData(d){
+ if(state.format==="mini")return savePNG(d,"mini");
+ systemPrint(d,"wide").catch(()=>warn("Print unavailable. Save PNG instead."));
+}
+function inspect(out){$("large").src=out.toDataURL();$("zoom").showModal();$("zoom").scrollTop=0}
+$("paper").onclick=()=>inspect(canvas);
+$("model").onclick=()=>inspect(rendered(demo(),state.format));
+$("setup").onclick=()=>{$("raw").hidden=state.format==="mini"||body.dataset.page!=="result";$("printer").showModal()};
+$("test").onclick=()=>{$("printer").close();printData(demo())};
+$("raw").onclick=()=>{const d=body.dataset.page==="result"?userData():demo();downloadBlob(makeEscPos(rendered(d,"wide")),"lucky-27.bin");$("printer").close()};
+$("wide").onclick=()=>format("wide");$("mini").onclick=()=>format("mini");
+$("adjust").onclick=()=>$("controls").showModal();
+$("cam").onclick=$("retry").onclick=()=>camera();
+$("upload").onclick=$("replace").onclick=()=>$("file").click();
+$("shutter").onclick=()=>{if(video.videoWidth)accept(video,facing==="user")};
+$("flip").onclick=()=>{facing=facing==="user"?"environment":"user";camera(!form.hidden)};
+$("again").onclick=()=>camera(false);
+$("write").onclick=$("revise").onclick=()=>editor(true);
+$("create").onclick=finish;
+form.onsubmit=e=>{e.preventDefault();if(!valid())return;if(state.photo&&!state.stream)finish();else editor(false)};
+$("addIntention").onclick=()=>addIntention()?.focus();
+$("word").oninput=changeReading;
+$("shuffle").onclick=()=>{state.variation++;draw()};
+$("print").onclick=()=>printData(userData());$("save").onclick=()=>savePNG(userData(),state.format);
+for(const key of ["brightness","crop"])$(key).oninput=e=>{state[key]=+e.target.value;draw()};
+function tone(key){state.tone=key;for(const k of ["dither","threshold"])$(k).setAttribute("aria-pressed",key===k)}
+for(const key of ["dither","threshold"])$(key).onclick=()=>{tone(key);draw()};
+$("back").onclick=()=>{stop();if(state.photo&&userData().intentions.length)finish();else page("start")};
+function reset(){
+ stop();form.reset();$("intentions").replaceChildren();for(let i=0;i<3;i++)addIntention();
+ state.time=state.photo=imageCache=null;state.variation=0;state.brightness=5;state.crop=50;tone("dither");
+ $("brightness").value=5;$("crop").value=50;
+ $("still").width=canvas.width=1;for(const key of ["large","printImage"])$(key).removeAttribute("src");
+ page("start");
+}
+$("reset").onclick=()=>{state.seq++;reset()};
+document.querySelectorAll("dialog").forEach(d=>{
+ d.querySelector(".close").onclick=()=>d.close();
+ d.onclick=e=>{if(e.target===d&&e.clientX<d.getBoundingClientRect().left||e.target===d&&e.clientX>d.getBoundingClientRect().right)d.close()};
+});
+document.querySelectorAll(".glass").forEach(el=>el.onpointermove=e=>{
+ const rect=el.getBoundingClientRect();el.style.setProperty("--gx",(13.2+40*(e.clientX-rect.left)/rect.width)+"%");
+});
+const mark=$("brand").getContext("2d");mark.fillStyle="#095dcc";drawMark(mark,305,4,594,102);
+document.querySelectorAll("[data-icon]").forEach(paintIcon);
+sample.onload=()=>renderReceipt($("example"),demo(),"wide");sample.src="./sample.webp";
+window.addEventListener("pagehide",()=>{stop();if(body.dataset.page==="edit")editor(true)});
+window.addEventListener("resize",()=>{if(body.dataset.page==="result")draw()});
+reset();format("wide");

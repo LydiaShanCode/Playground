@@ -1,26 +1,18 @@
-# A Receipt for 2027
+# Lucky 27
 
-A browser-local New Year's Eve photo booth that converts a portrait and intentions into a monochrome thermal-paper keepsake.
+A New Year's photo booth with a private, in-browser camera and thermal receipt. Serve the folder over HTTPS or localhost for camera access. No build step required.
 
-## Run locally
-
-Open `index.html` to try photo upload and receipt design, or serve this folder on localhost for browser webcam access:
-
-```sh
-python3 -m http.server 8000
-```
-
-Open http://localhost:8000. No build step, npm packages, API keys, accounts, or backend required. Images are processed on the device.
+The camera captures video frames only. Guests can also import a photo. Fill one or more resolutions and capture or tap Make receipt. Start over clears the current guest. The illustration uses a fictional generated sample photo.
 
 ## Printing
 
-- **Rongta RP326 (80 mm):** connect the printer and install its OS driver, then select the 80 mm preset and use **Printer setup → Print a test receipt**. The 576-dot raster fits the nominal 72 mm printable area. Use roll-paper size and 100% scale, with browser headers and footers off. The setup panel includes an optional ESC/POS file download for a compatible raw queue.
-- **Cabaro Mini:** select the narrow preset (384 dots / 48 mm nominal width), save the PNG, then import it into the printer's companion app. Direct Bluetooth printing is not implemented.
+Choose Printer and Rongta RP326. Install the USB printer driver and select 80 mm roll paper, 100% scale, no headers or footers. Print uses the OS dialog with a 576-dot image. The optional ESC/POS binary includes feed and cut commands for a compatible raw queue.
 
-Browser receipt rendering and format switching were checked. Photo upload and the actual physical print flow still need end-to-end testing on the two physical printers.
+For Cabaro Mini choose Save for Cabaro and open the 384-dot PNG in the companion app. The browser does not pair directly. Verify scale and contrast with a test print before the event. Physical printers have not been tested.
 
 ## Source
 
-- `index.html`: editor and printer controls
-- `style.css`: responsive layout and print styling
-- `app.js`: receipt canvas, photo dithering, PNG export and ESC/POS encoding
+- app.js handles the camera, upload, reset and exports.
+- receipt.js draws the logo, dithered portrait, items and barcode.
+- fortunes.js matches themes in English locally and chooses a fortune and lucky numbers.
+- index.html and style.css define the glass controls and camera illustration.
