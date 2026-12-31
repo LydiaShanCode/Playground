@@ -2,10 +2,11 @@
 <style>
 *{box-sizing:border-box}body{margin:0;color:#202d37;font:14px Arial,sans-serif;background:#f3f5f7}main{display:grid;grid-template-columns:1fr 310px;height:100dvh}section{position:relative;min-width:0;overflow:hidden}canvas{display:block}header,footer{position:absolute;left:28px;pointer-events:none}header{top:26px}footer{bottom:24px;font-size:12px;color:#526372}h1{margin:7px 0;font-size:32px;letter-spacing:-1.3px;font-weight:500}small{font:11px monospace;letter-spacing:1.3px;color:#546c7d}aside{background:white;padding:30px 22px;overflow:auto;border-left:1px solid #dde4e9}button{font:inherit;font-size:13px;color:inherit;border:none;background:none;cursor:pointer;padding:10px;border-radius:9px}button:hover{background:#e6eff8}button.on,button.on:hover,#all{background:#253c50;color:white}nav{display:flex;background:#f1f4f6;border-radius:12px;padding:3px}nav button{flex:1}input{width:100%;accent-color:#386e98;margin:14px 0}h2{font-size:16px;letter-spacing:-.3px;margin:24px 0 6px}p{line-height:1.5;color:#576776;font-size:13px;margin:6px 0 12px}.part{display:flex;align-items:center;border-bottom:1px solid #e9eef2}.part button:first-child{flex:1;padding:14px 3px;text-align:left}.part button:last-child{color:#376388}i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:10px}#all{width:100%;margin:16px 0 0}#reset{position:absolute;right:18px;bottom:15px;background:white}#note{position:absolute;top:48%;width:100%;text-align:center}#value{float:right}.off{opacity:.4;text-decoration:line-through}#hint{background:#f1f5f8;padding:12px;border-radius:10px}details{font-size:13px;margin-top:18px}summary{cursor:pointer}
 @media(max-width:740px){main{display:block}section{height:57dvh}aside{padding:16px 19px}header{left:16px;top:14px}h1{font-size:23px}footer{left:16px;bottom:14px;font-size:11px}#reset{bottom:8px}h2{margin-top:15px}}
+.night{background:radial-gradient(ellipse at 52% 52%,#252933,#0d0f13 75%);color:white}.night small,.night footer{color:#bac1ce}.night #reset{color:#eef2fa;background:#313844}select{display:block;width:100%;font:500 16px Arial;color:#172437;background:white;border:1px solid #c7d1db;border-radius:10px;margin:7px 0 16px;padding:11px}label{font:11px monospace;color:#677686;letter-spacing:1.1px}#note{z-index:1}button:disabled{opacity:.5}
 </style>
-<main><section><header><small>PLAYGROUND &nbsp; / &nbsp; DT101 G2</small><h1>Winged USB</h1></header><div id=note>Preparing parts…</div><footer>Drag to orbit · Pinch or scroll to zoom</footer><button id=reset>Reset view</button></section>
-<aside><nav><button id=closed>Assembled</button><button id=open class=on>Exploded</button></nav><p style="margin-top:18px">Axonometric <span id=value>78%</span></p><input id=spread aria-label="Part separation" type=range min=0 max=100 value=78>
-<h2>3 printed parts + 1 drive</h2><p>Tap a part name to hide or show it.</p><div id=list></div><button id=all>Download 3 STLs ↓</button>
+<main><section class="night"><header><small>PLAYGROUND &nbsp; / &nbsp; DT101 G2</small><h1>Winged USB</h1></header><div id=note>Shaping the wings and shell…</div><footer>Drag to orbit · Pinch or scroll to zoom</footer><button id=reset>Reset view</button></section>
+<aside><label for="style">CASE DESIGN</label><select id="style" disabled><option value="liquid">Liquid Chrome</option><option value="classic">Original · LYDIA</option></select><nav><button id=closed class=on>Assembled</button><button id=open>Exploded</button></nav><p style="margin-top:18px">Axonometric <span id=value>0%</span></p><input id=spread aria-label="Part separation" type=range min=0 max=100 value=0>
+<h2>3 printed parts + 1 drive</h2><p>Tap a part name to hide or show it.</p><div id=list></div><button id=all disabled>Download 3 STLs ↓</button>
 <h2>Assembly</h2><p>Seat the bare USB in the winged tray with the plug facing the opening. Align the lid and press along the seam. Slide the cap over the plug.</p><p id=hint>The wings and 4.6 mm keyring hole are part of the tray. No separate hardware needed to close the case.</p>
 <details><summary>Fit notes · prototype</summary><p>Millimetres. Bare hub thickness 11.3. Estimated diameter 19.26, centre 24.5 from plug tip, body 17.4 wide and 50 overall including plug. Pocket Ø20.16. Nominal clearance 0.45 per side. Cap gap 0.12 per side, no ribs. Check fit before forcing the snaps. Test print pending.</p></details></aside></main>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","manifold-3d":"https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js"}}</script><script type="module">
@@ -27,32 +28,56 @@ const l=new T.DirectionalLight(0xffffff,p);l.position.set(x,y,z);scene.add(l)}
 const pieces=[new T.Group(),new T.Group(),new T.Group(),new T.Group()];scene.add(...pieces);
 function add(i,geom,color,metalness=0){
 const m=new T.Mesh(geom,new T.MeshStandardMaterial({color,metalness,roughness:.52}));
-pieces[i].add(m);return m}
-function solid(i,v,t){
+if(i===3){m.material.envMap=texture;m.material.envMapIntensity=color===0xa4061a?.26:.7;m.material.roughness=.29;m.material.metalness=color===0xa4061a?.28:.72}pieces[i].add(m);return m}
+// Striped studio softboxes reflected in polished metal.
+const env=document.createElement('canvas');env.width=1024;env.height=512;
+const ctx=env.getContext('2d'),grad=ctx.createLinearGradient(0,0,0,512);
+for(const [u,c] of [[0,'#909ba9'],[.18,'#202535'],[.31,'#060710'],[.44,'#e4ebf4'],[.46,'#070811'],[.55,'#030407'],[.69,'#bac7d9'],[.8,'#fafafa'],[.83,'#252733'],[1,'#111521']])grad.addColorStop(u,c);
+ctx.fillStyle=grad;ctx.fillRect(0,0,1024,512);
+for(const [x,y,w,h,c] of [[15,150,140,235,'white'],[177,95,22,320,'white'],[220,160,110,300,'#070911'],[385,60,120,246,'white'],[514,120,12,235,'white'],[582,112,180,343,'#020308'],[659,230,30,190,'#f1faff'],[780,170,112,180,'white'],[967,50,26,340,'#eef4ff']]){
+ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+const texture=new T.CanvasTexture(env);texture.colorSpace=T.SRGBColorSpace;texture.mapping=T.EquirectangularReflectionMapping;
+const chrome=new T.MeshStandardMaterial({color:0xf5f6fb,metalness:1,roughness:.13,envMap:texture,envMapIntensity:1.02});
+let liquid=true;
+const variants=[[],[]];
+function solid(i,v,t,mode=0){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(v,3));g.setIndex(new T.BufferAttribute(t,1));
- add(i,toCreasedNormals(g,.55),0x93cfe9)
+ const obj=add(i,toCreasedNormals(g,mode ? .88:.55),0x93cfe9);if(mode)obj.material=chrome;variants[mode][i]=obj
 }
 function drive(){
- const red=0xc71b36;
+ const red=0xa4061a;
  function block(x,w,d,h,c,z=0){const m=add(3,new T.BoxGeometry(w,d,h),c);m.position.set(x,0,z)}
  const b=new T.Shape();b.moveTo(14.2,-8.7);b.lineTo(48.4,-8.7);b.absarc(48.4,-7.1,1.6,-Math.PI/2,0);b.absarc(48.4,7.1,1.6,0,Math.PI/2);b.absarc(14.2,7.1,1.6,Math.PI/2,Math.PI);b.absarc(14.2,-7.1,1.6,Math.PI,Math.PI*1.5);
  add(3,new T.ExtrudeGeometry(b,{depth:8.5,bevelEnabled:false}),red).position.z=-4.25;
  for(const [r,h] of [[9.63,9.3],[6,11.3]]){
  const m=add(3,new T.CylinderGeometry(r,r,h,96),red);m.rotation.x=Math.PI/2;m.position.x=24.5}
- block(6.3,12.6,12,4.5,0xaeb9c5);
- for(let z of [-2.26,2.26])for(let y of [-3.2,3.2]){block(5.5,2.2,2.2,.03,0x283343,z);pieces[3].children.at(-1).position.y=y}
+ block(6.3,12.6,12,4.5,0x89939b);
+ for(let z of [-2.26,2.26])for(let y of [-3.2,3.2]){block(5.5,2.2,2.2,.03,0x252b30,z);pieces[3].children.at(-1).position.y=y}
  block(-.01,.03,11.4,3.9,0x263340)
 }
 function save(data,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 const names=['Winged tray','LYDIA lid','Plug cap','Bare USB'],files=['Winged-tray.stl','Lydia-lid.stl','Plug-cap.stl'];
 function stl(i){const m=pieces[i].children[0].clone();m.updateMatrixWorld(true);return new Uint8Array(new STLExporter().parse(m,{binary:true}).buffer)}
 function show(){
- drive();$('note').remove();
- names.forEach((name,i)=>{const row=document.createElement('div');row.className='part';row.innerHTML='<button><i style="background:'+(i===3?'#c71b36':'#93cfe9')+'"></i>'+name+'</button>'+(i<3?'<button>STL ↓</button>':'<small>EXISTING</small>');$('list').append(row);
+ drive();$('note').remove();$('style').disabled=$('all').disabled=false;
+ $('style').onchange=()=>choose(false);
+ choose(true)
+}
+function choose(first){
+ liquid=$('style').value==='liquid';
+ stage.classList.toggle('night',liquid);
+ const set=variants[+liquid];
+ for(let i=0;i<3;i++){pieces[i].clear();pieces[i].add(set[i])}
+ names[1]=liquid?'Liquid lid':'LYDIA lid';
+ files.splice(0,3,...(liquid?['Liquid-tray.stl','Liquid-lid.stl','Liquid-cap.stl']:['Winged-tray.stl','Lydia-lid.stl','Plug-cap.stl']));
+ $('hint').textContent=liquid?'Open curves reveal the red USB. The wings and keyring loop print with the tray. Chrome is a preview finish.':'The wings and 4.6 mm keyring hole print with the tray.';
+ $('list').replaceChildren();
+ pieces.forEach(p=>p.visible=true);
+ names.forEach((name,i)=>{const row=document.createElement('div');row.className='part';row.innerHTML='<button><i style="background:'+(i===3?'#c71b36':liquid?'linear-gradient(125deg,#434c5f,#eef4ff,#687380)':'#93cfe9')+'"></i>'+name+'</button>'+(i<3?'<button>STL ↓</button>':'<small>EXISTING</small>');$('list').append(row);
  row.firstChild.onclick=()=>{pieces[i].visible=!pieces[i].visible;row.firstChild.classList.toggle('off',!pieces[i].visible);draw()};
  if(i<3)row.lastChild.onclick=()=>save(stl(i),files[i])});
- $('all').onclick=()=>save(zipSync(Object.fromEntries(files.map((n,i)=>[n,stl(i)]))),'Winged-USB.zip');
- reset()
+ $('all').onclick=()=>save(zipSync(Object.fromEntries(files.map((n,i)=>[n,stl(i)]))),liquid?'Liquid-Chrome.zip':'Winged-USB.zip');
+ if(first)reset();else draw()
 }
 let anim;
 function spread(v){
@@ -63,13 +88,13 @@ function spread(v){
 }
 let dir=new T.Vector3();
 function remember(){dir.subVectors(cam.position,orbit.target)}
-function move(end){cancelAnimationFrame(anim);remember();const start=+$('spread').value,begin=performance.now();function step(now){const t=Math.min(1,(now-begin)/470);spread(start+(end-start)*t*t*(3-2*t));if(t<1)anim=requestAnimationFrame(step)}anim=requestAnimationFrame(step)}
+function move(end){cancelAnimationFrame(anim);remember();const original=dir.clone(),goal=end>0&&dir.z>145?new T.Vector3(94,-113,106):original;const start=+$('spread').value,begin=performance.now();function step(now){const t=Math.min(1,(now-begin)/470);dir.lerpVectors(original,goal,t*t*(3-2*t));spread(start+(end-start)*t*t*(3-2*t));if(t<1)anim=requestAnimationFrame(step)}anim=requestAnimationFrame(step)}
 $('spread').oninput=e=>{cancelAnimationFrame(anim);remember();spread(+e.target.value)};
 $('open').onclick=()=>move(78);$('closed').onclick=()=>move(0);
-function reset(){cancelAnimationFrame(anim);dir.set(94,-113,106);cam.zoom=1;pieces.forEach(p=>p.visible=true);document.querySelectorAll('.off').forEach(x=>x.classList.remove('off'));spread(78)}
+function reset(){cancelAnimationFrame(anim);dir.set(64,-90,174);cam.zoom=1;pieces.forEach(p=>p.visible=true);document.querySelectorAll('.off').forEach(x=>x.classList.remove('off'));spread(0)}
 $('reset').onclick=reset;
 function resize(){let w=stage.clientWidth,h=stage.clientHeight,t=+$('spread').value/100;
-let k=Math.max((86+36*t)/w,(76+50*t)/h);cam.left=-w*k/2;cam.right=-cam.left;cam.top=h*k*.54;cam.bottom=-h*k*.46;cam.updateProjectionMatrix();renderer.setSize(w,h);draw()}
+let k=Math.max((82+44*t)/w,(71+55*t)/h);cam.left=-w*k/2;cam.right=-cam.left;cam.top=h*k*.54;cam.bottom=-h*k*.46;cam.updateProjectionMatrix();renderer.setSize(w,h);draw()}
 new ResizeObserver(resize).observe(stage);
 export const DRIVE = {
   length: 50, width: 19.26, thickness: 11.3,
@@ -121,12 +146,41 @@ export function buildCase(W, p, word = null, mark = null) {
 
   const inset = p.capOn ? p.capWall + p.capGap : 0, xNeck = ox0 + p.capOverlap;
   const rn = Math.max(0.3, r - inset), nyc = oy - inset - rn, nzc = oz - inset - rn;
-  let shellBody = outer;
+
+
+  const flow=(a,b,k)=>Math.min(a,b)-Math.max(k-Math.abs(a-b),0)**2/(4*k);
+  const join=(a,b,k)=>-flow(-a,-b,k);
+  const {sin,cos,sqrt,abs,max,min}=Math;
+  const field=([x,y,z])=>{
+    const u=x-32,v=y+1.7*sin(.27*u+.3)+.7*sin(.48*u+.2);
+    const h=8.5+.38*sin(x*.38+y*.38)+.27*cos(y*.59-x*.21)+.18*sin(x*.65-y*.42);
+    const width=12.83+.43*sin(.51*x+.36*z)+.33*cos(x*.29-z*.47);
+    let d=join(join(abs(y)-width,abs(z)-h,5.6),x-53.25,5.5);
+
+    const a=(x-27.5)/9.35,b=(v-1.35+.13*(x-28))/(6.55-1.28*a);
+    const pool=(sqrt(a*a+b*b)-1)*6.3;
+    const q=(x-44)/5.05,s=(y+1.15-.65*(x-43.6))/4.95;
+    const tail=(sqrt(q*q+s*s)-1)*4.5;
+    const drop=(sqrt(((x-37.3)/3.35)**2+((y-6.55+.32*(x-36.7))/1.65)**2)-1)*1.7;
+    const bead=(sqrt(((x-21.8)/2.65)**2+((y+7.35+.37*(x-21.8))/1.35)**2)-1)*1.45;
+    const cut=min(pool,tail,drop,bead);
+    d=join(d,-cut,3.9);
+    const side=(sqrt(((x-24.9)/5.85)**2+((z+.7-.2*(x-25))/2.25)**2)-1)*2.45;
+    d=join(d,-side,2.45);
+
+    const j=x-56.8;
+    const ring=sqrt((sqrt((j*.93)**2+(y+.14*j)**2)-4.65)**2+(z+.35)**2)-2.06-.24*sin(y*.8);
+    d=flow(d,ring,3.55);
+    return -max(d,13-x)
+  };
+  const sculpt=(fn,lo,hi)=>k(k(Manifold.levelSet(fn,{min:lo,max:hi},.54,0,.006)).simplify(.012));
+  const shell=p.liquid?sculpt(field,[11,-15,-11],[66,15,11]):outer;
+  let shellBody = shell;
   if (p.capOn) {
     const sp = [];
     for (const x of [ox0 + rn, ox1 - rn]) for (const y of [-nyc, nyc]) for (const z of [-nzc, nzc]) sp.push(k(k(Manifold.sphere(rn, Q)).translate([x, y, z])));
     const neck = k(k(Manifold.hull(sp)).intersect(box(-200, xNeck, -200, 200, -200, 200)));
-    shellBody = k(Manifold.union([k(outer.intersect(box(xNeck, 200, -200, 200, -200, 200))), neck]));
+    shellBody = k(Manifold.union([k(shell.intersect(box(xNeck, 200, -200, 200, -200, 200))), neck]));
   }
 
 
@@ -156,7 +210,7 @@ export function buildCase(W, p, word = null, mark = null) {
     }
   }
 
-  let body = k(Manifold.union([shellBody, loop, ...wings]));
+  let body = k(Manifold.union([shellBody, ...(p.liquid?[]:[loop]), ...wings]));
   body = k(body.subtract(cavity));
 
   let zSplit = 0, splitClamped = false;
@@ -241,7 +295,15 @@ export function buildCase(W, p, word = null, mark = null) {
       for (const x of [x0, xEnd + rad + 1]) for (const y of [-cy2, cy2]) for (const z of [-cz2, cz2]) sp.push(k(k(Manifold.sphere(rad, Q)).translate([x, y, z])));
       return k(Manifold.hull(sp));
     };
-    const capOut = shell(r, -p.capTip - cw + r, yc, zc);
+    const capSkin=([x,y,z])=>{
+      const top=8.68+.36*sin(x*.52+y*.35)+.23*sin(.63*y-.22*x);
+      const side=13.03+.38*sin(x*.47-z*.39);
+      let d=join(join(abs(y)-side,abs(z)-top,4.8),-2.78-x,4.75);
+      const dent=(sqrt(((x-6.95)/4.85)**2+((y+.42*x-1.6)/3.1)**2)-1)*3.55;
+      const dot=(sqrt(((x-10)/2.9)**2+((y-6+.4*(x-10))/1.48)**2)-1)*1.6;
+      return -max(join(d,-min(dent,dot),2.8),x-18)
+    };
+    const capOut = p.liquid?sculpt(capSkin,[-5,-15,-11],[20,15,11]):shell(r, -p.capTip - cw + r, yc, zc);
     const capIn = shell(rn + g, -p.capTip + rn + g, nyc, nzc);
     cap = k(k(capOut.subtract(capIn)).intersect(box(-200, xEnd, -200, 200, -200, 200)));
     if (p.capSnap > 0) {
@@ -301,7 +363,7 @@ export function buildCase(W, p, word = null, mark = null) {
     };
     const tongue = prism(band(0), zSplit - 0.01, zSplit + tH);
     const groove = prism(band(g), zSplit - 1, zSplit + tH + g);
-    const up = box(-200, 200, -200, 200, zSplit, 200), down = box(-200, 200, -200, 200, -200, zSplit);
+    const up = box(-200, 200, -200, 200, zSplit+(p.liquid ? .035:0), 200), down = box(-200, 200, -200, 200, -200, zSplit);
     let tray = k(Manifold.union([k(body.intersect(down)), tongue]));
     lid = k(k(body.intersect(up)).subtract(groove));
 
@@ -382,9 +444,10 @@ function buildWing(W, k, p) {
 
 import Module from 'manifold-3d';import word from './text-lydia.js';import mark from './mark-character.js';
 const W=await Module();W.setup();
-const {body,lid,cap,info}=buildCase(W,{...CASE_DEFAULTS,clearance:.45,frontWall:.6,floor:1.95,capOverlap:5,capGap:.12,capRibs:0,capSnap:0,wingHeight:-.7,wingSpan:15,textSize:6.4,textRound:.16,textShift:2.5,splitSnap:.32},word,mark)
+function make(liquid){const {body,lid,cap,info}=buildCase(W,{...CASE_DEFAULTS,clearance:.45,frontWall:.6,floor:1.95,capOverlap:5,capGap:.12,capRibs:0,capSnap:0,wingHeight:-.7,liquid,textDepth:liquid?0:.8,wingSpan:liquid?18:15,wingPos:liquid?0.69:0.66,textSize:6.4,textRound:.16,textShift:2.5,splitSnap:.32},word,mark)
 
-;[body,lid,cap].forEach((part,i)=>{let g=part.getMesh();solid(i,g.vertProperties.filter((_,j)=>j%g.numProp<3),g.triVerts)})
+;[body,lid,cap].forEach((part,i)=>{let g=part.getMesh();solid(i,g.vertProperties.filter((_,j)=>j%g.numProp<3),g.triVerts,+liquid)})}
+make(true);make(false);
 show()
 </script>
 </html>
