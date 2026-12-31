@@ -296,7 +296,7 @@ export function buildCase(W, p, word = null, mark = null) {
     const xT0 = Math.max(xNeck + 0.4, xStep + 1.6);
     const band = (grow) => {
       const outerCs = rrect(xT0 - grow, cx1 + tT + grow, cy + tT + grow, 1.5 + tT + grow);
-      const innerCs = rrect(xT0 - 10, cx1, cy, 1.5);
+      const innerCs = rrect(xT0 - 10, cx1 - grow, cy - grow, 1.5);
       return k(outerCs.subtract(innerCs));
     };
     const tongue = prism(band(0), zSplit - 0.01, zSplit + tH);
