@@ -106,7 +106,7 @@ function makeEscPos(out) {
 const body=document.body,video=$("live"),form=$("entry");
 let facing="user",warning;
 function warn(text){
- clearTimeout(warning);$("error").textContent=text;$("error").hidden=false;
+ $("error").style.color=text==="Sent to printer"?"#11613a":"";clearTimeout(warning);$("error").textContent=text;$("error").hidden=false;
  warning=setTimeout(()=>$("error").hidden=true,3800);
 }
 function page(key){
@@ -197,20 +197,60 @@ function format(mode){
  try{localStorage.setItem("lucky27-printer",mode)}catch{}
  state.format=mode;const mini=mode==="mini";
  for(const f of ["wide","mini"])$(f).setAttribute("aria-pressed",mode===f);
- $("print").textContent=mini?"Save for Cabaro":"Print";
- $("save").hidden=mini;$("raw").hidden=mini||body.dataset.page!=="result";
- $("test").textContent=mini?"Save sample PNG":"Print sample";
+ $("save").hidden=false;$("raw").hidden=mini||body.dataset.page!=="result";
+ refreshPrinter();
  if(body.dataset.page==="result")draw();
 }
-function printData(d){
- if(state.format==="mini")return savePNG(d,"mini");
- systemPrint(d,"wide").catch(()=>warn("Print unavailable. Save PNG instead."));
+let busy=false;
+function refreshPrinter(){
+ const mode=state.format,mini=mode==="mini",direct=printers.supported(mode);
+ $("connect").hidden=!direct;
+ $("connect").textContent=printers.linked(mode)?"Disconnect":mini?"Connect Bluetooth":"Connect USB";
+ $("fallback").textContent=mini?"Save for Cabaro":"System print";
+ $("fallback").hidden=!direct;
+ $("connection").textContent="";
+ $("print").textContent=busy?"Sending…":!direct&&mini?"Save for Cabaro":"Print";
+ $("test").textContent=!direct&&mini?"Save sample PNG":"Print sample";
+ for(const id of ["connect","print","test","fallback","wide","mini","reset","setup"])$(id).disabled=busy;
 }
+function fallback(d){
+ if(state.format==="mini")return savePNG(d,"mini");
+ return systemPrint(d,"wide").catch(()=>warn("Print unavailable. Save PNG instead."));
+}
+async function directJob(d){
+ if(busy)return;
+ const mode=state.format;
+ if(!printers.supported(mode))return fallback(d);
+ busy=true;refreshPrinter();
+ let sending=false,message="";
+ try{
+   const link=await printers.connect(mode);
+   if(d){
+     const out=rendered(d,mode);
+     sending=true;
+     await link.send(out);
+     message="Sent to printer";
+   }
+ }catch(e){
+   printers.drop(mode);
+   if(sending)message="Print interrupted. Check the paper before retrying.";
+   else if(e.name!=="NotFoundError"&&e.name!=="AbortError")message=mode==="wide"?"USB unavailable. Try System print.":"Bluetooth unavailable. Try Save for Cabaro.";
+ }finally{
+   busy=false;refreshPrinter();
+   if($("printer").open)$("connection").textContent=message;
+   else if(message)warn(message);
+ }
+}
+$("connect").onclick=()=>{
+ if(printers.linked(state.format)){printers.drop(state.format);refreshPrinter()}
+ else directJob(null);
+};
+$("fallback").onclick=()=>{$("printer").close();fallback(body.dataset.page==="result"?userData():demo())};
 function inspect(out){$("large").src=out.toDataURL();$("zoom").showModal();$("zoom").scrollTop=0}
 $("paper").onclick=()=>inspect(canvas);
 $("model").onclick=()=>inspect(rendered(demo(),state.format));
 $("setup").onclick=()=>{$("raw").hidden=state.format==="mini"||body.dataset.page!=="result";$("printer").showModal()};
-$("test").onclick=()=>{$("printer").close();printData(demo())};
+$("test").onclick=()=>{$("printer").close();directJob(demo())};
 $("raw").onclick=()=>{const d=body.dataset.page==="result"?userData():demo();downloadBlob(makeEscPos(rendered(d,"wide")),"lucky-27.bin");$("printer").close()};
 $("wide").onclick=()=>format("wide");$("mini").onclick=()=>format("mini");
 $("adjust").onclick=()=>$("controls").showModal();
@@ -225,7 +265,7 @@ $("create").onclick=finish;
 form.onsubmit=e=>{e.preventDefault();if(!valid())return;if(state.photo&&!state.stream)finish();else editor(false)};
 $("addIntention").onclick=()=>addIntention()?.focus();
 $("shuffle").onclick=()=>{state.variation++;draw()};
-$("print").onclick=()=>printData(userData());$("save").onclick=()=>savePNG(userData(),state.format);
+$("print").onclick=()=>directJob(userData());$("save").onclick=()=>savePNG(userData(),state.format);
 for(const key of ["brightness","crop"])$(key).oninput=e=>{state[key]=+e.target.value;draw()};
 function tone(key){state.tone=key;for(const k of ["dither","threshold"])$(k).setAttribute("aria-pressed",key===k)}
 for(const key of ["dither","threshold"])$(key).onclick=()=>{tone(key);draw()};

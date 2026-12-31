@@ -6,11 +6,17 @@ The camera captures video frames only. Guests can also import a photo. Fill one 
 
 ## Printing
 
-Choose Printer and Rongta RP326. Install the USB printer driver and select 80 mm roll paper, 100% scale, no headers or footers. Print uses the OS dialog with a 576-dot image. The optional ESC/POS binary includes feed and cut commands for a compatible raw queue.
+Open the HTTPS site in desktop Chrome. Select one printer at a time under Printer. Keep the tab open and in front while sending. The model preference persists across visits. Device connections last only in the current tab.
 
-For Cabaro Mini choose Save for Cabaro and open the 384-dot PNG in the companion app. The browser does not pair directly. Verify scale and contrast with a test print before the event. Physical printers have not been tested.
+- Rongta RP326. Power on, connect USB, choose Rongta and Connect USB, then select the receipt printer. Print sample sends a 576-dot ESC/POS raster, feeds and cuts. If an installed driver holds the USB interface, use System print and select the 80 mm roll at 100% scale with no margins, headers or footers.
+- Cabaro Mini. Turn on the printer, disconnect its companion app, choose Cabaro Mini and Connect Bluetooth, and select your printer. Experimental support for 384-dot GB01-family units with BLE service AE30 or AF30 and characteristics AE01 and AE02. Verify the sample on paper. Other models may use a different protocol. Save for Cabaro provides an image for the manufacturer's app.
+- On iPhone Safari use the system print dialog for an AirPrint queue or share the PNG to the companion app. Direct USB and Bluetooth require browser device APIs.
+
+After connection, Print sends to the selected printer. The app does not automatically retry partial jobs. Sent means the browser completed the writes. Physical hardware has not been tested.
 
 ## Source
+
+- printers.js manages USB and Bluetooth connections and encodes GB01 print rows.
 
 - app.js handles the camera, upload, reset and exports.
 - receipt.js draws the logo, dithered portrait, items and barcode.

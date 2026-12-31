@@ -53,6 +53,9 @@
 <dialog id="printer" class="glass pane">
 <div class="row heading"><label>Printer</label><button class="circle close" aria-label="Close"><i data-icon="x"></i></button></div>
 <div class="row"><button id="wide" class="choice">Rongta RP326 · 80 mm</button><button id="mini" class="choice">Cabaro Mini</button></div>
+<button id="connect" class="primary full">Connect USB</button>
+<output id="connection" role="status" style="display:block;text-align:center;font-size:14px;margin-top:10px"></output>
+<button id="fallback" class="full">System print</button>
 <button id="test" class="full">Print sample</button><button id="raw" class="full">Save ESC/POS</button>
 </dialog>
 <dialog id="controls" class="glass pane">
@@ -64,4 +67,4 @@
 <dialog id="zoom"><button class="circle close glass" aria-label="Close"><i data-icon="x"></i></button><img id="large" alt="Lucky 27 receipt"></dialog>
 <input id="file" type="file" accept="image/*" hidden>
 <div id="printOnly"><img id="printImage" alt=""></div>
-<script src="./fortunes.js"></script><script src="./receipt.js"></script><script src="./app.js"></script></body></html>
+<script src="./fortunes.js"></script><script src="./receipt.js"></script><script src="./printers.js"></script><script src="./app.js"></script></body></html>
