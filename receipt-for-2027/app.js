@@ -115,7 +115,22 @@ function page(key){
  $("error").hidden=true;
 }
 function changeReading(){state.variation=0;$("first")?.removeAttribute("aria-invalid")}
+// Animate the original front from its measured location, then reveal the rear.
+function turnCamera(from){
+ const model=$("model"), rear=$("view"), to=rear.getBoundingClientRect();
+ const dx=to.x+to.width/2-from.x-from.width/2,dy=to.y+to.height/2-from.y-from.height/2;
+ const scale=to.width/from.width;
+ const stub=model.querySelector(".stub");
+ Object.assign(model.style,{left:from.x+"px",top:(from.y-from.width*.7425)+"px",width:from.width+"px",transformOrigin:"50% 77.5%"});
+ model.classList.add("turning");model.inert=true;body.append(model);
+ const paper=stub.animate([{transform:"rotate(-3deg)"},{transform:"translateY(92%)",clipPath:"inset(0 0 100% 0)"}],{duration:230,fill:"forwards"});
+ const turn=model.animate([{transform:"perspective(1100px) rotateY(0deg)"},{transform:"perspective(1100px) translate("+dx+"px,"+dy+"px) scale("+scale+") rotateY(-90deg)"}],{duration:340,delay:130,easing:"ease-in",fill:"forwards"});
+ rear.animate([{transform:"perspective(1100px) rotateY(90deg)"},{transform:"perspective(1100px) rotateY(0deg)"}],{delay:470,duration:380,easing:"cubic-bezier(.18,.8,.32,1)",fill:"backwards"});
+ for(const el of [form,$("dock")])el.animate([{opacity:0,transform:"translateY(15px)"},{opacity:1,transform:"none"}],{duration:320,delay:475,fill:"backwards"});
+ turn.onfinish=()=>{turn.cancel();paper.cancel();model.removeAttribute("style");model.classList.remove("turning");model.inert=false;$("start").prepend(model)};
+}
 function editor(open=true){
+ const from=body.dataset.page==="start"&&!matchMedia("(prefers-reduced-motion: reduce)").matches&&$("model").querySelector(".shell").getBoundingClientRect();
  page("edit");form.hidden=!open;
  const live=!!state.stream, photo=!!state.photo&&!live;
  body.classList.toggle("stream",live);body.classList.toggle("photo",photo);
@@ -127,6 +142,9 @@ function editor(open=true){
  $("replace").hidden=false;
  $("done").textContent=photo?"Make receipt":"Done";
  $("create").hidden=!!(open||!photo);
+ $("expand").setAttribute("aria-pressed",String(!open));
+ $("expand").setAttribute("aria-label",open?"Expand camera":"Show resolutions");
+ if(from)turnCamera(from);
 }
 function stop(){
  generation++;state.stream?.getTracks().forEach(t=>t.stop());state.stream=null;video.srcObject=$("wash").srcObject=null;
@@ -176,6 +194,7 @@ function finish(){
  stop();page("result");draw();$("paperArea").scrollTop=0;
 }
 function format(mode){
+ try{localStorage.setItem("lucky27-printer",mode)}catch{}
  state.format=mode;const mini=mode==="mini";
  for(const f of ["wide","mini"])$(f).setAttribute("aria-pressed",mode===f);
  $("print").textContent=mini?"Save for Cabaro":"Print";
@@ -197,6 +216,7 @@ $("wide").onclick=()=>format("wide");$("mini").onclick=()=>format("mini");
 $("adjust").onclick=()=>$("controls").showModal();
 $("cam").onclick=$("retry").onclick=()=>camera();
 $("upload").onclick=$("replace").onclick=()=>$("file").click();
+$("expand").onclick=()=>editor(form.hidden);
 $("shutter").onclick=()=>{if(video.videoWidth)accept(video,facing==="user")};
 $("flip").onclick=()=>{facing=facing==="user"?"environment":"user";camera(!form.hidden)};
 $("again").onclick=()=>camera(false);
@@ -230,4 +250,7 @@ document.querySelectorAll("[data-icon]").forEach(paintIcon);
 sample.onload=()=>renderReceipt($("example"),demo(),"wide");sample.src="./sample.webp";
 window.addEventListener("pagehide",()=>{stop();if(body.dataset.page==="edit")editor(true)});
 window.addEventListener("resize",()=>{if(body.dataset.page==="result")draw()});
-reset();format("wide");
+reset();
+let preferred="wide";
+try{if(localStorage.getItem("lucky27-printer")==="mini")preferred="mini"}catch{}
+format(preferred);

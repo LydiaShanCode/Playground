@@ -21,7 +21,14 @@
 </section>
 <section id="edit" hidden>
 <button id="back" class="glass circle" aria-label="Back"><i data-icon="x"></i></button>
-<div id="view"><video id="live" autoplay playsinline muted></video><canvas id="still"></canvas></div>
+<div id="view">
+<div class="slot"></div><div class="metal"></div>
+<div class="shell rear">
+<div class="lcd"><video id="live" autoplay playsinline muted></video><canvas id="still"></canvas></div>
+<div class="speaker" aria-hidden="true"></div><div class="light"></div>
+<button id="expand" type="button" aria-label="Expand camera" aria-pressed="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+<div class="stamp" aria-hidden="true">★</div>
+</div></div>
 <form id="entry" class="glass pane">
 <div class="row fields"><label>Name<input id="name" maxlength="35" autocomplete="off"></label></div>
 <div class="row heading"><label for="first">Resolutions</label><button type="button" id="addIntention" class="circle" aria-label="Add resolution"><i data-icon="plus"></i></button></div>
