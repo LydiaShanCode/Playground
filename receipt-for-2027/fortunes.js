@@ -129,6 +129,18 @@ function makeFortune(intentions, word = "", variation = 0) {
     const score = lines.filter(line => pattern.test(line)).length * 2 + Number(pattern.test(motto));
     if (score) matches.set(topic, score);
   }
+  // Choose a single theme before shuffling so a new fortune preserves the year word.
+  const words = {
+    photo:"Perspective", table:"Gathering", friends:"Connection", family:"Belonging",
+    food:"Nourish", music:"Harmony", travel:"Adventure", language:"Discovery",
+    move:"Momentum", outdoors:"Explore", books:"Wonder", write:"Voice", art:"Create",
+    money:"Security", career:"Ambition", learn:"Curiosity", home:"Roots", love:"Tenderness",
+    digital:"Presence", rest:"Ease", bold:"Courage", rhythm:"Consistency", joy:"Delight"
+  };
+  const best = Math.max(0, ...matches.values());
+  const topics = [...matches.keys()].filter(key => matches.get(key) === best);
+  const yearWord = topics.length ? words[topics[seed % topics.length]]
+    : ["Growth", "Possibility", "Intention", "Renewal"][seed % 4];
   const cards = deck.map(([tags, lead, body]) => {
     const keys = tags ? tags.split(" ") : [];
     const score = keys.every(key => matches.has(key))
@@ -146,5 +158,5 @@ function makeFortune(intentions, word = "", variation = 0) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     numbers.push(pool.splice(seed % pool.length, 1)[0]);
   }
-  return { lead, body, numbers: numbers.sort() };
+  return { lead, body, yearWord, numbers: numbers.sort() };
 }

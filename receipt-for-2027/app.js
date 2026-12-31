@@ -49,11 +49,12 @@ function renumber(){
   $("addIntention").disabled=rows.length>=8;
 }
 function userData(){
-  const name=$("name").value.trim(),word=$("word").value.trim();
+  const name=$("name").value.trim();
   const intentions=[...$("intentions").querySelectorAll("input")].map(el=>el.value.trim()).filter(Boolean);
-  const empty=!state.photo&&!name&&!word&&!intentions.length;
+  const empty=!state.photo&&!name&&!intentions.length;
   if(!empty&&!state.time)state.time=new Date();
-  return {...state,name,word,intentions,empty,fortune:makeFortune(intentions,word,state.variation)};
+  const fortune=makeFortune(intentions,"",state.variation);
+  return {...state,name,word:fortune.yearWord,intentions,empty,fortune};
 }
 function demo(variation=0){
   return {name:"Alex",word:"Curiosity",intentions:examples,photo:sample.naturalWidth?sample:null,
@@ -122,12 +123,13 @@ function editor(open=true){
  $("retry").hidden=live;
 
  $("write").hidden=open;
+ $("dock").classList.toggle("shooting",live);
  $("replace").hidden=false;
  $("done").textContent=photo?"Make receipt":"Done";
  $("create").hidden=!!(open||!photo);
 }
 function stop(){
- generation++;state.stream?.getTracks().forEach(t=>t.stop());state.stream=null;video.srcObject=null;
+ generation++;state.stream?.getTracks().forEach(t=>t.stop());state.stream=null;video.srcObject=$("wash").srcObject=null;
 }
 async function camera(open=true){
  stop();const key=generation;
@@ -135,9 +137,9 @@ async function camera(open=true){
  try{
   const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:facing},width:{ideal:1600},height:{ideal:1200}}});
   if(key!==generation){stream.getTracks().forEach(t=>t.stop());return}
-  state.stream=stream;video.srcObject=stream;
+  state.stream=stream;video.srcObject=$("wash").srcObject=stream;
   const track=stream.getVideoTracks()[0];facing=track.getSettings().facingMode||facing;
-  video.style.transform=facing==="user"?"scaleX(-1)":"none";
+  video.style.transform=$("wash").style.transform=facing==="user"?"scaleX(-1)":"none";
   track.onended=()=>{if(stream===state.stream){stop();editor(!form.hidden)}};
   await video.play();if(key===generation)editor(!form.hidden);
  }catch{if(key===generation){stop();editor(true);warn("Camera unavailable. Choose a photo.")}}
@@ -163,7 +165,7 @@ $("file").onchange=async e=>{
 function draw(){
  const data=userData();renderReceipt(canvas,data,state.format);
  $("paper").style.setProperty("--size",Math.max(220,($("paperArea").clientHeight-32)*canvas.width/canvas.height/.92)+"px");
- canvas.setAttribute("aria-label",data.fortune.lead+" "+data.fortune.body+" "+data.intentions.join(". "));
+ canvas.setAttribute("aria-label","Word for 2027 "+data.word+". "+data.fortune.lead+" "+data.fortune.body+" "+data.intentions.join(". "));
 }
 function valid(){
  if(userData().intentions.length)return true;
@@ -202,7 +204,6 @@ $("write").onclick=$("revise").onclick=()=>editor(true);
 $("create").onclick=finish;
 form.onsubmit=e=>{e.preventDefault();if(!valid())return;if(state.photo&&!state.stream)finish();else editor(false)};
 $("addIntention").onclick=()=>addIntention()?.focus();
-$("word").oninput=changeReading;
 $("shuffle").onclick=()=>{state.variation++;draw()};
 $("print").onclick=()=>printData(userData());$("save").onclick=()=>savePNG(userData(),state.format);
 for(const key of ["brightness","crop"])$(key).oninput=e=>{state[key]=+e.target.value;draw()};
