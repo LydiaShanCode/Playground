@@ -1,0 +1,390 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Winged USB · Playground</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#202d37;font:14px Arial,sans-serif;background:#f3f5f7}main{display:grid;grid-template-columns:1fr 310px;height:100dvh}section{position:relative;min-width:0;overflow:hidden}canvas{display:block}header,footer{position:absolute;left:28px;pointer-events:none}header{top:26px}footer{bottom:24px;font-size:12px;color:#526372}h1{margin:7px 0;font-size:32px;letter-spacing:-1.3px;font-weight:500}small{font:11px monospace;letter-spacing:1.3px;color:#546c7d}aside{background:white;padding:30px 22px;overflow:auto;border-left:1px solid #dde4e9}button{font:inherit;font-size:13px;color:inherit;border:none;background:none;cursor:pointer;padding:10px;border-radius:9px}button:hover{background:#e6eff8}button.on,button.on:hover,#all{background:#253c50;color:white}nav{display:flex;background:#f1f4f6;border-radius:12px;padding:3px}nav button{flex:1}input{width:100%;accent-color:#386e98;margin:14px 0}h2{font-size:16px;letter-spacing:-.3px;margin:24px 0 6px}p{line-height:1.5;color:#576776;font-size:13px;margin:6px 0 12px}.part{display:flex;align-items:center;border-bottom:1px solid #e9eef2}.part button:first-child{flex:1;padding:14px 3px;text-align:left}.part button:last-child{color:#376388}i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:10px}#all{width:100%;margin:16px 0 0}#reset{position:absolute;right:18px;bottom:15px;background:white}#note{position:absolute;top:48%;width:100%;text-align:center}#value{float:right}.off{opacity:.4;text-decoration:line-through}#hint{background:#f1f5f8;padding:12px;border-radius:10px}details{font-size:13px;margin-top:18px}summary{cursor:pointer}
+@media(max-width:740px){main{display:block}section{height:57dvh}aside{padding:16px 19px}header{left:16px;top:14px}h1{font-size:23px}footer{left:16px;bottom:14px;font-size:11px}#reset{bottom:8px}h2{margin-top:15px}}
+</style>
+<main><section><header><small>PLAYGROUND &nbsp; / &nbsp; DT101 G2</small><h1>Winged USB</h1></header><div id=note>Preparing parts…</div><footer>Drag to orbit · Pinch or scroll to zoom</footer><button id=reset>Reset view</button></section>
+<aside><nav><button id=closed>Assembled</button><button id=open class=on>Exploded</button></nav><p style="margin-top:18px">Axonometric <span id=value>78%</span></p><input id=spread aria-label="Part separation" type=range min=0 max=100 value=78>
+<h2>3 printed parts + 1 drive</h2><p>Tap a part name to hide or show it.</p><div id=list></div><button id=all>Download 3 STLs ↓</button>
+<h2>Assembly</h2><p>Seat the bare USB in the winged tray with the plug facing the opening. Align the lid and press along the seam. Slide the cap over the plug.</p><p id=hint>The wings and 4.6 mm keyring hole are part of the tray. No separate hardware needed to close the case.</p>
+<details><summary>Fit notes · prototype</summary><p>Millimetres. Bare hub thickness 11.3. Estimated diameter 19.26, centre 24.5 from plug tip, body 17.4 wide and 50 overall including plug. Pocket Ø20.16. Nominal clearance 0.45 per side. Cap gap 0.12 per side, no ribs. Check fit before forcing the snaps. Test print pending.</p></details></aside></main>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","manifold-3d":"https://cdn.jsdelivr.net/npm/manifold-3d@4.0.0/manifold.js"}}</script><script type="module">
+import * as T from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {STLExporter} from 'three/addons/exporters/STLExporter.js';
+import {toCreasedNormals} from 'three/addons/utils/BufferGeometryUtils.js';
+import {zipSync} from 'three/addons/libs/fflate.module.js';
+const $=x=>document.getElementById(x),stage=document.querySelector('section');
+const scene=new T.Scene(),cam=new T.OrthographicCamera(-60,60,60,-60,.1,700);
+cam.up.set(0,0,1);
+const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio));stage.append(renderer.domElement);
+const orbit=new OrbitControls(cam,renderer.domElement);orbit.minZoom=.55;orbit.maxZoom=6;
+const draw=()=>renderer.render(scene,cam);orbit.addEventListener('change',draw);
+scene.add(new T.HemisphereLight(0xf3faff,0x94a5be,1.36));
+for(const [x,y,z,p] of [[-48,-24,78,2.05],[45,60,30,1.35],[20,-70,5,.38]]){
+const l=new T.DirectionalLight(0xffffff,p);l.position.set(x,y,z);scene.add(l)}
+const pieces=[new T.Group(),new T.Group(),new T.Group(),new T.Group()];scene.add(...pieces);
+function add(i,geom,color,metalness=0){
+const m=new T.Mesh(geom,new T.MeshStandardMaterial({color,metalness,roughness:.52}));
+pieces[i].add(m);return m}
+function solid(i,v,t){
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(v,3));g.setIndex(new T.BufferAttribute(t,1));
+ add(i,toCreasedNormals(g,.55),0x93cfe9)
+}
+function drive(){
+ const red=0xc71b36;
+ function block(x,w,d,h,c,z=0){const m=add(3,new T.BoxGeometry(w,d,h),c);m.position.set(x,0,z)}
+ const b=new T.Shape();b.moveTo(14.2,-8.7);b.lineTo(48.4,-8.7);b.absarc(48.4,-7.1,1.6,-Math.PI/2,0);b.absarc(48.4,7.1,1.6,0,Math.PI/2);b.absarc(14.2,7.1,1.6,Math.PI/2,Math.PI);b.absarc(14.2,-7.1,1.6,Math.PI,Math.PI*1.5);
+ add(3,new T.ExtrudeGeometry(b,{depth:8.5,bevelEnabled:false}),red).position.z=-4.25;
+ for(const [r,h] of [[9.63,9.3],[6,11.3]]){
+ const m=add(3,new T.CylinderGeometry(r,r,h,96),red);m.rotation.x=Math.PI/2;m.position.x=24.5}
+ block(6.3,12.6,12,4.5,0xaeb9c5);
+ for(let z of [-2.26,2.26])for(let y of [-3.2,3.2]){block(5.5,2.2,2.2,.03,0x283343,z);pieces[3].children.at(-1).position.y=y}
+ block(-.01,.03,11.4,3.9,0x263340)
+}
+function save(data,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+const names=['Winged tray','LYDIA lid','Plug cap','Bare USB'],files=['Winged-tray.stl','Lydia-lid.stl','Plug-cap.stl'];
+function stl(i){const m=pieces[i].children[0].clone();m.updateMatrixWorld(true);return new Uint8Array(new STLExporter().parse(m,{binary:true}).buffer)}
+function show(){
+ drive();$('note').remove();
+ names.forEach((name,i)=>{const row=document.createElement('div');row.className='part';row.innerHTML='<button><i style="background:'+(i===3?'#c71b36':'#93cfe9')+'"></i>'+name+'</button>'+(i<3?'<button>STL ↓</button>':'<small>EXISTING</small>');$('list').append(row);
+ row.firstChild.onclick=()=>{pieces[i].visible=!pieces[i].visible;row.firstChild.classList.toggle('off',!pieces[i].visible);draw()};
+ if(i<3)row.lastChild.onclick=()=>save(stl(i),files[i])});
+ $('all').onclick=()=>save(zipSync(Object.fromEntries(files.map((n,i)=>[n,stl(i)]))),'Winged-USB.zip');
+ reset()
+}
+let anim;
+function spread(v){
+ const t=v/100;$('spread').value=v;$('value').textContent=Math.round(v)+'%';
+ $('open').classList.toggle('on',v>0);$('closed').classList.toggle('on',!v);
+ pieces[0].position.z=-26*t;pieces[1].position.z=27*t;pieces[2].position.x=-38*t;pieces[2].position.z=-6*t;
+ orbit.target.set(29-16*t,0,1);cam.position.addVectors(orbit.target,dir);orbit.update();resize()
+}
+let dir=new T.Vector3();
+function remember(){dir.subVectors(cam.position,orbit.target)}
+function move(end){cancelAnimationFrame(anim);remember();const start=+$('spread').value,begin=performance.now();function step(now){const t=Math.min(1,(now-begin)/470);spread(start+(end-start)*t*t*(3-2*t));if(t<1)anim=requestAnimationFrame(step)}anim=requestAnimationFrame(step)}
+$('spread').oninput=e=>{cancelAnimationFrame(anim);remember();spread(+e.target.value)};
+$('open').onclick=()=>move(78);$('closed').onclick=()=>move(0);
+function reset(){cancelAnimationFrame(anim);dir.set(94,-113,106);cam.zoom=1;pieces.forEach(p=>p.visible=true);document.querySelectorAll('.off').forEach(x=>x.classList.remove('off'));spread(78)}
+$('reset').onclick=reset;
+function resize(){let w=stage.clientWidth,h=stage.clientHeight,t=+$('spread').value/100;
+let k=Math.max((86+36*t)/w,(76+50*t)/h);cam.left=-w*k/2;cam.right=-cam.left;cam.top=h*k*.54;cam.bottom=-h*k*.46;cam.updateProjectionMatrix();renderer.setSize(w,h);draw()}
+new ResizeObserver(resize).observe(stage);
+export const DRIVE = {
+  length: 50, width: 19.26, thickness: 11.3,
+  bodyStart: 12.6,
+  plugWidth: 12.0, plugHeight: 4.5,
+  bodyHalfWidth: 8.7,
+  bodyHalfThick: 4.25,
+  bendHalfWidth: 7.8,
+  ringStart: 14.87,
+};
+
+export const CASE_DEFAULTS = {
+  clearance: 0.35, wall: 2.4, floor: 1.8, corner: 3.0, frontWall: 1.0, plugGap: 0.3,
+  split: 1, splitGap: 0.15, splitSnap: 0.45,
+  frontCatch: 0.25,
+  textLid: 1, textSize: 7, textDepth: 0.8, textRound: 0.3, textShift: 0, textFlip: 0,
+  bottomMark: 2, markSize: 13, markShift: 0,
+  capOn: 1, capWall: 1.0, capGap: 0.15, capOverlap: 6.5, capTip: 1.0, capSnap: 0.45, capSlot: 6, capRibs: 0.05,
+  wings: 1, wingSpan: 18, wingAngle: 18, wingPos: 0.66, wingHeight: 0, wingThickness: 7, wingCurl: 1,
+};
+
+export function buildCase(W, p, word = null, mark = null) {
+  const { Manifold, CrossSection } = W;
+  const junk = [];
+  const k = o => (junk.push(o), o);
+  const Q = 32;
+
+  const c = p.clearance, D = DRIVE;
+
+  const cx0 = D.bodyStart - c, cx1 = D.length + c;
+  const cy = D.width / 2 + c, cz = D.thickness / 2 + c;
+
+  const ox0 = cx0 - p.frontWall, ox1 = cx1 + p.wall, oy = cy + p.wall, oz = cz + p.floor;
+
+  const rrect = (x0, x1, y, r) => {
+    r = Math.max(0.01, Math.min(r, (x1 - x0) / 2 - 0.01, y - 0.01));
+    return k(k(k(CrossSection.square([x1 - x0 - 2 * r, 2 * y - 2 * r], true)).offset(r, 'Round', 2, Q)).translate([(x0 + x1) / 2, 0]));
+  };
+  const prism = (cs, z0, z1) => k(k(Manifold.extrude(cs, z1 - z0)).translate([0, 0, z0]));
+  const box = (x0, x1, y0, y1, z0, z1) => k(k(Manifold.cube([x1 - x0, y1 - y0, z1 - z0])).translate([x0, y0, z0]));
+
+
+  const r = Math.max(0.2, Math.min(p.corner, oy - 0.1, oz - 0.1, (ox1 - ox0) / 2 - 0.1));
+  const corners = [];
+  for (const x of [ox0 + r, ox1 - r]) for (const y of [-oy + r, oy - r]) for (const z of [-oz + r, oz - r])
+    corners.push(k(k(Manifold.sphere(r, Q)).translate([x, y, z])));
+  const outer = k(Manifold.hull(corners));
+
+
+  const inset = p.capOn ? p.capWall + p.capGap : 0, xNeck = ox0 + p.capOverlap;
+  const rn = Math.max(0.3, r - inset), nyc = oy - inset - rn, nzc = oz - inset - rn;
+  let shellBody = outer;
+  if (p.capOn) {
+    const sp = [];
+    for (const x of [ox0 + rn, ox1 - rn]) for (const y of [-nyc, nyc]) for (const z of [-nzc, nzc]) sp.push(k(k(Manifold.sphere(rn, Q)).translate([x, y, z])));
+    const neck = k(k(Manifold.hull(sp)).intersect(box(-200, xNeck, -200, 200, -200, 200)));
+    shellBody = k(Manifold.union([k(outer.intersect(box(xNeck, 200, -200, 200, -200, 200))), neck]));
+  }
+
+
+
+
+  const split = !!p.split;
+  const xStep = D.ringStart - c, cyN = D.bodyHalfWidth + c, czN = D.bodyHalfThick + c;
+
+  const cavity = k(Manifold.union([
+    prism(rrect(cx0,cx1,cyN,1.2),-czN,czN),
+    prism(k(k(CrossSection.circle(cy,128)).translate([24.5,0])),-cz,cz),
+    box(ox0-6,cx0+2,-6.4,6.4,-2.65,cz)
+  ]));
+
+  const end = ox1+4, eye = rad=>k(k(CrossSection.circle(rad,80)).translate([end,0]));
+  const outline=k(CrossSection.hull([eye(4.5),k(k(CrossSection.square([1,10],true)).translate([ox1-0.7,0]))]));
+  const loop=prism(k(outline.subtract(eye(2.3))),-2.1,2.1);
+
+  const wings = [];
+  if (p.wings) {
+    const right = buildWing(W, k, p);
+    for (const sg of [1, -1]) {
+      let w = k(right.rotate([0, 0, -p.wingAngle]));
+      w = k(w.translate([ox0 + (ox1 - ox0) * p.wingPos, oy - 2.5, p.wingHeight]));
+      if (sg < 0) w = k(w.mirror([0, 1, 0]));
+      wings.push(w);
+    }
+  }
+
+  let body = k(Manifold.union([shellBody, loop, ...wings]));
+  body = k(body.subtract(cavity));
+
+  let zSplit = 0, splitClamped = false;
+  if (split) {
+    const wingTop = wings.length ? Math.max(...wings.map(w => w.boundingBox().max[2])) : -Infinity;
+    zSplit = Math.max(0, wingTop + 0.4);
+    const zMax = oz - p.floor * 0.5 - 0.9;
+    if (zSplit > zMax) { zSplit = zMax; splitClamped = true; }
+  }
+
+
+
+
+  const catchR = 0.6;
+  if (p.frontCatch > 0 && !split) {
+    const yEdge = D.bodyHalfWidth - p.frontCatch, xc = ox0 + catchR, zh = Math.min(2.5, D.bodyHalfThick - catchR - 0.6);
+    const ridge = sg => k(Manifold.hull([
+      k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (yEdge + catchR), -zh])), k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (yEdge + catchR), zh])),
+      k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (cy + 0.5), -zh])), k(k(Manifold.sphere(catchR, 24)).translate([xc, sg * (cy + 0.5), zh]))]));
+    body = k(Manifold.union([body, k(k(Manifold.union([ridge(1), ridge(-1)])).intersect(box(ox0, D.bodyStart - 0.05, -200, 200, -200, 200)))]));
+  }
+
+
+  const ccwPolys = polys => {
+    const area = polys.reduce((a2, poly) => a2 + poly.reduce((s2, q, i) => { const r2 = poly[(i + 1) % poly.length]; return s2 + q[0] * r2[1] - r2[0] * q[1]; }, 0), 0);
+    return area < 0 ? polys.map(poly => poly.slice().reverse()) : polys;
+  };
+  const fitsFlat = tb => tb.min[0] >= ox0 + r && tb.max[0] <= ox1 - r && tb.min[1] >= -oy + r && tb.max[1] <= oy - r;
+  let textFits = true, markFits = true, textBounds = null, markBounds = null;
+  let wordCs = null;
+  if (word && p.textSize > 0) {
+    const [bx0, by0, bx1, by1] = word.bounds;
+    wordCs = k(new CrossSection(ccwPolys(word.polygons)));
+    wordCs = k(k(k(k(wordCs.translate([-(bx0 + bx1) / 2, -(by0 + by1) / 2])).scale(p.textSize)).rotate(p.textFlip ? 180 : 0)).translate([(ox0 + ox1) / 2 + p.textShift, 0]));
+    wordCs = k(wordCs.offset(0.045, 'Round', 2, Q));
+  }
+
+
+
+  const R = Math.max(0, Math.min(p.textRound || 0, p.textDepth));
+  const deboss = (cs, zs, dir) => {
+    const cuts = [prism(cs, ...(dir < 0 ? [zs - p.textDepth, zs + 1] : [zs - 1, zs + p.textDepth]))];
+    const n = Math.ceil(R / 0.1);
+    for (let j = 0; j < n; j++) {
+      const t0 = R * j / n, t1 = R * (j + 1) / n, tm = (t0 + t1) / 2;
+      const o = R - Math.sqrt(Math.max(0, R * R - (R - tm) * (R - tm)));
+      if (o < 0.005) continue;
+      const g = k(cs.offset(o, 'Round', 2, 16));
+      cuts.push(prism(g, ...(dir < 0 ? [zs - t1, zs + 1] : [zs - 1, zs + t1])));
+    }
+    return k(Manifold.union(cuts));
+  };
+  const rimBounds = cs => { if (!R) return cs.bounds(); const g = k(cs.offset(R, 'Round', 2, Q)); return g.bounds(); };
+  if (p.textDepth > 0) {
+    if (p.textLid && wordCs) {
+      textBounds = rimBounds(wordCs); textFits = fitsFlat(textBounds);
+      body = k(body.subtract(deboss(wordCs, oz, -1)));
+    }
+    let backCs = null;
+    if (p.bottomMark === 1 && wordCs) backCs = k(wordCs.mirror([0, 1]));
+    if (p.bottomMark === 2 && mark && p.markSize > 0) {
+
+
+      const [mx0, my0, mx1, my1] = mark.bounds;
+      const swapped = mark.polygons.map(poly => poly.map(([x, y]) => [y, x]).reverse());
+      backCs = k(new CrossSection(ccwPolys(swapped)));
+      backCs = k(k(k(backCs.translate([-(my0 + my1) / 2, -(mx0 + mx1) / 2])).scale(p.markSize)).translate([(ox0 + ox1) / 2 + p.markShift, 0]));
+    }
+    if (backCs) {
+      markBounds = rimBounds(backCs); markFits = fitsFlat(markBounds);
+      body = k(body.subtract(deboss(backCs, -oz, 1)));
+    }
+  }
+
+
+
+  let cap = null, capInfo = {};
+  if (p.capOn) {
+    const g = p.capGap, cw = p.capWall, yc = oy - r, zc = oz - r, xEnd = xNeck - 0.1;
+    const shell = (rad, x0, cy2, cz2) => {
+      const sp = [];
+      for (const x of [x0, xEnd + rad + 1]) for (const y of [-cy2, cy2]) for (const z of [-cz2, cz2]) sp.push(k(k(Manifold.sphere(rad, Q)).translate([x, y, z])));
+      return k(Manifold.hull(sp));
+    };
+    const capOut = shell(r, -p.capTip - cw + r, yc, zc);
+    const capIn = shell(rn + g, -p.capTip + rn + g, nyc, nzc);
+    cap = k(k(capOut.subtract(capIn)).intersect(box(-200, xEnd, -200, 200, -200, 200)));
+    if (p.capSnap > 0) {
+      const xs = ox0 + p.capOverlap / 2, yN = oy - inset;
+      const len = Math.max(1, Math.min(p.capSlot, 2 * nzc));
+      const bar = (y, rad) => k(Manifold.hull([k(k(Manifold.sphere(rad, 24)).translate([xs, y, -len / 2])), k(k(Manifold.sphere(rad, 24)).translate([xs, y, len / 2]))]));
+      for (const sg of [1, -1]) {
+        body = k(body.subtract(bar(sg * yN, p.capSnap + 0.05)));
+        cap = k(Manifold.union([cap, k(bar(sg * (yN + g), p.capSnap).intersect(capOut))]));
+      }
+    }
+
+
+
+
+    if (p.capRibs > 0) {
+
+
+      const rh = g + p.capRibs, R = 0.7, zf = oz - cw, xa = ox0 + 0.6, xb = xEnd - 2.5, xm = xEnd - 0.05;
+      const ribs = [];
+      for (const y of [-nyc * 0.55, nyc * 0.55]) for (const sz of [1, -1]) {
+        const ball = (x, h) => k(k(Manifold.sphere(R, 20)).translate([x, y, sz * (zf + R - h)]));
+        ribs.push(k(Manifold.hull([ball(xa, rh), ball(xb, rh)])), k(Manifold.hull([ball(xb, rh), ball(xm, 0.01)])));
+      }
+      cap = k(Manifold.union([cap, k(k(k(Manifold.union(ribs)).intersect(capOut)).intersect(box(-200, xEnd, -200, 200, -200, 200)))]));
+    }
+    const neckPocketZ = split && xNeck <= xStep ? czN : cz, neckPocketY = split && xNeck <= xStep ? cyN : cy;
+    capInfo = { capLength: xEnd + p.capTip + cw, capBack: xNeck, capOuter: [2 * oy, 2 * oz],
+      neckSide: oy - inset - neckPocketY, neckTop: oz - inset - neckPocketZ, capRibs: p.capRibs, capSnapBite: p.capSnap - g,
+      bodyBehindCap: ox1 - xNeck, textUnderCap: !!((textBounds && textBounds.min[0] < xNeck) || (markBounds && markBounds.min[0] < xNeck)) };
+  }
+
+
+
+  const dots = Math.max(0, Math.min(8, Math.round(p.fitDots || 0)));
+  if (dots > 0) {
+    const dotR = 0.6, pitch = 2.2, sink = 0.35;
+    const row = x => k(Manifold.union(Array.from({ length: dots }, (_, i) =>
+      k(k(Manifold.sphere(dotR, 24)).translate([x, (i - (dots - 1) / 2) * pitch, 0])))));
+    body = k(body.subtract(row(ox1 + dotR - sink)));
+    if (cap) cap = k(cap.subtract(row(-p.capTip - p.capWall - dotR + sink)));
+  }
+
+
+
+
+
+
+  let lid = null, splitInfo = {};
+  if (split) {
+    const g = p.splitGap, tT = Math.min(0.9, p.wall * 0.4), tH = 1.0, sb = 0.6, sp = p.splitSnap;
+    const xT0 = Math.max(xNeck + 0.4, xStep + 1.6);
+    const band = (grow) => {
+      const outerCs = rrect(xT0 - grow, cx1 + tT + grow, cy + tT + grow, 1.5 + tT + grow);
+      const innerCs = rrect(xT0 - 10, cx1, cy, 1.5);
+      return k(outerCs.subtract(innerCs));
+    };
+    const tongue = prism(band(0), zSplit - 0.01, zSplit + tH);
+    const groove = prism(band(g), zSplit - 1, zSplit + tH + g);
+    const up = box(-200, 200, -200, 200, zSplit, 200), down = box(-200, 200, -200, 200, -200, zSplit);
+    let tray = k(Manifold.union([k(body.intersect(down)), tongue]));
+    lid = k(k(body.intersect(up)).subtract(groove));
+
+    const rootBox = wings.length ? k(k(Manifold.union(wings)).intersect(box(-200, 200, -oy - 0.5, oy + 0.5, -200, 200))).boundingBox() : null;
+    const free = []; const xa = xT0 + 1.5, xb = cx1 - 2;
+    if (rootBox) { free.push([xa, rootBox.min[0] - 1], [rootBox.max[0] + 1, xb]); } else free.push([xa, xb]);
+    const sx = free.filter(([a, b2]) => b2 - a >= 5).map(([a, b2]) => [(a + b2) / 2, Math.min(7, b2 - a - 1)]);
+    const zb = zSplit + tH / 2;
+    const capsule = (a, b2, rad) => k(Manifold.hull([k(k(Manifold.sphere(rad, 20)).translate(a)), k(k(Manifold.sphere(rad, 20)).translate(b2))]));
+    const bumps = [], dents = [];
+    for (const [x, len] of sx) for (const sg of [1, -1]) {
+      const y = sg * (cy + tT + sp - sb);
+      bumps.push(capsule([x - len / 2, y, zb], [x + len / 2, y, zb], sb));
+      dents.push(capsule([x - len / 2 - 0.3, y, zb], [x + len / 2 + 0.3, y, zb], sb + 0.05));
+    }
+    { const x = cx1 + tT + sp - sb, len = Math.min(7, 2 * cy - 4);
+      bumps.push(capsule([x, -len / 2, zb], [x, len / 2, zb], sb));
+      dents.push(capsule([x, -len / 2 - 0.3, zb], [x, len / 2 + 0.3, zb], sb + 0.05)); }
+    if (sp > 0) {
+
+      const tongueOut = prism(band(sp + 0.01), zSplit + 0.05, zSplit + tH - 0.05);
+      tray = k(Manifold.union([tray, k(k(Manifold.union(bumps)).intersect(tongueOut))]));
+      lid = k(lid.subtract(k(Manifold.union(dents))));
+    }
+
+    if (dots > 0) lid = k(lid.subtract(k(Manifold.union(Array.from({ length: dots }, (_, i) =>
+      k(k(Manifold.sphere(0.6, 24)).translate([ox1 - r - 1.6, (i - (dots - 1) / 2) * 2.2, oz + 0.6 - 0.35])))))));
+    body = tray;
+    const lidSkin = (oz - r) + Math.sqrt(Math.max(0, r * r - Math.max(0, cy + tT + g - (oy - r)) ** 2)) - (zSplit + tH + g);
+    splitInfo = { zSplit, splitClamped, lidThickness: oz - zSplit, trayDepth: zSplit + oz, tongue: [tT, tH], splitBite: sp - g,
+      splitSnaps: 2 * sx.length + 1, lidSkinOverGroove: lidSkin, lidSideSkin: p.wall - tT - g, lidSkinAtDent: p.wall - tT - g - (sp + 0.05 - g) };
+  }
+
+  const info = {
+    ...capInfo, ...splitInfo, split,
+    textFits: textFits && markFits, textLeft: p.floor - p.textDepth,
+    outer: [ox1 - ox0, 2 * oy, 2 * oz],
+    plugExposed: ox0,
+    bridge: 2 * cy,
+    catchHold: p.frontCatch,
+    catchSqueeze: p.frontCatch > 0 ? D.bendHalfWidth - (D.bodyHalfWidth - p.frontCatch) : 0,
+  };
+
+
+  body = k(body.simplify(0.01)); if (cap) cap = k(cap.simplify(0.01)); if (lid) lid = k(lid.simplify(0.01));
+  for (const o of junk) if (o !== body && o !== cap && o !== lid) o.delete();
+  return { body, lid, cap, info };
+}
+
+
+
+
+function buildWing(W, k, p) {
+  const { Manifold, CrossSection } = W;
+  const s = p.wingSpan / 18, t = p.wingThickness;
+  const circ = (u, v, r) => k(k(CrossSection.circle(r * s, 48)).translate([v * s, u * s]));
+  const blade = k(CrossSection.hull([circ(1.5, 0.5, 5.6), circ(9, 4.2, 3.8), circ(17.5, 10, 1.1)]));
+  const outline = k(CrossSection.union([blade, circ(3.8, -3.4, 3.7), circ(9.2, -1.3, 3.3), circ(13.8, 2.3, 2.7)]));
+
+
+  let pillow = k(k(k(k(Manifold.extrude(outline, t, 0, 0, 1, true)).calculateNormals(100)).smoothByNormals()).refine(6));
+  const ob = outline.bounds(), pb = pillow.boundingBox();
+  const sx = (ob.max[0] - ob.min[0]) / (pb.max[0] - pb.min[0]), sy = (ob.max[1] - ob.min[1]) / (pb.max[1] - pb.min[1]);
+  pillow = k(k(k(pillow.translate([-(pb.min[0] + pb.max[0]) / 2, -(pb.min[1] + pb.max[1]) / 2, 0]))
+    .scale([sx, sy, t / (pb.max[2] - pb.min[2])])).translate([(ob.min[0] + ob.max[0]) / 2, (ob.min[1] + ob.max[1]) / 2, 0]));
+  const parts = [pillow];
+  if (p.wingCurl) {
+    const tube = 0.85 * s, pts = [];
+    for (let i = 0; i <= 30; i++) {
+      const f = i / 30, ang = -2.4 + f * 2 * Math.PI * 1.3, rr = 3.1 - 2.5 * f;
+      pts.push([6.0 + rr * Math.cos(ang), 0.3 + rr * Math.sin(ang)]);
+    }
+    const ball = (q) => k(k(k(Manifold.sphere(tube, 16)).scale([1, 1, 0.85])).translate([q[1] * s, q[0] * s, t * 0.47]));
+    for (let i = 0; i < pts.length - 1; i++) parts.push(k(Manifold.hull([ball(pts[i]), ball(pts[i + 1])])));
+  }
+  return k(Manifold.union(parts));
+}
+
+import Module from 'manifold-3d';import word from './text-lydia.js';import mark from './mark-character.js';
+const W=await Module();W.setup();
+const {body,lid,cap,info}=buildCase(W,{...CASE_DEFAULTS,clearance:.45,frontWall:.6,floor:1.95,capOverlap:5,capGap:.12,capRibs:0,capSnap:0,wingHeight:-.7,wingSpan:15,textSize:6.4,textRound:.16,textShift:2.5,splitSnap:.32},word,mark)
+
+;[body,lid,cap].forEach((part,i)=>{let g=part.getMesh();solid(i,g.vertProperties.filter((_,j)=>j%g.numProp<3),g.triVerts)})
+show()
+</script>
+</html>
