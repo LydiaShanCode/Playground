@@ -65,7 +65,7 @@ const printers = (() => {
  }
  async function bluetooth(){
    const ids=[0xae30,0xaf30];
-   const device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:ids});
+   const device=await navigator.bluetooth.requestDevice({filters:[{name:"PD01"}],optionalServices:ids});
    const server=await device.gatt.connect();
    try{
      let service;
